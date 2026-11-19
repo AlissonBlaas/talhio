@@ -258,6 +258,11 @@ describe('marcha lenta, rendimento e custo do diesel', () => {
     const sete = r.porMaquina.find((m) => m.maquinaId === 'm-7r330')!;
     expect(sete.custoPorHectare).toBe(Math.round(sete.consumoLPorHa! * 6.2 * 100) / 100);
     expect(textoDoRelatorioParaWhatsapp(r)).toMatch(/💰 Custo do diesel: R\$\s[\d.]+ \(R\$\s[\d.,]+\/ha\)/);
+    // Mudar o preço refaz o relatório na hora: o pedido seguinte, igual, já vem com o preço novo (não o de 10 s atrás).
+    await ajustes.gravar('org-demo', { precoDoDiesel: 7 });
+    const depois = await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-7r330', 'm-6m195']);
+    expect(depois.precoDoDiesel).toBe(7);
+    expect(depois.indicadores.custo.marchaLenta).toBe(420);
     expect(await ajustes.ler('org-outra')).toEqual({ precoDoDiesel: null });
   });
 });

@@ -14,7 +14,7 @@ const fazendaDe = (p: Painel) => p.fazendaNome;
 
 /** O relatório de hoje em papel: três números, barras por máquina, o resumo e dois botões em pílula. */
 export const RelatorioDeHoje = memo(function RelatorioDeHoje() {
-  const { relatorio } = useRelatorio('dia', null);
+  const { relatorio, buscando } = useRelatorio('dia', null);
   const fazenda = usePainelParte(fazendaDe);
   const router = useRouter();
   const envio = useEnviarAoGrupo();
@@ -44,10 +44,10 @@ export const RelatorioDeHoje = memo(function RelatorioDeHoje() {
       <Text style={styles.resumo}>{relatorio.resumo}</Text>
 
       <View style={styles.botoes}>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: !envio.paraOGrupo }} disabled={envio.enviando || !envio.paraOGrupo} onPress={aoEnviar} style={[styles.botao, styles.primario, !envio.paraOGrupo && styles.desligado]}>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: buscando || !envio.paraOGrupo }} disabled={buscando || envio.enviando || !envio.paraOGrupo} onPress={aoEnviar} style={[styles.botao, styles.primario, (buscando || !envio.paraOGrupo) && styles.desligado]}>
           <Icone nome="enviar" cor={cores.sobreMilho} tamanho={18} espessura={2.2} />
           <Text style={[styles.botaoTexto, { color: cores.sobreMilho }]} numberOfLines={1} adjustsFontSizeToFit>
-            {envio.rotulo('Enviar ao grupo')}
+            {buscando && envio.paraOGrupo ? 'Atualizando…' : envio.rotulo('Enviar ao grupo')}
           </Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={aoVerSemana} style={[styles.botao, styles.contorno]}>

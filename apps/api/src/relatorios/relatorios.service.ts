@@ -83,7 +83,8 @@ export class RelatoriosService {
 
   /** `maquinaIds`: só essas máquinas entram na conta (totais, comparação, gráficos e resumo); sem ele, a fazenda inteira. */
   montar(orgId: string, periodo: Periodo, data?: string, agora = new Date(), maquinaIds?: string[]): Promise<Relatorio> {
-    const chave = `${orgId}|${periodo}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}`;
+    // A versão dos ajustes entra na chave: mudar o preço do diesel refaz o relatório na hora, sem esperar os 10 s.
+    const chave = `${orgId}|${periodo}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}|${this.ajustes?.versao(orgId) ?? 0}`;
     const guardado = this.recentes.get(chave);
     if (guardado && guardado.ate > Date.now()) return guardado.relatorio;
     for (const [k, v] of this.recentes) if (v.ate <= Date.now()) this.recentes.delete(k);

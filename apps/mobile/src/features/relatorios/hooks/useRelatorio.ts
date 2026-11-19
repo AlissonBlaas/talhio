@@ -21,6 +21,8 @@ export function useRelatorio(periodo: Periodo, data: string | null, maquinaIds: 
     carregando: query.isPending,
     /** true enquanto ainda aparece o relatório anterior. */
     trocando: query.isPlaceholderData,
+    /** true enquanto um pedido está no ar (primeira busca, troca ou atualização): o que está na tela pode estar para mudar. */
+    buscando: query.isFetching,
     erro: query.error,
     atualizando: query.isRefetching && !query.isPlaceholderData,
     atualizar: () => void query.refetch(),

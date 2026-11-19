@@ -35,7 +35,7 @@ export function RelatoriosScreen() {
   const [data, setData] = useState<string | null>(null);
   // Vazio = todas as máquinas da fazenda. Vale para a tela, o PDF e o envio ao grupo.
   const [maquinaIds, setMaquinaIds] = useState<string[]>([]);
-  const { relatorio, carregando, trocando, erro, atualizando, atualizar, refazerPara } = useRelatorio(periodo, data, maquinaIds);
+  const { relatorio, carregando, trocando, buscando, erro, atualizando, atualizar, refazerPara } = useRelatorio(periodo, data, maquinaIds);
   // Toda escolha de máquinas refaz o relatório do zero: esqueleto, busca nova e a tela remontada.
   const escolherMaquinas = (ids: string[]) => {
     refazerPara(ids);
@@ -90,16 +90,17 @@ export function RelatoriosScreen() {
             <CartaoTurnos key={`turnos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoPlanos key={`planos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoCobertura key={`cobertura-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !envio.paraOGrupo }} disabled={trocando || envio.enviando || !envio.paraOGrupo} onPress={() => void envio.enviar({ texto: textoParaCompartilhar(relatorio), relatorio: { periodo, data, maquinaIds } })} style={[styles.botao, !envio.paraOGrupo && styles.esmaecido]}>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: buscando || !envio.paraOGrupo }} disabled={buscando || envio.enviando || !envio.paraOGrupo} onPress={() => void envio.enviar({ texto: textoParaCompartilhar(relatorio), relatorio: { periodo, data, maquinaIds } })} style={[styles.botao, (buscando || !envio.paraOGrupo) && styles.esmaecido]}>
               <Icone nome="enviar" cor={cores.sobreMilho} tamanho={20} espessura={2.2} />
-              <Text style={styles.botaoTexto}>{envio.rotulo()}</Text>
+              {/* Só envia o que está na tela depois de o dado chegar: enquanto busca, o botão espera. */}
+              <Text style={styles.botaoTexto}>{buscando && envio.paraOGrupo ? 'Atualizando o relatório…' : envio.rotulo()}</Text>
             </Pressable>
             <ConectarWhatsapp />
             <Pressable
               accessibilityRole="button"
-              disabled={trocando || baixando}
+              disabled={buscando || baixando}
               onPress={() => baixar({ periodo, data, relatorio, maquinaIds })}
-              style={[styles.botao, styles.botaoContorno, baixando && styles.esmaecido]}>
+              style={[styles.botao, styles.botaoContorno, (buscando || baixando) && styles.esmaecido]}>
               <Icone nome="baixar" cor={cores.escuro} tamanho={20} espessura={2.2} />
               <Text style={styles.botaoContornoTexto}>{baixando ? 'Gerando PDF…' : 'Baixar PDF com gráficos'}</Text>
             </Pressable>
