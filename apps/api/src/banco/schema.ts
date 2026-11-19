@@ -135,6 +135,21 @@ export const escalas = pgTable(
   (t) => [uniqueIndex('escalas_org_dia_maquina_turno_idx').on(t.orgId, t.dia, t.maquinaId, t.turno)],
 );
 
+/**
+ * Máquinas que alguém deixou SEM operador num dia, de propósito: tirou quem estava escalado ou recusou a sugestão.
+ * Sem isso, a sugestão (a última escala da máquina) voltaria na hora. Escalar alguém na máquina nesse dia apaga a linha.
+ */
+export const escalasSemOperador = pgTable(
+  'escalas_sem_operador',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    dia: text('dia').notNull(),
+    maquinaId: text('maquina_id').notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.dia, t.maquinaId] })],
+);
+
 /** Planos de trabalho montados no app. O envio ao monitor depende da John Deere (Work Plans). */
 export const planos = pgTable(
   'planos',

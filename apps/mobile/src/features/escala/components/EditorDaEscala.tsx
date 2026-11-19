@@ -117,9 +117,10 @@ export function EditorDaEscala({ item, operadores, talhoes, outrosTurnos, salvan
         <Pressable accessibilityRole="button" disabled={salvando} onPress={salvar} style={[styles.botao, salvando && styles.botaoEsperando]}>
           <Text style={styles.botaoTexto}>{salvando ? 'Salvando...' : 'Salvar'}</Text>
         </Pressable>
-        {item.definida ? (
+        {/* Vale também para a sugestão: recusar deixa a máquina sem operador no dia, e a sugestão não volta. */}
+        {item.definida || item.operador ? (
           <Pressable accessibilityRole="button" disabled={salvando} onPress={aoTirar} style={styles.tirar}>
-            <Text style={styles.tirarTexto}>{outrosTurnos.length > 0 ? 'Tirar este turno' : 'Tirar da escala de hoje'}</Text>
+            <Text style={styles.tirarTexto}>{!item.definida ? 'Deixar esta máquina sem operador' : outrosTurnos.length > 0 ? 'Tirar este turno' : 'Tirar o operador desta máquina'}</Text>
           </Pressable>
         ) : null}
       </ScrollView>

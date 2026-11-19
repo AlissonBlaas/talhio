@@ -28,7 +28,13 @@ export class EscalaService {
    * sem ela, usa o operador que a própria máquina informa.
    */
   async deHoje(orgId: string, agora = new Date(), dia = diaLocal(agora)): Promise<Escala> {
-    const [maquinas, talhoes, gravadas, ontem] = await Promise.all([this.maquinas.listar(orgId, agora), this.talhoes.listar(orgId), this.escalas.doDia(orgId, dia), this.escalas.ultimaAntes(orgId, dia, diasAntes(dia, DIAS_DE_COSTUME))]);
+    const [maquinas, talhoes, gravadas, ontem, semOperador] = await Promise.all([
+      this.maquinas.listar(orgId, agora),
+      this.talhoes.listar(orgId),
+      this.escalas.doDia(orgId, dia),
+      this.escalas.ultimaAntes(orgId, dia, diasAntes(dia, DIAS_DE_COSTUME)),
+      this.escalas.semOperador(orgId, diasAntes(dia, DIAS_DE_COSTUME), dia),
+    ]);
     const nomeDoTalhao = new Map(talhoes.map((t) => [t.id, t.nome]));
 
     const naOrdem = <T extends { turno: Turno }>(linhas: T[]) => [...linhas].sort((a, b) => ORDEM_DOS_TURNOS.indexOf(a.turno) - ORDEM_DOS_TURNOS.indexOf(b.turno));
@@ -48,8 +54,13 @@ export class EscalaService {
           enviadaEm: gravada.enviadaEm?.toISOString() ?? null,
         }));
       }
+      const vazia: EscalaItem = { ...base, operador: null, tarefa: null, talhaoId: maquina.talhaoId, talhaoNome: maquina.talhaoNome, turno: 'dia-todo', definida: false, enviadaEm: null };
+      // Alguém tirou o operador desta máquina hoje, de propósito: fica sem ninguém, sem sugestão nenhuma.
+      const tiradoEm = semOperador.get(maquina.id);
+      if (tiradoEm === dia) return [vazia];
       // Sem nada gravado hoje: repete os turnos da última vez que a máquina foi escalada, cada um com o seu operador.
-      const repetidas = naOrdem(ontem.filter((g) => g.maquinaId === maquina.id));
+      // Se depois dessa última vez o operador foi tirado e ninguém entrou, o costume acabou: não repete.
+      const repetidas = naOrdem(ontem.filter((g) => g.maquinaId === maquina.id && !(tiradoEm && tiradoEm > g.dia)));
       if (repetidas.length > 0) {
         return repetidas.map((repetida) => {
           // Talhão apagado desde ontem: a sugestão segue sem ele.

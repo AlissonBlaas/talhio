@@ -7,6 +7,7 @@ import { criarBancoDeTeste } from '../banco/banco-de-teste.js';
 import { organizacoes } from '../banco/schema.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
+import { diaLocal } from '../shared/dia.js';
 import { TalhoesRepository } from '../talhoes/talhoes.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { EscalaRepository } from './escala.repository.js';
@@ -109,9 +110,33 @@ describe('EscalaService', () => {
     expect((await service.deHoje('outra-org', AGORA, hoje)).itens.every((i) => !i.definida)).toBe(true);
   });
 
-  it('tirar da escala volta para a sugestão da máquina', async () => {
+  it('tirar o operador deixa a máquina sem ninguém: a sugestão não volta, nem no dia seguinte, até alguém ser escalado', async () => {
+    const da8r = async (dia?: string) => (await service.deHoje(ORG, AGORA, dia)).itens.filter((i) => i.maquinaId === 'm-8r410');
     await service.tirar(ORG, 'm-8r410', AGORA);
-    expect((await service.deHoje(ORG, AGORA)).itens.find((i) => i.maquinaId === 'm-8r410')).toMatchObject({ operador: 'João', definida: false });
+    expect(await da8r()).toMatchObject([{ operador: null, definida: false, turno: 'dia-todo' }]);
+    // "Confirmar a escala sugerida" não traz o operador de volta.
+    await service.confirmar(ORG, AGORA);
+    expect(await da8r()).toMatchObject([{ operador: null, definida: false }]);
+    // No dia seguinte o costume antigo (a última escala gravada) não é repetido: ele foi tirado depois dela.
+    const amanha = new Date(Date.parse(`${diaLocal(AGORA)}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const sugerida = (await da8r(amanha))[0]!;
+    expect(sugerida.definida).toBe(false);
+    expect(sugerida.operador).toBe((await maquinas.listar(ORG, AGORA)).find((m) => m.id === 'm-8r410')!.operador); // só o que a própria máquina informa
+    // Outra fazenda e outra máquina não são afetadas.
+    expect((await service.deHoje(ORG, AGORA)).itens.filter((i) => i.maquinaId !== 'm-8r410' && i.operador).length).toBeGreaterThan(0);
+    // Escalar alguém de novo vale na hora e volta a servir de costume.
+    await service.definir(ORG, 'm-8r410', { operador: 'João', tarefa: null, talhaoId: null, turno: 'dia-todo' }, AGORA);
+    expect(await da8r()).toMatchObject([{ operador: 'João', definida: true }]);
+    expect(await da8r(amanha)).toMatchObject([{ operador: 'João', definida: false }]);
+  });
+
+  it('recusar uma sugestão (máquina que ainda não tinha nada gravado no dia) também deixa sem operador', async () => {
+    const dia = '2026-12-20';
+    const antes = (await service.deHoje(ORG, AGORA, dia)).itens.find((i) => i.maquinaId === 'm-7r330')!;
+    expect(antes).toMatchObject({ definida: false });
+    expect(antes.operador).not.toBeNull();
+    await service.tirar(ORG, 'm-7r330', AGORA, dia);
+    expect((await service.deHoje(ORG, AGORA, dia)).itens.find((i) => i.maquinaId === 'm-7r330')).toMatchObject({ operador: null, definida: false });
   });
 
   describe('por turno', () => {
