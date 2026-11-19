@@ -15,4 +15,4 @@ export * from './whatsapp';
 export * from './emojis';
 export * from './analise';
 export * from './notificacoes';
-export * from './ajustes.js';
+export * from './ajustes';
