@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PrecoDoDiesel, useAjustes } from '@/features/ajustes';
 import { adiarOnboarding, PassoConexao, useConexaoDeere } from '@/features/conexao';
 import { PassoImportar } from '@/features/importacao';
 import { PassoLarguras, useMaquinas } from '@/features/maquinas';
@@ -15,18 +16,19 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { SePular } from '../components/SePular';
 
-type Passo = 1 | 2 | 3 | 4;
+type Passo = 1 | 2 | 3 | 4 | 5;
 
 const TITULOS: Record<Passo, { titulo: string; apoio: string }> = {
   1: { titulo: 'Conecte a John Deere', apoio: 'É de lá que vêm as máquinas, as horas e o combustível.' },
   2: { titulo: 'Traga os talhões', apoio: 'Com os contornos, o relatório sabe onde cada máquina trabalhou.' },
   3: { titulo: 'Ligue o WhatsApp da fazenda', apoio: 'O relatório e a escala chegam direto no grupo da equipe.' },
-  4: { titulo: 'Informe a largura dos implementos', apoio: 'É a largura que transforma os metros andados em hectares.' },
+  4: { titulo: 'Informe o preço do diesel', apoio: 'É o preço que transforma os litros do relatório em reais.' },
+  5: { titulo: 'Informe a largura dos implementos', apoio: 'É a largura que transforma os metros andados em hectares.' },
 };
 
 /**
- * Primeiros passos de quem acabou de criar a conta, em quatro etapas: John Deere (obrigatória), talhões, WhatsApp e
- * largura dos implementos (opcionais). Cada etapa opcional mostra, antes dos botões, o que a pessoa fica sem se pular.
+ * Primeiros passos de quem acabou de criar a conta, em cinco etapas: John Deere (obrigatória), talhões, WhatsApp,
+ * preço do diesel e largura dos implementos (opcionais). Cada etapa opcional mostra, antes dos botões, o que a pessoa fica sem se pular.
  */
 export function OnboardingScreen() {
   const router = useRouter();
@@ -36,6 +38,7 @@ export function OnboardingScreen() {
   const { talhoes } = useTalhoes();
   const { whatsapp } = useWhatsapp();
   const { maquinas } = useMaquinas();
+  const { ajustes } = useAjustes();
   const nome = sessao.status === 'logado' ? sessao.usuario.nome.split(' ')[0] : '';
 
   // Servidor de demonstração não tem John Deere para ligar: o primeiro passo já conta como feito.
@@ -43,7 +46,8 @@ export function OnboardingScreen() {
   const temTalhoes = talhoes.length > 0;
   const whatsappPronto = whatsapp?.estado === 'conectado' && !!whatsapp.grupo;
   const comLargura = maquinas.filter((m) => m.larguraImplementoM !== null).length;
-  const feitos: Record<Passo, boolean> = { 1: !!deerePronta, 2: temTalhoes, 3: !!whatsappPronto, 4: maquinas.length > 0 && comLargura === maquinas.length };
+  const temPreco = (ajustes?.precoDoDiesel ?? null) !== null;
+  const feitos: Record<Passo, boolean> = { 1: !!deerePronta, 2: temTalhoes, 3: !!whatsappPronto, 4: temPreco, 5: maquinas.length > 0 && comLargura === maquinas.length };
 
   // Quem abre com a John Deere já ligada começa no segundo passo.
   const [escolhido, setEscolhido] = useState<Passo | null>(null);
@@ -58,15 +62,15 @@ export function OnboardingScreen() {
 
   const { titulo, apoio } = TITULOS[passo];
   // O que ficou para trás sem fazer, para lembrar no último passo.
-  const pendentes = [!feitos[2] && 'os talhões', !feitos[3] && 'o WhatsApp'].filter((p): p is string => !!p);
+  const pendentes = [!feitos[2] && 'os talhões', !feitos[3] && 'o WhatsApp', !feitos[4] && 'o preço do diesel'].filter((p): p is string => !!p);
 
   return (
     <KeyboardAvoidingView style={styles.tela} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[styles.conteudo, { paddingBottom: Math.max(bottom, 16) + 24 }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <CabecalhoTela
           titulo={passo === 1 && nome ? `Bem-vindo, ${nome}` : 'Primeiros passos'}
-          subtitulo={`Passo ${passo} de 4 · ${passo === 1 ? 'obrigatório' : 'opcional'}`}
-          progresso={[1, 2, 3, 4].map((n) => n <= passo)}
+          subtitulo={`Passo ${passo} de 5 · ${passo === 1 ? 'obrigatório' : 'opcional'}`}
+          progresso={[1, 2, 3, 4, 5].map((n) => n <= passo)}
         />
         <View style={styles.corpo}>
           {/* Voltar fica no alto, sempre à vista: no último passo a lista de máquinas empurra os botões para longe. */}
@@ -136,22 +140,39 @@ export function OnboardingScreen() {
 
           {passo === 4 ? (
             <>
+              <PrecoDoDiesel />
+              <SePular
+                feito={temPreco}
+                textoFeito="Preço informado: o relatório mostra o custo do diesel em reais."
+                itens={[
+                  'O relatório mostra só os litros, sem o custo do diesel nem o custo por hectare.',
+                  'A marcha lenta (máquina ligada e parada) aparece em litros, sem dizer quanto custou.',
+                  'Dá para mudar depois em Configurações, sempre que o preço mudar.',
+                ]}
+              />
+              <Avancar feito={temPreco} aoAvancar={() => ir(5)} aoVoltar={() => ir(3)} />
+            </>
+          ) : null}
+
+          {passo === 5 ? (
+            <>
               {/* A lista de máquinas é comprida: o aviso vem antes dela, para ninguém pular sem ver. */}
               <SePular
-                feito={feitos[4]}
+                feito={feitos[5]}
                 textoFeito="Larguras informadas: os hectares usam o implemento de cada máquina."
                 itens={[
                   'O Talhio calcula os hectares com a largura das linhas do talhão ou, sem elas, com 12 m para toda máquina.',
                   'Se o implemento for mais estreito ou mais largo que isso, a área trabalhada e o consumo por hectare saem errados.',
+                  'A cobertura dos talhões e o planejado contra realizado só aparecem para máquina com largura informada.',
                   comLargura > 0 ? `Faltam ${maquinas.length - comLargura} de ${maquinas.length} máquinas.` : 'Vale informar pelo menos as máquinas que estão trabalhando agora.',
                 ]}
               />
               <Cartao>
                 <PassoLarguras />
               </Cartao>
-              {pendentes.length > 0 ? <Text style={styles.pendentes}>Ficou para depois: {pendentes.join(' e ')}. Dá para fazer em Configurações, em "Rever os primeiros passos".</Text> : null}
-              <Principal rotulo={feitos[4] ? 'Entrar no app' : comLargura > 0 ? 'Entrar no app' : 'Entrar sem informar as larguras'} aoTocar={entrar} />
-              <Secundario rotulo="Voltar" aoTocar={() => ir(3)} />
+              {pendentes.length > 0 ? <Text style={styles.pendentes}>Ficou para depois: {pendentes.length > 1 ? `${pendentes.slice(0, -1).join(', ')} e ${pendentes.at(-1)}` : pendentes[0]}. Dá para fazer em Configurações, em "Rever os primeiros passos".</Text> : null}
+              <Principal rotulo={feitos[5] ? 'Entrar no app' : comLargura > 0 ? 'Entrar no app' : 'Entrar sem informar as larguras'} aoTocar={entrar} />
+              <Secundario rotulo="Voltar" aoTocar={() => ir(4)} />
             </>
           ) : null}
         </View>
