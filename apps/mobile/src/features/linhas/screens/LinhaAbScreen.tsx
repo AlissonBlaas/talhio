@@ -12,7 +12,8 @@ import { cores, fontes } from '@/shared/theme/tokens';
 
 import { PainelLinha } from '../components/PainelLinha';
 import { useCriarLinha } from '../hooks/useCriarLinha';
-import { LARGURA_IMPLEMENTO_M, useDesenhoLinha } from '../hooks/useDesenhoLinha';
+import { useDesenhoLinha } from '../hooks/useDesenhoLinha';
+import { useLarguraDasPassadas } from '../hooks/useLarguraDasPassadas';
 import { useLinhasPadrao } from '../hooks/useLinhasPadrao';
 
 export function LinhaAbScreen() {
@@ -21,7 +22,8 @@ export function LinhaAbScreen() {
   const { talhaoId, origem } = useLocalSearchParams<{ talhaoId: string; origem?: string }>();
   const { talhoes, carregando, erro: erroTalhoes, atualizar } = useTalhoes();
   const talhao = talhoes.find((t) => t.id === talhaoId);
-  const desenho = useDesenhoLinha(talhao);
+  const largura = useLarguraDasPassadas();
+  const desenho = useDesenhoLinha(talhao, largura.larguraM);
   const controle = useRef<MapaControle>(null);
   const contorno = useMemo<GeoJSON.Feature<GeoJSON.Polygon> | null>(() => (talhao ? { type: 'Feature', properties: {}, geometry: talhao.contorno } : null), [talhao]);
   const pontoA = useMemo<LngLat | null>(() => (desenho.a ? [desenho.a.lng, desenho.a.lat] : null), [desenho.a]);
@@ -99,7 +101,7 @@ export function LinhaAbScreen() {
       <PainelLinha
         completa={desenho.completa}
         direcao={desenho.direcao}
-        larguraM={LARGURA_IMPLEMENTO_M}
+        largura={largura}
         quantidadePassadas={desenho.quantidadePassadas}
         melhor={desenho.melhor}
         aoUsarMelhor={() => desenho.melhor && desenho.usarDirecao(desenho.melhor.graus)}

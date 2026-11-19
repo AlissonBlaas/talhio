@@ -4,10 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cores, fontes } from '@/shared/theme/tokens';
 
+import type { LarguraDasPassadas } from '../hooks/useLarguraDasPassadas';
+
 type Props = {
   completa: boolean;
   direcao: number | null;
-  larguraM: number;
+  /** Com que largura as passadas estão desenhadas, e de quais máquinas ela veio. */
+  largura: LarguraDasPassadas;
   quantidadePassadas: number;
   /** Direção com menos passadas para este talhão (nulo se não deu para calcular). */
   melhor: { graus: number; passadas: number } | null;
@@ -29,6 +32,7 @@ type Props = {
 };
 
 const graus = (valor: number) => `${Math.round(valor)}°`;
+const metros = (valor: number) => valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
 export function PainelLinha(props: Props) {
   const { bottom } = useSafeAreaInsets();
@@ -38,12 +42,13 @@ export function PainelLinha(props: Props) {
     <View style={[styles.painel, { paddingBottom: Math.max(bottom, 22) + 8 }]}>
       <View style={styles.alca} />
       <Text style={styles.titulo}>Linha AB do piloto automático</Text>
+      {salva ? null : <Largura largura={props.largura} />}
 
       {props.completa ? (
         <View style={styles.bloco}>
           <View style={styles.dados}>
             <Dado rotulo="Direção" valor={props.direcao === null ? '—' : graus(props.direcao)} />
-            <Dado rotulo="Largura" valor={`${props.larguraM} m`} />
+            <Dado rotulo="Largura" valor={`${metros(props.largura.larguraM)} m`} />
             <Dado rotulo="Passadas" valor={`~${props.quantidadePassadas}`} />
           </View>
           {!salva && props.melhor && props.melhor.passadas < props.quantidadePassadas ? (
@@ -133,6 +138,29 @@ export function PainelLinha(props: Props) {
   );
 }
 
+/**
+ * De onde vem a distância entre as passadas: a largura do implemento informada nas máquinas. A linha enviada ao trator
+ * é só A e B; quem espaça as passadas no campo é o monitor, com o implemento que estiver configurado nele.
+ */
+function Largura({ largura }: { largura: LarguraDasPassadas }) {
+  if (largura.maquinas.length === 0) {
+    return <Text style={[styles.larguraTexto, styles.larguraSozinha]}>Passadas desenhadas a cada {metros(largura.larguraM)} m, um valor padrão: nenhuma máquina tem a largura do implemento informada. Informe na tela da máquina para a prévia bater com o trator.</Text>;
+  }
+  const quem = largura.maquinas.length > 3 ? `${largura.maquinas.slice(0, 3).join(', ')} e mais ${largura.maquinas.length - 3}` : largura.maquinas.join(', ');
+  return (
+    <View style={styles.largura}>
+      <Text style={styles.larguraTexto}>
+        Passadas a cada {metros(largura.larguraM)} m, a largura do implemento de {quem}.
+      </Text>
+      {largura.trocar ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Ver as passadas com a largura de outra máquina" onPress={largura.trocar} hitSlop={8} style={styles.larguraTrocar}>
+          <Text style={styles.usar}>Trocar</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 function Dado({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
     <View style={styles.dado}>
@@ -182,6 +210,10 @@ const styles = StyleSheet.create({
   borda: { height: 48, flex: 0 },
   dica: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: cores.sucessoFundo, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44 },
   dicaTexto: { flex: 1, fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.texto },
+  largura: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  larguraTexto: { flex: 1, fontFamily: fontes.regular, fontSize: 12, lineHeight: 17, color: cores.textoSuave },
+  larguraSozinha: { flex: 0 },
+  larguraTrocar: { minHeight: 44, justifyContent: 'center' },
   dados: { flexDirection: 'row', gap: 8 },
   dado: { flex: 1, backgroundColor: cores.fundo, borderRadius: 22, padding: 10, gap: 2 },
   dadoRotulo: { fontFamily: fontes.regular, fontSize: 11, lineHeight: 14, color: cores.textoSuave },

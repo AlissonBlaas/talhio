@@ -4,7 +4,6 @@ import { useMemo } from 'react';
 
 import { linhasApi } from '../api/linhasApi';
 import { linhasKeys } from '../linhas.keys';
-import { LARGURA_IMPLEMENTO_M } from './useDesenhoLinha';
 
 export type LinhasDoTalhao = {
   /** Linha, passadas feitas e passadas que faltam, prontas para o mapa. */
@@ -28,17 +27,21 @@ const trechos = (passadas: [Posicao, Posicao][]) => passadas.map(([p, q]) => [[p
  * Provisório: as passadas feitas são estimadas pelo percentual da operação, na ordem.
  * Com a John Deere real, passam a vir da área trabalhada das operações de campo.
  */
-export function useLinhasDoTalhao(talhao: Talhao | null): LinhasDoTalhao {
+/** Sem a largura de uma máquina em particular, as passadas da linha reta são desenhadas com esta. */
+const LARGURA_SEM_MAQUINA_M = 12;
+
+/** `larguraM`: largura do implemento de quem vai andar nas passadas (a tela de uma máquina passa a dela). */
+export function useLinhasDoTalhao(talhao: Talhao | null, larguraM: number | null = null): LinhasDoTalhao {
   const query = useQuery({ queryKey: linhasKeys.lista(), queryFn: linhasApi.listar, staleTime: 60 * 60 * 1000 });
   const todas = query.data;
 
   // As passadas só são recalculadas quando muda o talhão ou as linhas, não a cada desenho da tela.
-  return useMemo(() => calcular(talhao, todas ?? []), [talhao, todas]);
+  return useMemo(() => calcular(talhao, todas ?? [], larguraM && larguraM > 0 ? larguraM : LARGURA_SEM_MAQUINA_M), [talhao, todas, larguraM]);
 }
 
 const SEM_LINHAS: LinhasDoTalhao = { geo: { type: 'FeatureCollection', features: [] }, nome: null, direcaoGraus: null, tipo: null, propria: false, total: 0, feitas: 0 };
 
-function calcular(talhao: Talhao | null, todas: Linha[]): LinhasDoTalhao {
+function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number): LinhasDoTalhao {
   const propria = talhao ? (todas.filter((l) => l.talhaoId === talhao.id).at(-1) ?? null) : null;
   const padrao = todas.find((l) => l.padraoDaFazenda) ?? null;
   const linha = propria ?? padrao;
@@ -48,7 +51,7 @@ function calcular(talhao: Talhao | null, todas: Linha[]): LinhasDoTalhao {
   const { a, b } = propria ?? linhaPelaDirecao(centroDoPoligono(talhao.contorno), linha.direcaoGraus);
   // Curva: as passadas já vêm prontas, ponto a ponto. Reta: são calculadas a partir de A-B.
   const curvas = propria?.tipo === 'curva' ? (propria.passadas ?? []) : null;
-  const passadas: number[][][] = curvas ?? trechos(gerarPassadas(talhao.contorno, a, b, LARGURA_IMPLEMENTO_M));
+  const passadas: number[][][] = curvas ?? trechos(gerarPassadas(talhao.contorno, a, b, larguraM));
   const feitas = Math.round((passadas.length * (talhao.percentualFeito ?? 0)) / 100);
 
   return {

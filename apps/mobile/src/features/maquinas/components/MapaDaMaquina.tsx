@@ -14,7 +14,8 @@ const SEM_CONTORNO: GeoJSON.FeatureCollection<GeoJSON.Polygon> = { type: 'Featur
 export function MapaDaMaquina({ maquina }: { maquina: Maquina }) {
   const { talhoes } = useTalhoes();
   const talhao = talhoes.find((t) => t.id === maquina.talhaoId) ?? null;
-  const linhas = useLinhasDoTalhao(talhao);
+  // As passadas aparecem com a largura do implemento desta máquina, quando informada.
+  const linhas = useLinhasDoTalhao(talhao, maquina.larguraImplementoM);
   const contorno = useMemo<GeoJSON.FeatureCollection<GeoJSON.Polygon>>(
     () => (talhao ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: talhao.contorno }] } : SEM_CONTORNO),
     [talhao],

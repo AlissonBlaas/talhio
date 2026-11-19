@@ -2,19 +2,16 @@ import { centroDoPoligono, direcaoGraus, distanciaM, gerarPassadas, linhaPelaDir
 import { useMemo, useState } from 'react';
 
 /**
- * Largura do implemento usada para desenhar as passadas.
- * Provisório: fixa em 12 m; passa a vir do implemento da máquina no planejamento.
+ * Estado do desenho de uma linha AB sobre um talhão. `larguraM` é a distância entre uma passada e a seguinte: a
+ * largura do implemento (ver `useLarguraDasPassadas`). A linha em si é só A e B; a largura só muda a prévia.
  */
-export const LARGURA_IMPLEMENTO_M = 12;
-
-/** Estado do desenho de uma linha AB sobre um talhão. */
-export function useDesenhoLinha(talhao: Talhao | undefined) {
+export function useDesenhoLinha(talhao: Talhao | undefined, larguraM: number) {
   const [a, setA] = useState<Posicao | null>(null);
   const [b, setB] = useState<Posicao | null>(null);
 
   const completa = a !== null && b !== null;
   // Recalculado só quando A, B ou o talhão mudam: o mapa recebe o mesmo objeto nos outros redesenhos.
-  const passadas = useMemo(() => (a && b && talhao ? gerarPassadas(talhao.contorno, a, b, LARGURA_IMPLEMENTO_M) : []), [a, b, talhao]);
+  const passadas = useMemo(() => (a && b && talhao ? gerarPassadas(talhao.contorno, a, b, larguraM) : []), [a, b, talhao, larguraM]);
 
   const geo = useMemo<GeoJSON.FeatureCollection>(() => ({
     type: 'FeatureCollection',
@@ -37,8 +34,8 @@ export function useDesenhoLinha(talhao: Talhao | undefined) {
     ],
   }), [a, b, passadas]);
 
-  // A direção com menos passadas só depende do contorno: calculada uma vez por talhão.
-  const melhor = useMemo(() => (talhao ? melhorDirecao(talhao.contorno, LARGURA_IMPLEMENTO_M) : null), [talhao]);
+  // A direção com menos passadas depende do contorno e da largura: calculada uma vez por par.
+  const melhor = useMemo(() => (talhao ? melhorDirecao(talhao.contorno, larguraM) : null), [talhao, larguraM]);
 
   return {
     a,
