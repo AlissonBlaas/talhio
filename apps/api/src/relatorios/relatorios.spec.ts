@@ -253,3 +253,69 @@ describe('marcha lenta, rendimento e custo do diesel', () => {
     expect(await ajustes.ler('org-outra')).toEqual({ precoDoDiesel: null });
   });
 });
+
+describe('o relatório por operador, pela escala', () => {
+  let service: RelatoriosService;
+  let escala: EscalaRepository;
+  let consumo: ConsumoDeereRepository;
+  const escalar = (dia: string, maquinaId: string, operador: string, turno: 'dia-todo' | 'manha' | 'tarde' | 'noite' = 'dia-todo') => escala.definir('org-demo', dia, maquinaId, { operador, tarefa: null, talhaoId: null, turno });
+
+  beforeAll(async () => {
+    const modulo = await Test.createTestingModule({
+      providers: [RelatoriosService, PlanosRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, EscalaRepository, ConsumoDeereRepository, AjustesRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor(() => AGORA) }],
+    }).compile();
+    service = modulo.get(RelatoriosService);
+    escala = modulo.get(EscalaRepository);
+    consumo = modulo.get(ConsumoDeereRepository);
+  });
+
+  it('sem escala no período não há comparação de operadores', async () => {
+    const r = RelatorioSchema.parse(await service.montar('org-demo', 'dia', '2026-11-03', AGORA));
+    expect(r.porOperador).toEqual([]);
+    expect(r.foraDosOperadores).toEqual({ diasSemEscala: 0, diasDivididos: 0 });
+  });
+
+  it('cada dia de máquina vai para quem estava escalado nela; dia com dois operadores e dia sem escala ficam de fora', async () => {
+    // João: 7R nos dias 8 e 9 (no 9, manhã e tarde com ele mesmo) e o 6M no dia 9. Pedro: 8R 410 no dia 9.
+    await escalar('2026-11-08', 'm-7r330', 'João');
+    await escalar('2026-11-09', 'm-7r330', 'João', 'manha');
+    await escalar('2026-11-09', 'm-7r330', 'joão', 'tarde');
+    await escalar('2026-11-09', 'm-6m195', 'João');
+    await escalar('2026-11-09', 'm-8r410', 'Pedro');
+    // 8R 370 no dia 9: manhã com um, tarde com outro. O dia é da máquina inteira: não entra em nenhum dos dois.
+    await escalar('2026-11-09', 'm-8r370', 'Pedro', 'manha');
+    await escalar('2026-11-09', 'm-8r370', 'Marcos', 'tarde');
+    await consumo.guardar('org-demo', 'm-7r330', [{ dia: '2026-11-09', litros: 100, litrosTrabalhando: 60, litrosOcioso: 30, litrosTransporte: 10, horasMotor: 8, horasTrabalhando: 5, horasOcioso: 2, horasTransporte: 1 }]);
+
+    const r = RelatorioSchema.parse(await service.montar('org-demo', 'semana', '2026-11-09', AGORA));
+    const dia8 = await service.montar('org-demo', 'dia', '2026-11-08', AGORA);
+    const dia9 = await service.montar('org-demo', 'dia', '2026-11-09', AGORA);
+    const de = (rel: typeof dia9, id: string) => rel.porMaquina.find((m) => m.maquinaId === id)!;
+    const soma = (campo: 'areaHa' | 'horas' | 'paradoMin', ...partes: { areaHa: number; horas: number; paradoMin: number }[]) => Math.round(partes.reduce((s, p) => s + p[campo], 0) * 10) / 10;
+
+    expect(r.porOperador.map((o) => o.operador).sort()).toEqual(['João', 'Pedro']);
+    const joao = r.porOperador.find((o) => o.operador === 'João')!;
+    const doJoao = [de(dia8, 'm-7r330'), de(dia9, 'm-7r330'), de(dia9, 'm-6m195')];
+    expect(joao).toMatchObject({ dias: 3, maquinas: ['Trator 6M 195', 'Trator 7R 330'] });
+    // Os números do operador são a soma dos dias de máquina dele (o arredondamento de cada dia pode mexer na última casa).
+    expect(joao.areaHa).toBeCloseTo(soma('areaHa', ...doJoao), 0);
+    expect(joao.horas).toBeCloseTo(soma('horas', ...doJoao), 0);
+    expect(joao.paradoMin).toBeCloseTo(soma('paradoMin', ...doJoao), -1);
+    expect(joao.rendimento).toBe(Math.round((joao.areaHa / joao.horas) * 10) / 10);
+    // Marcha lenta só do dia de máquina que tem essa leitura.
+    expect(joao).toMatchObject({ litrosOciosos: 30, parteOciosaPct: 30 });
+
+    const pedro = r.porOperador.find((o) => o.operador === 'Pedro')!;
+    expect(pedro).toMatchObject({ dias: 1, maquinas: ['Trator 8R 410'], litrosOciosos: null, parteOciosaPct: null });
+    expect(pedro.areaHa).toBe(de(dia9, 'm-8r410').areaHa);
+    expect(r.porOperador.some((o) => o.operador === 'Marcos')).toBe(false);
+    expect(r.foraDosOperadores.diasDivididos).toBe(1);
+    expect(r.foraDosOperadores.diasSemEscala).toBeGreaterThan(0);
+  });
+
+  it('o filtro de máquinas e a fazenda valem aqui também', async () => {
+    const so = await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-8r410']);
+    expect(so.porOperador.map((o) => o.operador)).toEqual(['Pedro']);
+    expect(await escala.noPeriodo('org-outra', '2026-11-01', '2026-11-30')).toEqual([]);
+  });
+});

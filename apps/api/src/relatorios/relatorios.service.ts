@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import type { AtividadeDiariaExterna, ProvedorMaquinas } from '@talhio/deere';
 import type { Operacao, Periodo, Relatorio } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
+import { EscalaRepository } from '../escala/escala.repository.js';
 import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
@@ -66,6 +67,7 @@ export class RelatoriosService {
     // Opcionais: sem eles o relatório sai igual, só sem a marcha lenta e sem os custos.
     @Optional() @Inject(ConsumoDeereRepository) private readonly consumo?: ConsumoDeereRepository,
     @Optional() @Inject(AjustesRepository) private readonly ajustes?: AjustesRepository,
+    @Optional() @Inject(EscalaRepository) private readonly escala?: EscalaRepository,
   ) {}
 
   /**
@@ -100,7 +102,7 @@ export class RelatoriosService {
 
     const diasDe = (maquinaId: string, lista: string[]) => Promise.all(lista.map(async (dia) => leituraPossivel(await this.provedor.atividadeNoDia(orgId, maquinaId, dia))));
     const semLeitura = new Map<string, MarchaLenta>();
-    const [porMaquina, planos, ociosoAtual, ociosoAnterior, ajustes] = await Promise.all([
+    const [porMaquina, planos, ociosoAtual, ociosoAnterior, ajustes, escalados, ociosoPorDia] = await Promise.all([
       Promise.all(
         maquinas.map(async (maquina) => {
           const dias = await diasDe(maquina.id, atuais);
@@ -111,6 +113,8 @@ export class RelatoriosService {
       this.consumo ? this.consumo.marchaLenta(orgId, atuais[0]!, atuais.at(-1)!) : semLeitura,
       this.consumo ? this.consumo.marchaLenta(orgId, anteriores[0]!, anteriores.at(-1)!) : semLeitura,
       this.ajustes ? this.ajustes.ler(orgId) : { precoDoDiesel: null },
+      this.escala ? this.escala.noPeriodo(orgId, atuais[0]!, atuais.at(-1)!) : [],
+      this.consumo ? this.consumo.marchaLentaPorDia(orgId, atuais[0]!, atuais.at(-1)!) : [],
     ]);
     const preco = ajustes.precoDoDiesel;
     // Marcha lenta só das máquinas do relatório (o filtro de máquinas vale aqui também).
@@ -150,6 +154,55 @@ export class RelatoriosService {
       .filter((o) => o.areaHa > 0)
       // Operações com plano primeiro (da maior para a menor); "sem plano" por último.
       .sort((a, b) => Number(a.operacao === null) - Number(b.operacao === null) || b.areaHa - a.areaHa);
+
+    // Por operador: cada dia de máquina com trabalho vai para quem estava escalado nela, se foi uma pessoa só no dia.
+    const deQuem = new Map<string, Set<string>>();
+    for (const e of escalados) {
+      const chave = `${e.maquinaId}|${e.dia}`;
+      deQuem.set(chave, (deQuem.get(chave) ?? new Set()).add(e.operador.trim()));
+    }
+    const ociosoDoDia = new Map(ociosoPorDia.map((o) => [`${o.maquinaId}|${o.dia}`, o]));
+    const operadores = new Map<string, { nome: string; dias: number; maquinas: Set<string>; total: AtividadeDiariaExterna; ocioso: MarchaLenta; comEstado: boolean }>();
+    const foraDosOperadores = { diasSemEscala: 0, diasDivididos: 0 };
+    if (escalados.length > 0) {
+      for (const { maquina, dias } of porMaquina) {
+        dias.forEach((atividade, i) => {
+          if (atividade.horas <= 0 && atividade.areaHa <= 0) return;
+          const chave = `${maquina.id}|${atuais[i]!}`;
+          // O mesmo nome com maiúsculas diferentes é a mesma pessoa.
+          const nomes = [...new Map([...(deQuem.get(chave) ?? [])].map((n) => [n.toLowerCase(), n])).values()];
+          if (nomes.length === 0) return void foraDosOperadores.diasSemEscala++;
+          if (nomes.length > 1) return void foraDosOperadores.diasDivididos++;
+          const id = nomes[0]!.toLowerCase();
+          const o = operadores.get(id) ?? { nome: nomes[0]!, dias: 0, maquinas: new Set<string>(), total: ZERO, ocioso: SEM_MARCHA_LENTA, comEstado: false };
+          const parado = ociosoDoDia.get(chave);
+          operadores.set(id, {
+            nome: o.nome,
+            dias: o.dias + 1,
+            maquinas: o.maquinas.add(maquina.nome),
+            total: somar(o.total, atividade),
+            ocioso: parado ? { litrosOciosos: o.ocioso.litrosOciosos + parado.litrosOciosos, horasOciosas: 0, litrosComEstado: o.ocioso.litrosComEstado + parado.litrosComEstado } : o.ocioso,
+            comEstado: o.comEstado || !!parado,
+          });
+        });
+      }
+    }
+    const porOperador = [...operadores.values()]
+      .map((o) => ({
+        operador: o.nome,
+        dias: o.dias,
+        maquinas: [...o.maquinas].sort(),
+        areaHa: arredondar(o.total.areaHa),
+        horas: arredondar(o.total.horas),
+        litros: o.total.combustivelL > 0 ? Math.round(o.total.combustivelL) : null,
+        consumoLPorHa: litrosPorHa(o.total),
+        consumoLPorHora: litrosPorHora(o.total),
+        paradoMin: Math.round(o.total.paradoMin),
+        rendimento: haPorHora(o.total),
+        litrosOciosos: o.comEstado ? Math.round(o.ocioso.litrosOciosos) : null,
+        parteOciosaPct: o.comEstado ? parteOciosa(o.ocioso) : null,
+      }))
+      .sort((a, b) => b.horas - a.horas || b.areaHa - a.areaHa || a.operador.localeCompare(b.operador));
 
     const porDia = await Promise.all(
       atuais.map(async (dia) => {
@@ -191,6 +244,8 @@ export class RelatoriosService {
       maiorParada,
       porDia,
       porOperacao,
+      porOperador,
+      foraDosOperadores,
       // Só os tratores operantes: com atividade no período ou trabalhando agora. Parado na garagem não entra.
       porMaquina: porMaquina
         .filter(({ maquina, atual: t }) => t.areaHa > 0 || t.horas > 0 || t.paradoMin > 0 || maquina.status === 'trabalhando')

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Turno } from '@talhio/shared';
-import { and, eq, gte, inArray, lt, ne } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, lte, ne } from 'drizzle-orm';
 import { BANCO } from '../banco/banco.module.js';
 import type { Banco } from '../banco/banco.js';
 import { escalas } from '../banco/schema.js';
@@ -19,6 +19,14 @@ export class EscalaRepository {
       .select({ maquinaId: escalas.maquinaId, operador: escalas.operador, tarefa: escalas.tarefa, talhaoId: escalas.talhaoId, turno: escalas.turno, enviadaEm: escalas.enviadaEm })
       .from(escalas)
       .where(and(eq(escalas.orgId, orgId), eq(escalas.dia, dia)));
+  }
+
+  /** Quem estava escalado em cada máquina, dia a dia, entre dois dias (AAAA-MM-DD, incluídos). */
+  async noPeriodo(orgId: string, de: string, ate: string): Promise<{ dia: string; maquinaId: string; operador: string; turno: Turno }[]> {
+    return this.db
+      .select({ dia: escalas.dia, maquinaId: escalas.maquinaId, operador: escalas.operador, turno: escalas.turno })
+      .from(escalas)
+      .where(and(eq(escalas.orgId, orgId), gte(escalas.dia, de), lte(escalas.dia, ate)));
   }
 
   /**

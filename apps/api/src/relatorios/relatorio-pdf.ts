@@ -284,6 +284,48 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
     y += 14;
   }
 
+  // Por operador, pela escala: só os dias em que a máquina teve um operador só.
+  if (r.porOperador.length > 0) {
+    y += 4;
+    titulo('Por operador');
+    const colOp = [
+      { nome: 'Operador', x: 0, w: 150, alinha: 'left' as const },
+      { nome: 'Dias', x: 150, w: 40, alinha: 'right' as const },
+      { nome: 'Área', x: 190, w: 66, alinha: 'right' as const },
+      { nome: 'Horas', x: 256, w: 56, alinha: 'right' as const },
+      { nome: 'L/ha', x: 312, w: 50, alinha: 'right' as const },
+      { nome: 'ha/h', x: 362, w: 50, alinha: 'right' as const },
+      { nome: 'Parado', x: 412, w: largura - 412, alinha: 'right' as const },
+    ];
+    const cabecalhoOp = () => {
+      doc.roundedRect(M, y, largura, 20, 10).fill(COR.mata);
+      colOp.forEach((c) => doc.font('rotulo').fontSize(9).fillColor(COR.algodao).text(c.nome, M + c.x + (c.alinha === 'left' ? 12 : 0), y + 6, { width: c.w - (c.alinha === 'left' ? 12 : 10), align: c.alinha, lineBreak: false }));
+      y += 24;
+    };
+    cabe(60);
+    cabecalhoOp();
+    r.porOperador.forEach((o, i) => {
+      if (y + 20 > doc.page.height - 60) {
+        doc.addPage();
+        y = 40;
+        cabecalhoOp();
+      }
+      if (i % 2 === 0) doc.roundedRect(M, y - 2, largura, 18, 9).fill(COR.papel);
+      [o.operador, String(o.dias), ha(o.areaHa), `${numero(o.horas, 1)} h`, o.consumoLPorHa === null ? '—' : numero(o.consumoLPorHa, 1), o.rendimento === null ? '—' : numero(o.rendimento, 1), duracao(o.paradoMin)].forEach((texto, c) =>
+        doc.font(c === 0 ? 'semi' : 'texto').fontSize(9.5).fillColor(COR.tinta).text(texto, M + colOp[c]!.x + (c === 0 ? 12 : 0), y + 2, { width: colOp[c]!.w - (c === 0 ? 12 : 10), align: colOp[c]!.alinha, lineBreak: false, ellipsis: true }),
+      );
+      y += 18;
+    });
+    y += 6;
+    const fora = [
+      ...(r.foraDosOperadores.diasDivididos > 0 ? [`${r.foraDosOperadores.diasDivididos} com mais de um operador`] : []),
+      ...(r.foraDosOperadores.diasSemEscala > 0 ? [`${r.foraDosOperadores.diasSemEscala} sem escala`] : []),
+    ];
+    const nota = `Pela escala: conta os dias em que a máquina teve um operador só. Máquinas e serviços diferentes mudam o resultado.${fora.length ? ` Ficaram de fora: ${fora.join(' e ')} (dias de máquina).` : ''}`;
+    doc.font('texto').fontSize(8).fillColor(COR.suave).text(nota, M, y, { width: largura });
+    y += doc.heightOfString(nota, { width: largura }) + 14;
+  }
+
   // Diesel em marcha lenta (motor ligado, máquina parada), por máquina: só quando o motor separa o consumo por estado.
   const { marchaLenta, custo, rendimento } = r.indicadores;
   const reais = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas });
@@ -348,6 +390,8 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
 
   // Combustível por dia, quando há mais de um dia com leitura.
   if (r.porDia.length > 1 && r.porDia.some((d) => d.litros !== null)) {
+    // O gráfico inteiro (título, colunas e os dias embaixo) precisa caber na página.
+    cabe(140);
     titulo('Combustível por dia');
     const altura = 70;
     const base = y + altura;

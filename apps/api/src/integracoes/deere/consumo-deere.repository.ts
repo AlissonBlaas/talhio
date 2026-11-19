@@ -83,6 +83,15 @@ export class ConsumoDeereRepository {
     return new Map(linhas.map((l) => [l.maquinaId, { litrosOciosos: l.litrosOciosos, horasOciosas: l.horasOciosas, litrosComEstado: l.litrosOciosos + l.litrosTrabalhando + l.litrosTransporte }]));
   }
 
+  /** O mesmo detalhe da marcha lenta, dia a dia (para atribuir a quem operava a máquina naquele dia). */
+  async marchaLentaPorDia(orgId: string, de: string, ate: string): Promise<{ maquinaId: string; dia: string; litrosOciosos: number; litrosComEstado: number }[]> {
+    const linhas = await this.db
+      .select({ maquinaId: combustivelImportado.maquinaId, dia: combustivelImportado.dia, ocioso: combustivelImportado.litrosOcioso, trabalhando: combustivelImportado.litrosTrabalhando, transporte: combustivelImportado.litrosTransporte })
+      .from(combustivelImportado)
+      .where(and(eq(combustivelImportado.orgId, orgId), gte(combustivelImportado.dia, de), lte(combustivelImportado.dia, ate), isNotNull(combustivelImportado.litrosOcioso)));
+    return linhas.map((l) => ({ maquinaId: l.maquinaId, dia: l.dia, litrosOciosos: l.ocioso ?? 0, litrosComEstado: (l.ocioso ?? 0) + (l.trabalhando ?? 0) + (l.transporte ?? 0) }));
+  }
+
   /**
    * Consumo e horas de motor somados por mês e por máquina, de `desde` (AAAA-MM-DD) em diante, do mês mais antigo
    * para o mais novo. É a soma dos dias guardados: mês sem nenhuma leitura não aparece.

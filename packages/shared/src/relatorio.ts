@@ -114,6 +114,33 @@ export const RelatorioSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * O mesmo período visto por operador, pela escala: cada dia de máquina vai para quem estava escalado nela. Só entram
+   * os dias em que a máquina teve UM operador (dia todo, ou os turnos com a mesma pessoa): o dado da máquina é do dia
+   * inteiro, e dividir entre duas pessoas seria estimativa. Vazio sem escala no período. Quem mais fez horas primeiro.
+   */
+  porOperador: z
+    .array(
+      z.object({
+        operador: z.string(),
+        /** Dias de máquina atribuídos a ele (a mesma pessoa em duas máquinas no dia conta dois). */
+        dias: z.number().int().nonnegative(),
+        /** Nomes das máquinas que ele operou no período. */
+        maquinas: z.array(z.string()),
+        areaHa: z.number(),
+        horas: z.number(),
+        litros: z.number().nullable(),
+        consumoLPorHa: z.number().nullable(),
+        consumoLPorHora: z.number().nullable(),
+        paradoMin: z.number(),
+        rendimento: z.number().nullable(),
+        litrosOciosos: z.number().nullable(),
+        parteOciosaPct: z.number().nullable(),
+      }),
+    )
+    .default([]),
+  /** Dias de máquina com trabalho que ficaram fora de `porOperador`: sem ninguém escalado, ou com mais de um operador no dia. */
+  foraDosOperadores: z.object({ diasSemEscala: z.number().int().nonnegative(), diasDivididos: z.number().int().nonnegative() }).default({ diasSemEscala: 0, diasDivididos: 0 }),
 });
 export type Relatorio = z.infer<typeof RelatorioSchema>;
 
