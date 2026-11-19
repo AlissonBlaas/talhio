@@ -29,7 +29,7 @@ export class UsoDiarioRepository implements ArmazemDeUso {
           new Map(
             linhas.map((l) => [
               `${l.maquinaId}|${l.dia}`,
-              { trabalhandoH: l.trabalhandoH, ociosoH: l.ociosoH, transporteH: l.transporteH, areaHa: l.areaHa, areaForaHa: l.areaForaHa, paradas: l.paradas, porTalhao: l.porTalhao, pontos: l.pontos, combustivelL: l.combustivelL },
+              { trabalhandoH: l.trabalhandoH, ociosoH: l.ociosoH, transporteH: l.transporteH, areaHa: l.areaHa, areaForaHa: l.areaForaHa, paradas: l.paradas, porTalhao: l.porTalhao, pontos: l.pontos, combustivelL: l.combustivelL, porTurno: l.porTurno },
             ]),
           ),
       )
@@ -52,8 +52,8 @@ export class UsoDiarioRepository implements ArmazemDeUso {
   async guardar(orgId: string, maquinaId: string, dia: string, uso: UsoDoDiaGuardado): Promise<void> {
     await this.db
       .insert(usoDiario)
-      .values({ orgId, maquinaId, dia, ...uso })
-      .onConflictDoUpdate({ target: [usoDiario.orgId, usoDiario.maquinaId, usoDiario.dia], set: { ...uso, fechadoEm: new Date() } });
+      .values({ orgId, maquinaId, dia, ...uso, porTurno: uso.porTurno ?? null })
+      .onConflictDoUpdate({ target: [usoDiario.orgId, usoDiario.maquinaId, usoDiario.dia], set: { ...uso, porTurno: uso.porTurno ?? null, fechadoEm: new Date() } });
     this.recentes.delete(orgId);
   }
 

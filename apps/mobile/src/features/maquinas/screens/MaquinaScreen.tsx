@@ -11,7 +11,9 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { MapaDaMaquina } from '../components/MapaDaMaquina';
 import { AnaliseDaMaquina } from '../components/AnaliseDaMaquina';
+import { FalhasDaMaquina } from '../components/FalhasDaMaquina';
 import { LarguraDoImplemento } from '../components/LarguraDoImplemento';
+import { ManutencaoDaMaquina } from '../components/ManutencaoDaMaquina';
 import { BarraNivel, LinhaDado, SecaoDados } from '../components/SecaoDados';
 import { StatusPill } from '../components/StatusPill';
 import { useMaquina } from '../hooks/useMaquina';
@@ -116,12 +118,15 @@ export function MaquinaScreen() {
             </LinhaDado>
             <LinhaDado rotulo="Horímetro" valor={maquina.horimetro === null ? '—' : `${numero(maquina.horimetro, 0)} h`} />
             <LinhaDado rotulo="Implemento" valor={maquina.implemento ?? 'Sem implemento'} />
+            <ManutencaoDaMaquina key={`manutencao-${maquina.id}-${maquina.manutencao?.intervaloH ?? ''}`} maquina={maquina} />
             <LarguraDoImplemento key={`${maquina.id}-${maquina.larguraImplementoM ?? ''}`} maquina={maquina} />
             <LinhaDado rotulo="Tipo" valor={TIPO[maquina.tipo]} />
             <LinhaDado rotulo="Modelo" valor={[maquina.modelo, maquina.ano].filter(Boolean).join(' · ') || '—'} />
             <LinhaDado rotulo="Número de série" valor={maquina.numeroSerie ?? '—'} />
             <LinhaDado rotulo="Telemetria" valor={maquina.telemetriaAtiva ? 'Ativa' : 'Inativa'} />
           </SecaoDados>
+
+          <FalhasDaMaquina maquinaId={maquina.id} />
 
           <AnaliseDaMaquina key={maquina.id} maquinaId={maquina.id} telemetriaAtiva={maquina.telemetriaAtiva} />
         </ScrollView>

@@ -228,6 +228,8 @@ export const usoDiario = pgTable(
     paradas: integer('paradas').notNull(),
     porTalhao: jsonb('por_talhao').$type<{ talhaoId: string | null; nome: string; andandoH: number; paradoH: number }[]>().notNull(),
     pontos: integer('pontos').notNull(),
+    /** O dia separado por turno (manhã, tarde, noite). Nulo nos dias fechados antes de isso existir. */
+    porTurno: jsonb('por_turno').$type<{ turno: 'manha' | 'tarde' | 'noite'; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }[]>(),
     /** Litros gastos no dia, pela queda do nível do tanque. Nulo sem leitura confiável. */
     combustivelL: doublePrecision('combustivel_l'),
     fechadoEm: timestamp('fechado_em', { withTimezone: true }).notNull().defaultNow(),
@@ -411,3 +413,18 @@ export const ajustesDaFazenda = pgTable('ajustes_da_fazenda', {
   precoDoDiesel: doublePrecision('preco_do_diesel'),
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Manutenção por horas de motor de cada máquina, cadastrada pelo administrador. */
+export const manutencoes = pgTable(
+  'manutencoes',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    maquinaId: text('maquina_id').notNull(),
+    /** De quantas em quantas horas de motor. */
+    intervaloH: doublePrecision('intervalo_h').notNull(),
+    /** Horímetro em que a última foi feita. */
+    feitaComH: doublePrecision('feita_com_h').notNull(),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.maquinaId] })],
+);

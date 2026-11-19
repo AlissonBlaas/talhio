@@ -42,6 +42,11 @@ export interface ProvedorMaquinas {
   atividadeDoDia(orgId: string, maquinaId: string): Promise<AtividadeExterna>;
   /** Totais da máquina no dia informado (AAAA-MM-DD, no fuso da fazenda). */
   atividadeNoDia(orgId: string, maquinaId: string, dia: string): Promise<AtividadeDiariaExterna>;
+  /**
+   * O dia de uma máquina separado por turno (manhã, tarde, noite): horas em cada estado e hectares, pelo caminho.
+   * Nulo = não há essa separação guardada para o dia (não é zero). Lista vazia = a máquina não andou no dia.
+   */
+  usoPorTurnoNoDia?(orgId: string, maquinaId: string, dia: string): Promise<{ turno: 'manha' | 'tarde' | 'noite'; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }[] | null>;
   resumoDaFazenda(orgId: string): Promise<ResumoFazendaExterno>;
   /** Só o nome da fazenda, sem o andamento por talhão (barato; o relatório usa este). */
   nomeDaFazenda?(orgId: string): Promise<string>;

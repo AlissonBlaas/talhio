@@ -326,6 +326,35 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
     y += doc.heightOfString(nota, { width: largura }) + 14;
   }
 
+  // Por turno: manhã, tarde e noite lado a lado, pelos dias que têm o caminho separado por turno.
+  if (r.porTurno.length > 0) {
+    y += 4;
+    titulo('Por turno');
+    const NOME_DO_TURNO = { manha: 'Manhã (5h às 12h)', tarde: 'Tarde (12h às 18h)', noite: 'Noite (18h às 5h)' } as const;
+    const colT = [
+      { nome: 'Turno', x: 0, w: 150, alinha: 'left' as const },
+      { nome: 'Trabalhando', x: 150, w: 76, alinha: 'right' as const },
+      { nome: 'Parada', x: 226, w: 60, alinha: 'right' as const },
+      { nome: 'Transporte', x: 286, w: 70, alinha: 'right' as const },
+      { nome: 'Área', x: 356, w: 62, alinha: 'right' as const },
+      { nome: 'ha/h', x: 418, w: largura - 418, alinha: 'right' as const },
+    ];
+    cabe(24 + r.porTurno.length * 18 + 30);
+    doc.roundedRect(M, y, largura, 20, 10).fill(COR.mata);
+    colT.forEach((c) => doc.font('rotulo').fontSize(9).fillColor(COR.algodao).text(c.nome, M + c.x + (c.alinha === 'left' ? 12 : 0), y + 6, { width: c.w - (c.alinha === 'left' ? 12 : 10), align: c.alinha, lineBreak: false }));
+    y += 24;
+    r.porTurno.forEach((t, i) => {
+      if (i % 2 === 0) doc.roundedRect(M, y - 2, largura, 18, 9).fill(COR.papel);
+      [NOME_DO_TURNO[t.turno], `${numero(t.trabalhandoH, 1)} h`, `${numero(t.ociosoH, 1)} h${t.parteOciosaPct !== null ? ` (${t.parteOciosaPct}%)` : ''}`, `${numero(t.transporteH, 1)} h`, ha(t.areaHa), t.rendimento === null ? '—' : numero(t.rendimento, 1)].forEach((texto, c) =>
+        doc.font(c === 0 ? 'semi' : 'texto').fontSize(9.5).fillColor(COR.tinta).text(texto, M + colT[c]!.x + (c === 0 ? 12 : 0), y + 2, { width: colT[c]!.w - (c === 0 ? 12 : 10), align: colT[c]!.alinha, lineBreak: false, ellipsis: true }),
+      );
+      y += 18;
+    });
+    y += 6;
+    doc.font('texto').fontSize(8).fillColor(COR.suave).text('Pelo caminho das máquinas, somando os dias que têm essa separação guardada. "Parada" é com o motor ligado; ha/h é por hora trabalhando.', M, y, { width: largura });
+    y += 26;
+  }
+
   // Diesel em marcha lenta (motor ligado, máquina parada), por máquina: só quando o motor separa o consumo por estado.
   const { marchaLenta, custo, rendimento } = r.indicadores;
   const reais = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas });

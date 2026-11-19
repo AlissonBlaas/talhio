@@ -45,6 +45,12 @@ export const MaquinaSchema = z.object({
   /** Largura do implemento que o administrador informou, em metros. Nulo = não informada (usa a das linhas do talhão). */
   larguraImplementoM: z.number().positive().nullable().default(null),
   /**
+   * Manutenção por horas de motor, quando o administrador cadastrou o intervalo. `feitaComH` é o horímetro da última
+   * feita e `proximaComH` o da próxima; `faltamH` é quanto falta pelo horímetro de agora (negativo = vencida; nulo se
+   * a máquina não informa o horímetro). Nulo = sem manutenção cadastrada.
+   */
+  manutencao: z.object({ intervaloH: z.number().positive(), feitaComH: z.number().nonnegative(), proximaComH: z.number(), faltamH: z.number().nullable() }).nullable().default(null),
+  /**
    * Como o dia foi usado, em horas, pelo caminho da máquina: trabalhando (andando em ritmo de serviço), ocioso
    * (ligada e parada) e transporte (andando rápido). `combustivelL` = litros gastos hoje; nulo quando não há leitura.
    * Nulo quando a fonte não informa.
@@ -89,3 +95,18 @@ export const RastroDaMaquinaSchema = z.object({
 });
 export type RastroDaMaquina = z.infer<typeof RastroDaMaquinaSchema>;
 export const ListaRastrosSchema = z.array(RastroDaMaquinaSchema);
+
+/**
+ * Cadastro da manutenção por horas de motor. `intervaloH` nulo apaga o cadastro. `feitaComH` é o horímetro em que a
+ * última foi feita; sem ele vale o horímetro de agora ("fiz hoje").
+ */
+export const ManutencaoDaMaquinaSchema = z.object({
+  intervaloH: z.number().min(10, 'O intervalo é em horas de motor (10 ou mais).').max(5000).nullable(),
+  feitaComH: z.number().nonnegative().max(200_000).optional(),
+});
+export type ManutencaoDaMaquina = z.infer<typeof ManutencaoDaMaquinaSchema>;
+
+/** Uma falha (código de diagnóstico) que a máquina registrou, agrupada pelo texto: quantas vezes e quando foi a última. */
+export const FalhaRepetidaSchema = z.object({ texto: z.string(), vezes: z.number().int().positive(), ultimaEm: z.string(), severidade: z.enum(['alta', 'media', 'baixa']) });
+export const FalhasDaMaquinaSchema = z.object({ dias: z.number().int().positive(), falhas: z.array(FalhaRepetidaSchema) });
+export type FalhasDaMaquina = z.infer<typeof FalhasDaMaquinaSchema>;

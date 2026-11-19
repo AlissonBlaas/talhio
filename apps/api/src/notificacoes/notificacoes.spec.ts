@@ -387,3 +387,67 @@ describe('NotificacoesService', () => {
     expect((await s.listar('org-demo', 'u1')).naoLidas).toBe(0);
   });
 });
+
+describe('manutenção por horas de motor e falhas que se repetem', () => {
+  const t0 = new Date('2026-11-13T15:00:00Z');
+  async function montar() {
+    const db: Banco = await montarBanco();
+    const dispositivos = new DispositivosRepository(db);
+    await dispositivos.registrar('u1', 'org-demo', TOKEN_A, 'ios');
+    const enviados: { titulo: string; texto: string }[] = [];
+    const push = { enviar: async (_t: string[], m: { titulo: string; texto: string }) => (enviados.push(m), { invalidos: [] }) } as unknown as ExpoPushService;
+    const repo = new NotificacoesRepository(db);
+    const servico = new NotificacoesService(repo, dispositivos, push);
+    const motor = new MotorDeAlertasService({ deereProvedor: 'deere', pushAlertas: true } as unknown as Config, {} as never, {} as never, {} as never, repo, servico);
+    const maquina = (faltamH: number | null, proximaComH = 1500): Maquina =>
+      ({ id: '7', nome: '8270R - 29', status: 'sem-sinal', telemetriaAtiva: true, ultimoSinal: new Date(0).toISOString(), paradaDesde: null, combustivelPct: null, combustivelSuspeito: false, talhaoNome: null, manutencao: { intervaloH: 500, feitaComH: proximaComH - 500, proximaComH, faltamH } }) as unknown as Maquina;
+    return { motor, repo, servico, enviados, maquina };
+  }
+
+  it('avisa quando a manutenção está chegando e de novo quando vence, uma vez cada', async () => {
+    const { motor, enviados, maquina } = await montar();
+    await motor.verificarMaquinas('org-demo', [maquina(120)], t0); // longe: nada
+    await motor.verificarMaquinas('org-demo', [maquina(null)], t0); // sem horímetro: nada
+    expect(enviados).toHaveLength(0);
+    await motor.verificarMaquinas('org-demo', [maquina(24)], t0);
+    await motor.verificarMaquinas('org-demo', [maquina(12)], t0); // continua chegando: não repete
+    expect(enviados).toEqual([{ titulo: 'Manutenção chegando: 8270R - 29', texto: 'Faltam 24 h de motor para a manutenção das 1.500 h.', dados: expect.anything() }]);
+    await motor.verificarMaquinas('org-demo', [maquina(-8)], t0);
+    await motor.verificarMaquinas('org-demo', [maquina(-30)], t0);
+    expect(enviados).toHaveLength(2);
+    expect(enviados[1]).toMatchObject({ titulo: 'Manutenção vencida: 8270R - 29', texto: expect.stringContaining('Passou 8 h da manutenção das 1.500 h de motor.') });
+    // Marcou como feita: o ciclo seguinte (2.000 h) avisa de novo quando chegar.
+    await motor.verificarMaquinas('org-demo', [maquina(20, 2000)], t0);
+    expect(enviados).toHaveLength(3);
+  });
+
+  it('intervalo curto avisa com 10% dele, não com 25 h', async () => {
+    const { motor, enviados } = await montar();
+    const curta = (faltamH: number) => ({ id: '8', nome: 'M4040', status: 'sem-sinal', telemetriaAtiva: true, ultimoSinal: new Date(0).toISOString(), paradaDesde: null, combustivelPct: null, combustivelSuspeito: false, talhaoNome: null, manutencao: { intervaloH: 50, feitaComH: 100, proximaComH: 150, faltamH } }) as unknown as Maquina;
+    await motor.verificarMaquinas('org-demo', [curta(20)], t0);
+    expect(enviados).toHaveLength(0);
+    await motor.verificarMaquinas('org-demo', [curta(5)], t0);
+    expect(enviados).toHaveLength(1);
+  });
+
+  it('agrupa as falhas da máquina pelo texto de origem, conta as repetições e deixa a manutenção de fora', async () => {
+    const { repo, servico, motor, maquina } = await montar();
+    const falha = (id: string, texto: string, original: string | null, minutosAtras: number, maquinaId = '7', org = 'org-demo') =>
+      repo.criar(org, { id, chave: `falha-maquina:${maquinaId}`, tipo: 'falha-maquina', severidade: 'media', maquinaId, maquinaNome: 'M', titulo: 'Falha', texto, textoOriginal: original, criadaEm: new Date(t0.getTime() - minutosAtras * 60_000) });
+    await falha('a', 'Pressão do óleo baixa', 'Oil pressure low', 10);
+    await falha('b', 'Pressão do óleo baixa', 'Oil pressure low', 300);
+    await falha('c', 'Pressão do óleo está baixa', 'Oil pressure low', 900); // tradução antiga diferente, mesmo código
+    await falha('d', 'Filtro hidráulico restrito', 'Hydraulic filter restricted', 60);
+    await falha('e', 'Coolant level low', null, 40 * 24 * 60); // mais de 30 dias: fora
+    await falha('f', 'Pressão do óleo baixa', 'Oil pressure low', 5, '9'); // outra máquina
+    await falha('g', 'Pressão do óleo baixa', 'Oil pressure low', 5, '7', 'org-b'); // outra fazenda
+    await motor.verificarMaquinas('org-demo', [maquina(-3)], t0); // um aviso de manutenção vencida da mesma máquina
+
+    const { dias, falhas } = await servico.falhasDaMaquina('org-demo', '7', t0);
+    expect(dias).toBe(30);
+    expect(falhas).toEqual([
+      { texto: 'Pressão do óleo baixa', vezes: 3, ultimaEm: new Date(t0.getTime() - 10 * 60_000).toISOString(), severidade: 'media' },
+      { texto: 'Filtro hidráulico restrito', vezes: 1, ultimaEm: new Date(t0.getTime() - 60 * 60_000).toISOString(), severidade: 'media' },
+    ]);
+  });
+});

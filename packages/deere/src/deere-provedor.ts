@@ -73,6 +73,19 @@ export interface UsoDoDiaGuardado {
   pontos: number;
   /** Litros gastos no dia, pela queda do nível do tanque. Nulo sem leitura confiável ou sem a capacidade do tanque. */
   combustivelL: number | null;
+  /** O mesmo dia separado por turno (ver `usoPorTurno`). Ausente ou nulo nos dias fechados antes de isso existir. */
+  porTurno?: UsoDoTurno[] | null;
+}
+
+/** Os turnos do dia, como na escala do Talhio: manhã das 5h ao meio-dia, tarde até as 18h, noite no resto. */
+export type TurnoDoUso = 'manha' | 'tarde' | 'noite';
+export interface UsoDoTurno {
+  turno: TurnoDoUso;
+  trabalhandoH: number;
+  ociosoH: number;
+  transporteH: number;
+  /** Hectares pelo caminho feito dentro do turno. */
+  areaHa: number;
 }
 
 /** Onde os fechamentos diários ficam guardados (o banco do Talhio). */
@@ -331,6 +344,31 @@ export function horasPorEstado(pontos: PontoDoCaminho[]): { trabalhandoH: number
   }
   const h = (ms: number) => Math.round((ms / 3_600_000) * 10) / 10;
   return { trabalhandoH: h(trabalhando), ociosoH: h(ocioso), transporteH: h(transporte) };
+}
+
+/** A mesma regra de `turnoDaHora` do contrato do Talhio (este pacote não depende dele): hora local de 0 a 23. */
+const turnoDaHoraLocal = (hora: number): TurnoDoUso => (hora >= 5 && hora < 12 ? 'manha' : hora >= 12 && hora < 18 ? 'tarde' : 'noite');
+
+/**
+ * O caminho do dia separado por turno: horas em cada estado e hectares de cada um. Cada ponto pertence ao turno da
+ * hora local dele (`deslocamentoHoras`: Brasília = -3); as horas e a área de um turno saem só dos pontos dele, com as
+ * mesmas contas do dia inteiro (`horasPorEstado` e `areasDoCaminho`). O pedaço de caminho que atravessa a virada de
+ * um turno para o outro não entra em nenhum: a soma dos turnos pode ficar um pouco abaixo do dia. Turno sem ponto não aparece.
+ */
+export function usoPorTurno(pontos: PontoDoCaminho[], talhoes: TalhaoExterno[], larguras: Map<string, number> = new Map(), larguraDaMaquina?: number | null, deslocamentoHoras = -3): UsoDoTurno[] {
+  const grupos = new Map<TurnoDoUso, PontoDoCaminho[]>();
+  for (const p of pontos) {
+    const turno = turnoDaHoraLocal(new Date(p.t + deslocamentoHoras * 3_600_000).getUTCHours());
+    const grupo = grupos.get(turno);
+    if (grupo) grupo.push(p);
+    else grupos.set(turno, [p]);
+  }
+  return (['manha', 'tarde', 'noite'] as const)
+    .filter((turno) => (grupos.get(turno)?.length ?? 0) >= 2)
+    .map((turno) => {
+      const doTurno = grupos.get(turno)!;
+      return { turno, ...horasPorEstado(doTurno), areaHa: Math.round(areasDoCaminho(doTurno, talhoes, larguras, larguraDaMaquina).totalHa * 10) / 10 };
+    });
 }
 
 /** Horas andando e parado dentro de cada talhão, e fora de todos (`talhaoId` nulo). Só o que somou 3 min ou mais. */
@@ -1055,6 +1093,7 @@ export class DeereProvedor implements ProvedorMaquinas {
           paradas: paradasDe(pontos).length,
           porTalhao: tempoNosTalhoes(pontos, talhoes),
           pontos: pontos.length,
+          porTurno: usoPorTurno(pontos, talhoes, larguras, larguraPorMaquina.get(m.id)),
         });
         fechados++;
       }
@@ -1098,6 +1137,21 @@ export class DeereProvedor implements ProvedorMaquinas {
     return area;
   }
   private readonly areasPeloCaminho = new Map<string, { pontos: number; area: AreaDoCaminho }>();
+
+  /**
+   * O dia de uma máquina separado por turno. Hoje sai do caminho em memória; dia passado, do fechamento guardado.
+   * Nulo quando o dia foi fechado antes de o Talhio guardar os turnos (ou ainda não foi fechado): não é "zero hora".
+   */
+  async usoPorTurnoNoDia(orgId: string, maquinaId: string, dia: string): Promise<UsoDoTurno[] | null> {
+    if (dia === hojeNaFazenda()) {
+      const pontos = this.caminhoDeHoje(orgId, maquinaId);
+      if (pontos.length < 2) return [];
+      const [talhoes, larguras, larguraPorMaquina] = await Promise.all([this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
+      return usoPorTurno(pontos, talhoes, larguras, larguraPorMaquina.get(maquinaId));
+    }
+    const fechado = await this.config.diario?.buscar(orgId, maquinaId, dia).catch(() => null);
+    return fechado?.porTurno ?? null;
+  }
 
   /**
    * Largura da passada em cada talhão, em metros, tirada das linhas que o talhão tem: área do talhão dividida pelo

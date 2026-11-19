@@ -1,7 +1,7 @@
-import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
-import { RegistrarDispositivoSchema, RemoverDispositivoSchema, type ListaNotificacoes, type RegistrarDispositivo, type RemoverDispositivo } from '@talhio/shared';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
+import { RegistrarDispositivoSchema, RemoverDispositivoSchema, type FalhasDaMaquina, type ListaNotificacoes, type RegistrarDispositivo, type RemoverDispositivo } from '@talhio/shared';
 import { OrgAtual, UsuarioAtual } from '../auth/auth.decorators.js';
-import { ZodPipe } from '../shared/zod.pipe.js';
+import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { NotificacoesService } from './notificacoes.service.js';
 
 // Controller fino: recebe a requisição e delega. A regra mora no service.
@@ -13,6 +13,12 @@ export class NotificacoesController {
   @Get('notificacoes')
   listar(@OrgAtual() orgId: string, @UsuarioAtual() usuarioId: string): Promise<ListaNotificacoes> {
     return this.notificacoes.listar(orgId, usuarioId);
+  }
+
+  /** As falhas que uma máquina registrou nos últimos 30 dias, agrupadas pela descrição: mostra o que se repete. */
+  @Get('notificacoes/falhas/:maquinaId')
+  falhasDaMaquina(@OrgAtual() orgId: string, @Param('maquinaId', new ZodPipe(IdSchema)) maquinaId: string): Promise<FalhasDaMaquina> {
+    return this.notificacoes.falhasDaMaquina(orgId, maquinaId);
   }
 
   /** O usuário abriu a aba: tudo até agora conta como visto. */

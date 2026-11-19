@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ListaNotificacoes, RegistrarDispositivo } from '@talhio/shared';
+import type { FalhasDaMaquina, ListaNotificacoes, RegistrarDispositivo } from '@talhio/shared';
 import { DispositivosRepository } from './dispositivos.repository.js';
 import { ExpoPushService } from './expo-push.service.js';
 import { NotificacoesRepository, type NovaNotificacao } from './notificacoes.repository.js';
@@ -29,6 +29,12 @@ export class NotificacoesService {
 
   async marcarLidas(usuarioId: string): Promise<void> {
     await this.notificacoes.marcarLidas(usuarioId);
+  }
+
+  /** As falhas que a máquina registrou nos últimos 30 dias, agrupadas: é onde se vê o que se repete. */
+  async falhasDaMaquina(orgId: string, maquinaId: string, agora: Date = new Date()): Promise<FalhasDaMaquina> {
+    const dias = 30;
+    return { dias, falhas: await this.notificacoes.falhasDaMaquina(orgId, maquinaId, new Date(agora.getTime() - dias * 86_400_000)) };
   }
 
   registrarDispositivo(usuarioId: string, orgId: string, dados: RegistrarDispositivo): Promise<void> {

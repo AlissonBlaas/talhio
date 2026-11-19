@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { PlanosRepository } from '../planos/planos.repository.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
-import { FakeProvedor } from '@talhio/deere';
+import { FakeProvedor, type ProvedorMaquinas } from '@talhio/deere';
 import { RelatorioSchema } from '@talhio/shared';
 import { BANCO } from '../banco/banco.module.js';
 import { criarBancoDeTeste } from '../banco/banco-de-teste.js';
@@ -317,5 +317,33 @@ describe('o relatório por operador, pela escala', () => {
     const so = await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-8r410']);
     expect(so.porOperador.map((o) => o.operador)).toEqual(['Pedro']);
     expect(await escala.noPeriodo('org-outra', '2026-11-01', '2026-11-30')).toEqual([]);
+  });
+});
+
+describe('o relatório por turno', () => {
+  it('soma os dias de máquina que têm o caminho separado por turno; dia sem essa separação não entra', async () => {
+    const provedor = new FakeProvedor(() => AGORA);
+    const turno = (t: 'manha' | 'tarde' | 'noite', trabalhandoH: number, ociosoH: number, areaHa: number) => ({ turno: t, trabalhandoH, ociosoH, transporteH: 0, areaHa });
+    (provedor as unknown as ProvedorMaquinas).usoPorTurnoNoDia = async (_org, maquinaId, dia) => {
+      if (dia !== '2026-11-09') return null; // os outros dias foram fechados antes de os turnos existirem
+      if (maquinaId === 'm-7r330') return [turno('manha', 4, 1, 30), turno('tarde', 2, 2, 10)];
+      if (maquinaId === 'm-8r410') return [turno('manha', 3, 0, 20), turno('noite', 0, 0, 0)];
+      return [];
+    };
+    const modulo = await Test.createTestingModule({
+      providers: [RelatoriosService, PlanosRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, EscalaRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    const service = modulo.get(RelatoriosService);
+
+    const r = RelatorioSchema.parse(await service.montar('org-demo', 'semana', '2026-11-09', AGORA));
+    expect(r.porTurno).toEqual([
+      { turno: 'manha', diasDeMaquina: 2, trabalhandoH: 7, ociosoH: 1, transporteH: 0, areaHa: 50, rendimento: 7.1, parteOciosaPct: 13 },
+      { turno: 'tarde', diasDeMaquina: 1, trabalhandoH: 2, ociosoH: 2, transporteH: 0, areaHa: 10, rendimento: 5, parteOciosaPct: 50 },
+    ]);
+    // Só uma máquina: só os turnos dela.
+    const so = await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-8r410']);
+    expect(so.porTurno).toEqual([{ turno: 'manha', diasDeMaquina: 1, trabalhandoH: 3, ociosoH: 0, transporteH: 0, areaHa: 20, rendimento: 6.7, parteOciosaPct: 0 }]);
+    // Período sem nenhum dia com turnos guardados: lista vazia, não zeros.
+    expect((await service.montar('org-demo', 'dia', '2026-11-05', AGORA)).porTurno).toEqual([]);
   });
 });

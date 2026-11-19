@@ -204,6 +204,40 @@ export class RelatoriosService {
       }))
       .sort((a, b) => b.horas - a.horas || b.areaHa - a.areaHa || a.operador.localeCompare(b.operador));
 
+    // Por turno: soma, de todas as máquinas, os dias que têm o caminho separado por turno.
+    const turnos = new Map<'manha' | 'tarde' | 'noite', { dias: number; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }>();
+    if (this.provedor.usoPorTurnoNoDia) {
+      const lerTurnos = this.provedor.usoPorTurnoNoDia.bind(this.provedor);
+      await Promise.all(
+        porMaquina.flatMap(({ maquina, dias }) =>
+          dias.map(async (atividade, i) => {
+            if (atividade.horas <= 0 && atividade.areaHa <= 0) return;
+            for (const t of (await lerTurnos(orgId, maquina.id, atuais[i]!).catch(() => null)) ?? []) {
+              if (t.trabalhandoH + t.ociosoH + t.transporteH <= 0) continue;
+              const soma = turnos.get(t.turno) ?? { dias: 0, trabalhandoH: 0, ociosoH: 0, transporteH: 0, areaHa: 0 };
+              turnos.set(t.turno, { dias: soma.dias + 1, trabalhandoH: soma.trabalhandoH + t.trabalhandoH, ociosoH: soma.ociosoH + t.ociosoH, transporteH: soma.transporteH + t.transporteH, areaHa: soma.areaHa + t.areaHa });
+            }
+          }),
+        ),
+      );
+    }
+    const porTurno = (['manha', 'tarde', 'noite'] as const)
+      .filter((turno) => turnos.has(turno))
+      .map((turno) => {
+        const t = turnos.get(turno)!;
+        const ligada = t.trabalhandoH + t.ociosoH + t.transporteH;
+        return {
+          turno,
+          diasDeMaquina: t.dias,
+          trabalhandoH: arredondar(t.trabalhandoH),
+          ociosoH: arredondar(t.ociosoH),
+          transporteH: arredondar(t.transporteH),
+          areaHa: arredondar(t.areaHa),
+          rendimento: t.areaHa > 0 && t.trabalhandoH > 0 ? arredondar(t.areaHa / t.trabalhandoH) : null,
+          parteOciosaPct: ligada > 0 ? Math.round((t.ociosoH / ligada) * 100) : null,
+        };
+      });
+
     const porDia = await Promise.all(
       atuais.map(async (dia) => {
         const total = (await Promise.all(maquinas.map(async (m) => leituraPossivel(await this.provedor.atividadeNoDia(orgId, m.id, dia))))).reduce(somar, ZERO);
@@ -245,6 +279,7 @@ export class RelatoriosService {
       porDia,
       porOperacao,
       porOperador,
+      porTurno,
       foraDosOperadores,
       // Só os tratores operantes: com atividade no período ou trabalhando agora. Parado na garagem não entra.
       porMaquina: porMaquina

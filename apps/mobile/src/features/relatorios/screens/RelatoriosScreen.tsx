@@ -14,6 +14,7 @@ import { BarrasPorMaquina } from '../components/BarrasPorMaquina';
 import { CartaoDiesel } from '../components/CartaoDiesel';
 import { CartaoOperadores } from '../components/CartaoOperadores';
 import { CartaoResumo } from '../components/CartaoResumo';
+import { CartaoTurnos } from '../components/CartaoTurnos';
 import { GradeIndicadores } from '../components/GradeIndicadores';
 import { RelatorioEsqueleto } from '../components/RelatorioEsqueleto';
 import { SeletorData } from '../components/SeletorData';
@@ -82,6 +83,7 @@ export function RelatoriosScreen() {
             </Surgir>
             <CartaoDiesel key={`diesel-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoOperadores key={`operadores-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
+            <CartaoTurnos key={`turnos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: !envio.paraOGrupo }} disabled={trocando || envio.enviando || !envio.paraOGrupo} onPress={() => void envio.enviar({ texto: textoParaCompartilhar(relatorio), relatorio: { periodo, data, maquinaIds } })} style={[styles.botao, !envio.paraOGrupo && styles.esmaecido]}>
               <Icone nome="enviar" cor={cores.sobreMilho} tamanho={20} espessura={2.2} />
               <Text style={styles.botaoTexto}>{envio.rotulo()}</Text>

@@ -31,6 +31,9 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
   atividadeDoDia(orgId: string, maquinaId: string) {
     return this.de(orgId).atividadeDoDia(orgId, maquinaId);
   }
+  async usoPorTurnoNoDia(orgId: string, maquinaId: string, dia: string) {
+    return (await this.de(orgId).usoPorTurnoNoDia?.(orgId, maquinaId, dia)) ?? null;
+  }
   atividadeNoDia(orgId: string, maquinaId: string, dia: string) {
     return this.de(orgId).atividadeNoDia(orgId, maquinaId, dia);
   }

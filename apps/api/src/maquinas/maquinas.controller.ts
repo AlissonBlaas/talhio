@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
-import { DiaSchema, LarguraDoImplementoSchema, type AnaliseDaMaquina, type LarguraDoImplemento, type Maquina, type RastroDaMaquina } from '@talhio/shared';
+import { DiaSchema, LarguraDoImplementoSchema, ManutencaoDaMaquinaSchema, type ManutencaoDaMaquina, type AnaliseDaMaquina, type LarguraDoImplemento, type Maquina, type RastroDaMaquina } from '@talhio/shared';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { MaquinasService } from './maquinas.service.js';
@@ -44,5 +44,13 @@ export class MaquinasController {
   @HttpCode(200)
   definirLargura(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Body(new ZodPipe(LarguraDoImplementoSchema)) dados: LarguraDoImplemento): Promise<Maquina> {
     return this.maquinas.definirLargura(orgId, id, dados.larguraM);
+  }
+
+  /** Manutenção por horas de motor: de quantas em quantas horas e com quantas a última foi feita. Só o administrador. */
+  @SoAdmin()
+  @Post(':id/manutencao')
+  @HttpCode(200)
+  definirManutencao(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Body(new ZodPipe(ManutencaoDaMaquinaSchema)) dados: ManutencaoDaMaquina): Promise<Maquina> {
+    return this.maquinas.definirManutencao(orgId, id, dados);
   }
 }

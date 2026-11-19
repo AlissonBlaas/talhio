@@ -139,6 +139,27 @@ export const RelatorioSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * O período separado por turno (manhã das 5h ao meio-dia, tarde até as 18h, noite no resto), somando as máquinas:
+   * horas em cada estado e hectares, pelo caminho das máquinas. Só entram os dias de máquina que têm essa separação
+   * guardada (`diasDeMaquina`); o Talhio passou a guardar em 19/11/2026. Vazio sem nenhum.
+   */
+  porTurno: z
+    .array(
+      z.object({
+        turno: z.enum(['manha', 'tarde', 'noite']),
+        diasDeMaquina: z.number().int().positive(),
+        trabalhandoH: z.number(),
+        ociosoH: z.number(),
+        transporteH: z.number(),
+        areaHa: z.number(),
+        /** Hectares por hora TRABALHANDO no turno; nulo sem área ou sem hora. */
+        rendimento: z.number().nullable(),
+        /** Do tempo com a máquina ligada no turno, quanto foi parada. */
+        parteOciosaPct: z.number().nullable(),
+      }),
+    )
+    .default([]),
   /** Dias de máquina com trabalho que ficaram fora de `porOperador`: sem ninguém escalado, ou com mais de um operador no dia. */
   foraDosOperadores: z.object({ diasSemEscala: z.number().int().nonnegative(), diasDivididos: z.number().int().nonnegative() }).default({ diasSemEscala: 0, diasDivididos: 0 }),
 });

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import type { Notificacao } from '@talhio/shared';
+import type { FalhasDaMaquina, Notificacao } from '@talhio/shared';
 import type { Banco } from '../banco/banco.js';
 import { BANCO } from '../banco/banco.module.js';
 import { notificacoes, notificacoesLidas } from '../banco/schema.js';
@@ -61,6 +61,30 @@ export class NotificacoesRepository {
   /** Troca o texto de uma falha pela tradução e guarda o original. */
   async gravarTraducao(orgId: string, id: string, traducao: string, original: string): Promise<void> {
     await this.db.update(notificacoes).set({ texto: traducao, textoOriginal: original }).where(and(eq(notificacoes.orgId, orgId), eq(notificacoes.id, id)));
+  }
+
+  /**
+   * Falhas (códigos de diagnóstico) que a máquina registrou desde `desde`, agrupadas pelo texto: quantas vezes cada uma
+   * apareceu e quando foi a última. A que mais se repete primeiro. Os avisos de manutenção não entram.
+   */
+  async falhasDaMaquina(orgId: string, maquinaId: string, desde: Date): Promise<FalhasDaMaquina['falhas']> {
+    const linhas = await this.db
+      .select({ chave: notificacoes.chave, texto: notificacoes.texto, original: notificacoes.textoOriginal, severidade: notificacoes.severidade, criadaEm: notificacoes.criadaEm })
+      .from(notificacoes)
+      .where(and(eq(notificacoes.orgId, orgId), eq(notificacoes.tipo, 'falha-maquina'), eq(notificacoes.maquinaId, maquinaId), gt(notificacoes.criadaEm, desde)))
+      .orderBy(desc(notificacoes.criadaEm));
+    const grupos = new Map<string, FalhasDaMaquina['falhas'][number]>();
+    for (const l of linhas) {
+      if (l.chave.startsWith('manutencao:')) continue;
+      // O mesmo código tem o mesmo texto de origem: é por ele que se agrupa (a tradução pode ter mudado no caminho).
+      const id = (l.original || l.texto).trim().toLowerCase();
+      const grupo = grupos.get(id);
+      if (grupo) {
+        grupo.vezes += 1;
+        if (l.severidade === 'alta') grupo.severidade = 'alta';
+      } else grupos.set(id, { texto: l.texto, vezes: 1, ultimaEm: l.criadaEm.toISOString(), severidade: l.severidade });
+    }
+    return [...grupos.values()].sort((a, b) => b.vezes - a.vezes || b.ultimaEm.localeCompare(a.ultimaEm));
   }
 
   async resolver(orgId: string, id: string, quando: Date = new Date()): Promise<void> {

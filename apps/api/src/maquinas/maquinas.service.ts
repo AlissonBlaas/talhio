@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { MaquinaExterna, PosicaoExterna, ProvedorMaquinas } from '@talhio/deere';
 import { turnoDaHora, type AnaliseDaMaquina, type Maquina, type StatusMaquina, type Talhao, type RastroDaMaquina } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
@@ -8,6 +8,7 @@ import { diaLocal, FUSO } from '../shared/dia.js';
 import { pontoNoPoligono } from '../shared/geo.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
+import { ManutencaoRepository, type ManutencaoGravada } from './manutencao.repository.js';
 
 type PontoDoDia = { t: number; lng: number; lat: number; kmh: number };
 type TempoNoTalhao = { talhaoId: string | null; nome: string; andandoH: number; paradoH: number };
@@ -68,14 +69,17 @@ export class MaquinasService {
     @Inject(TalhoesService) private readonly talhoes: TalhoesService,
     @Inject(EscalaRepository) private readonly escalas: EscalaRepository,
     @Inject(LarguraImplementoRepository) private readonly larguras: LarguraImplementoRepository,
+    // Opcional: sem ele as máquinas saem sem manutenção cadastrada.
+    @Optional() @Inject(ManutencaoRepository) private readonly manutencoes?: ManutencaoRepository,
   ) {}
 
   async listar(orgId: string, agora: Date = new Date()): Promise<Maquina[]> {
-    const [externas, talhoes, escala, larguras] = await Promise.all([
+    const [externas, talhoes, escala, larguras, manutencoes] = await Promise.all([
       this.provedor.listarMaquinas(orgId),
       this.talhoes.listar(orgId),
       this.escalas.doDia(orgId, diaLocal(agora)),
       this.larguras.todas(orgId).catch(() => new Map<string, number>()),
+      this.manutencoes ? this.manutencoes.todas(orgId).catch(() => new Map<string, ManutencaoGravada>()) : new Map<string, ManutencaoGravada>(),
     ]);
     // Quem foi escalado no app vale mais que o operador que a máquina informa.
     // Com a escala por turno, vale quem está no turno de AGORA (ou no dia todo); fora de qualquer turno escalado, o primeiro do dia.
@@ -83,7 +87,32 @@ export class MaquinasService {
     const escalado = new Map<string, string>();
     for (const e of escala) if (!escalado.has(e.maquinaId)) escalado.set(e.maquinaId, e.operador);
     for (const e of escala) if (e.turno === 'dia-todo' || e.turno === turnoAgora) escalado.set(e.maquinaId, e.operador);
-    return Promise.all(externas.map((externa) => this.montar(orgId, externa, talhoes, agora, escalado.get(externa.id) ?? null, larguras.get(externa.id) ?? null)));
+    const maquinas = await Promise.all(externas.map((externa) => this.montar(orgId, externa, talhoes, agora, escalado.get(externa.id) ?? null, larguras.get(externa.id) ?? null)));
+    return maquinas.map((m) => {
+      const cadastro = manutencoes.get(m.id);
+      if (!cadastro) return m;
+      const proximaComH = cadastro.feitaComH + cadastro.intervaloH;
+      return { ...m, manutencao: { ...cadastro, proximaComH, faltamH: m.horimetro === null ? null : Math.round((proximaComH - m.horimetro) * 10) / 10 } };
+    });
+  }
+
+  /**
+   * Cadastra a manutenção por horas de motor (ou apaga, com intervalo nulo). Sem `feitaComH`, a última vale como feita
+   * agora: o horímetro atual da máquina. Sem horímetro e sem `feitaComH`, não há de onde contar.
+   */
+  async definirManutencao(orgId: string, id: string, dados: { intervaloH: number | null; feitaComH?: number }): Promise<Maquina> {
+    const maquina = await this.buscar(orgId, id); // 404 se a máquina não é desta fazenda
+    if (!this.manutencoes) throw new BadRequestException({ codigo: 'MANUTENCAO_INDISPONIVEL', mensagem: 'A manutenção não está disponível neste servidor.' });
+    if (dados.intervaloH === null) {
+      await this.manutencoes.definir(orgId, id, null);
+      return this.buscar(orgId, id);
+    }
+    const feitaComH = dados.feitaComH ?? maquina.horimetro;
+    if (feitaComH === null || feitaComH === undefined) {
+      throw new BadRequestException({ codigo: 'SEM_HORIMETRO', mensagem: 'Esta máquina não informa o horímetro. Digite com quantas horas a última manutenção foi feita.' });
+    }
+    await this.manutencoes.definir(orgId, id, { intervaloH: dados.intervaloH, feitaComH });
+    return this.buscar(orgId, id);
   }
 
   /** Caminho de hoje das máquinas que deram sinal hoje (as paradas há dias ficam de fora: não há o que desenhar). */
@@ -187,6 +216,7 @@ export class MaquinasService {
       ano: externa.ano,
       telemetriaAtiva: externa.telemetriaAtiva,
       larguraImplementoM,
+      manutencao: null,
       usoHoje,
     };
   }

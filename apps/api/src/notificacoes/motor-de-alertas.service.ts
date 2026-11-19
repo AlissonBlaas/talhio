@@ -27,6 +27,8 @@ const INTERVALO_ENTRE_AVISOS_MS = 2 * 60 * MIN;
 /** Falha registrada há mais que isso não vira aviso (evita despejar o passado ao ligar). */
 const JANELA_DAS_FALHAS_MS = 6 * 60 * MIN;
 const PAUSA_ENTRE_MAQUINAS_MS = 400;
+/** Manutenção por horas de motor: avisa quando faltam estas horas (ou 10% do intervalo, o que for menor) e de novo quando vence. */
+export const MANUTENCAO_AVISA_COM_H = 25;
 /** Falhas já gravadas em inglês (de antes da tradução existir): quantas se traduzem por rodada e até que idade. */
 const ANTIGAS_POR_RODADA = 10;
 const ANTIGAS_ATE_MS = 30 * 24 * 60 * MIN;
@@ -141,6 +143,7 @@ export class MotorDeAlertasService implements OnApplicationBootstrap, OnApplicat
         titulo: `${m.nome} sem sinal`,
         texto: `Sem sinal desde ${Number.isFinite(ultimoSinal) ? hora(new Date(ultimoSinal)) : '—'}. Os dados voltam quando a máquina pegar internet.`,
       });
+      await this.avisarManutencao(orgId, m, agora);
       await this.tratar(orgId, abertas, agora, {
         tipo: 'combustivel-baixo',
         m,
@@ -151,6 +154,35 @@ export class MotorDeAlertasService implements OnApplicationBootstrap, OnApplicat
         texto: `${m.nome} está com ${Math.round(pct ?? 0)}% de combustível.`,
       });
     }
+  }
+
+  /**
+   * Manutenção por horas de motor: um aviso quando está chegando e outro quando vence, uma vez cada por ciclo (o id leva
+   * o horímetro da próxima: marcar como feita abre um ciclo novo). Vai com o tipo `falha-maquina` porque o app antigo
+   * recusa a lista inteira se chegar um tipo que ele não conhece.
+   */
+  private async avisarManutencao(orgId: string, m: Maquina, agora: Date): Promise<void> {
+    const plano = m.manutencao;
+    if (!plano || plano.faltamH === null) return;
+    const limite = Math.min(MANUTENCAO_AVISA_COM_H, plano.intervaloH * 0.1);
+    if (plano.faltamH > limite) return;
+    const vencida = plano.faltamH <= 0;
+    const horas = (h: number) => `${Math.round(Math.abs(h)).toLocaleString('pt-BR')} h`;
+    await this.servico.emitir(orgId, {
+      id: `manutencao:${m.id}:${plano.proximaComH}:${vencida ? 'vencida' : 'chegando'}`,
+      chave: `manutencao:${m.id}`,
+      tipo: 'falha-maquina',
+      severidade: vencida ? 'alta' : 'media',
+      maquinaId: m.id,
+      maquinaNome: m.nome,
+      titulo: vencida ? `Manutenção vencida: ${m.nome}` : `Manutenção chegando: ${m.nome}`,
+      texto: vencida
+        ? `Passou ${horas(plano.faltamH)} da manutenção das ${Math.round(plano.proximaComH).toLocaleString('pt-BR')} h de motor. Depois de fazer, marque como feita na tela da máquina.`
+        : `Faltam ${horas(plano.faltamH)} de motor para a manutenção das ${Math.round(plano.proximaComH).toLocaleString('pt-BR')} h.`,
+      // O texto já está em português: não entra na fila de tradução das falhas.
+      textoOriginal: '',
+      criadaEm: agora,
+    });
   }
 
   private async tratar(

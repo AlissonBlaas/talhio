@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { DeereProvedor, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe } from '@talhio/deere';
+import { DeereProvedor, usoPorTurno, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe } from '@talhio/deere';
 
 /**
  * ATENÇÃO: as respostas abaixo seguem a documentação da John Deere, não o sandbox real.
@@ -163,6 +163,33 @@ describe('DeereProvedor', () => {
     expect(h.trabalhandoH).toBeCloseTo(0.7, 1); // 30 + 3 (até a parada) + 6 min
     expect(h.ociosoH).toBeCloseTo(0.2, 1);
     expect(h.transporteH).toBeCloseTo(0.3, 1);
+  });
+
+  it('separa o dia por turno: cada ponto vai para o turno da hora local dele', () => {
+    const min = 60_000;
+    // Horário de Brasília (UTC-3) do dia 10/11/2026.
+    const as = (hora: number, minuto: number) => Date.parse(`2026-11-10T${String(hora).padStart(2, '0')}:${String(minuto).padStart(2, '0')}:00-03:00`);
+    const andando = (inicio: number, minutos: number, kmh: number, lngInicial: number) =>
+      Array.from({ length: minutos / 3 + 1 }, (_, i) => ({ t: inicio + i * 3 * min, lng: lngInicial + i * 0.0003 * (kmh > 0 ? 1 : 0), lat: -31, kmh, estado: '1' }));
+    const pontos = [
+      ...andando(as(7, 0), 60, 6, -52), // manhã: 1 h trabalhando
+      ...andando(as(11, 30), 60, 6, -51.9), // atravessa o meio-dia: meia hora em cada turno
+      ...andando(as(15, 0), 30, 0, -51.8), // tarde: 30 min parado
+      ...andando(as(21, 0), 30, 25, -51.7), // noite: 30 min em transporte
+    ];
+    const turnos = usoPorTurno(pontos, []);
+    expect(turnos.map((t) => t.turno)).toEqual(['manha', 'tarde', 'noite']);
+    const de = (turno: string) => turnos.find((t) => t.turno === turno)!;
+    expect(de('manha')).toMatchObject({ trabalhandoH: 1.5, ociosoH: 0, transporteH: 0 }); // 60 min + 27 min até o último ponto antes do meio-dia
+    expect(de('tarde')).toMatchObject({ trabalhandoH: 0.5, ociosoH: 0.5, transporteH: 0 });
+    expect(de('noite')).toMatchObject({ trabalhandoH: 0, ociosoH: 0, transporteH: 0.5 });
+    expect(de('manha').areaHa).toBeGreaterThan(de('tarde').areaHa);
+    // A soma dos turnos não passa do dia inteiro (o pedaço que atravessa a virada de turno fica de fora).
+    const dia = horasPorEstado(pontos);
+    expect(turnos.reduce((s, t) => s + t.trabalhandoH, 0)).toBeLessThanOrEqual(dia.trabalhandoH + 0.11);
+    // Sem pontos, ou com um ponto só num turno, não há turno.
+    expect(usoPorTurno([], [])).toEqual([]);
+    expect(usoPorTurno([pontos[0]!], [])).toEqual([]);
   });
 
   it('estima os hectares pelo caminho dentro do talhão, com a largura da passada, sem passar da área', () => {
