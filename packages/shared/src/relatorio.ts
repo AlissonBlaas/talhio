@@ -25,6 +25,12 @@ export const RelatorioSchema = z.object({
   anteriorFim: z.string(),
   /** Texto pronto para ler. Os números dele saem dos indicadores abaixo, calculados no servidor. */
   resumo: z.string(),
+  /**
+   * O que vale olhar primeiro: até três frases escolhidas e escritas pelo servidor, só com números do próprio
+   * relatório (marcha lenta, repasse, turno, mudança contra o período anterior, andamento do plano). `tipo` é texto
+   * livre de propósito: tipo novo não quebra app antigo. Vazio quando nada passa dos cortes.
+   */
+  destaques: z.array(z.object({ tipo: z.string(), tom: z.enum(['atencao', 'bom', 'info']).catch('info'), texto: z.string() })).default([]),
   indicadores: z.object({
     areaHa: ComparadoSchema,
     /** Da área trabalhada, quanto foi fora de todos os talhões com contorno (o resto foi dentro). */
@@ -157,6 +163,59 @@ export const RelatorioSchema = z.object({
         rendimento: z.number().nullable(),
         /** Do tempo com a máquina ligada no turno, quanto foi parada. */
         parteOciosaPct: z.number().nullable(),
+      }),
+    )
+    .default([]),
+  /**
+   * Cobertura de cada talhão no período, pela geometria: o caminho das máquinas em ritmo de serviço, alargado pela
+   * largura do implemento (a informada para a máquina ou a das linhas do talhão; sem largura o talhão não entra).
+   * `cobertaHa` é a união de todos os dias e máquinas; `semPassadaHa` é o resto do talhão; `repassadaHa` é o chão que
+   * a MESMA máquina cobriu de novo no MESMO dia, em outra passada. O Talhio não sabe se o implemento estava baixado:
+   * manobra dentro do talhão conta como chão coberto. Só entram os dias com a cobertura guardada. Vazio sem nenhum.
+   */
+  coberturaDosTalhoes: z
+    .array(
+      z.object({
+        talhaoId: z.string(),
+        nome: z.string(),
+        areaHa: z.number(),
+        cobertaHa: z.number(),
+        cobertaPct: z.number(),
+        semPassadaHa: z.number(),
+        repassadaHa: z.number(),
+        /** O repassado como parte do chão coberto. */
+        repassadaPct: z.number().nullable(),
+        diasDeMaquina: z.number().int().positive(),
+      }),
+    )
+    .default([]),
+  /**
+   * Planejado contra realizado: cada plano começado até o fim do período (e há no máximo 90 dias), com a área dos
+   * talhões dele (`planejadaHa`) e o chão que as máquinas DELE cobriram nesses talhões desde o início do plano até o
+   * fim do período (`feitaHa`, pela mesma geometria de `coberturaDosTalhoes`). Trabalho feito depois de um plano mais
+   * novo para a mesma máquina e talhão conta para o mais novo. `feitaHa` nulo = sem cobertura guardada para o plano
+   * (não começou, ou falta a largura do implemento): não é zero. `previsaoDeTermino` só existe no período que inclui
+   * hoje: é a conta do que falta dividido pelo ritmo médio dos dias trabalhados, supondo trabalho todo dia.
+   */
+  andamentoDosPlanos: z
+    .array(
+      z.object({
+        planoId: z.string(),
+        operacao: z.enum(['plantio', 'pulverizacao', 'adubacao', 'colheita']),
+        cultura: z.string().nullable(),
+        talhoes: z.array(z.string()),
+        dataInicio: z.string(),
+        planejadaHa: z.number(),
+        feitaHa: z.number().nullable(),
+        feitoPct: z.number().nullable(),
+        faltamHa: z.number().nullable(),
+        diasTrabalhados: z.number().int().nonnegative(),
+        /** Primeiro e último dia com passada das máquinas do plano nos talhões dele. */
+        primeiroDia: z.string().nullable(),
+        ultimoDia: z.string().nullable(),
+        /** Hectares novos por dia trabalhado, em média. */
+        ritmoDiarioHa: z.number().nullable(),
+        previsaoDeTermino: z.string().nullable(),
       }),
     )
     .default([]),

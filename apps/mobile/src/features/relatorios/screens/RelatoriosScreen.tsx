@@ -11,8 +11,11 @@ import { ConectarWhatsapp, useEnviarAoGrupo } from '@/features/whatsapp';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { BarrasPorMaquina } from '../components/BarrasPorMaquina';
+import { CartaoCobertura } from '../components/CartaoCobertura';
 import { CartaoDiesel } from '../components/CartaoDiesel';
 import { CartaoOperadores } from '../components/CartaoOperadores';
+import { CartaoPlanos } from '../components/CartaoPlanos';
+import { Destaques } from '../components/Destaques';
 import { CartaoResumo } from '../components/CartaoResumo';
 import { CartaoTurnos } from '../components/CartaoTurnos';
 import { GradeIndicadores } from '../components/GradeIndicadores';
@@ -77,6 +80,7 @@ export function RelatoriosScreen() {
             <Surgir key={`resumo-${relatorio.periodo}-${maquinaIds.join(',')}`}>
               <CartaoResumo titulo={relatorio.periodo === 'dia' ? 'Resumo do dia' : relatorio.periodo === 'mes' ? 'Resumo do mês' : 'Resumo da semana'} texto={relatorio.resumo} />
             </Surgir>
+            <Destaques key={`destaques-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <GradeIndicadores key={`indicadores-${relatorio.periodo}-${maquinaIds.join(',')}`} indicadores={indicadoresDe(relatorio)} />
             <Surgir key={`barras-${relatorio.periodo}-${maquinaIds.join(',')}`} ordem={5}>
               <BarrasPorMaquina maquinas={relatorio.porMaquina} />
@@ -84,6 +88,8 @@ export function RelatoriosScreen() {
             <CartaoDiesel key={`diesel-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoOperadores key={`operadores-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoTurnos key={`turnos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
+            <CartaoPlanos key={`planos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
+            <CartaoCobertura key={`cobertura-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: !envio.paraOGrupo }} disabled={trocando || envio.enviando || !envio.paraOGrupo} onPress={() => void envio.enviar({ texto: textoParaCompartilhar(relatorio), relatorio: { periodo, data, maquinaIds } })} style={[styles.botao, !envio.paraOGrupo && styles.esmaecido]}>
               <Icone nome="enviar" cor={cores.sobreMilho} tamanho={20} espessura={2.2} />
               <Text style={styles.botaoTexto}>{envio.rotulo()}</Text>

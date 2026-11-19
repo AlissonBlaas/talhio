@@ -47,7 +47,7 @@ export function PlanejarScreen() {
 
 function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talhao[]; maquinas: Maquina[] }) {
   const { top, bottom } = useSafeAreaInsets();
-  const form = useFormularioDoPlano(talhao.id, maquinas);
+  const form = useFormularioDoPlano(talhao.id, maquinas, [talhao, ...outros]);
   const linhas = useLinhasDoTalhao(talhao);
   const { criar, salvando, salvo, erro, recomecar } = useCriarPlano();
   const produto = PRODUTO[form.operacao];
@@ -154,6 +154,11 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
               <View style={styles.secao}>
                 <Text style={styles.tituloSecao}>Aplicar o mesmo plano também em</Text>
                 <Opcoes opcoes={outros.map((t) => ({ valor: t.id, rotulo: siglaTalhao(t.nome) }))} marcadas={form.outrosTalhoes} aoEscolher={form.alternarTalhao} />
+                {form.rota ? (
+                  <Text style={styles.dica}>
+                    Ordem com menos deslocamento: {form.rota.nomes.join(' → ')}. São {(form.rota.metros / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km em linha reta entre os centros dos talhões (não considera estrada nem porteira). O plano é salvo nessa ordem.
+                  </Text>
+                ) : null}
               </View>
             ) : null}
 

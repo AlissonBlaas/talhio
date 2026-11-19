@@ -101,6 +101,8 @@ export function LinhaAbScreen() {
         direcao={desenho.direcao}
         larguraM={LARGURA_IMPLEMENTO_M}
         quantidadePassadas={desenho.quantidadePassadas}
+        melhor={desenho.melhor}
+        aoUsarMelhor={() => desenho.melhor && desenho.usarDirecao(desenho.melhor.graus)}
         linhasPadrao={linhasPadrao}
         nome={nomeAtual}
         aoMudarNome={(texto) => {

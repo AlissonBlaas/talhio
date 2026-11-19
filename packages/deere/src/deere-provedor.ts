@@ -1,3 +1,4 @@
+import { coberturaDoCaminho, type CoberturaDoTalhao } from './cobertura';
 import { ClienteDeere, DeereErro } from './deere-cliente';
 import { lerExportacao, resumoDoExport, type DiaDeMaquina } from './exportacao';
 import { acharIdsDeMedicao, lerConsumoDiario, type ConsumoDoDia } from './medicoes';
@@ -75,7 +76,12 @@ export interface UsoDoDiaGuardado {
   combustivelL: number | null;
   /** O mesmo dia separado por turno (ver `usoPorTurno`). Ausente ou nulo nos dias fechados antes de isso existir. */
   porTurno?: UsoDoTurno[] | null;
+  /** O chão de cada talhão que a máquina cobriu no dia (ver `coberturaDoCaminho`). Ausente nos dias fechados antes de isso existir. */
+  cobertura?: CoberturaDoTalhao[] | null;
 }
+
+/** A cobertura de um talhão por uma máquina num dia. */
+export type CoberturaGuardada = CoberturaDoTalhao & { maquinaId: string; dia: string };
 
 /** Os turnos do dia, como na escala do Talhio: manhã das 5h ao meio-dia, tarde até as 18h, noite no resto. */
 export type TurnoDoUso = 'manha' | 'tarde' | 'noite';
@@ -94,6 +100,13 @@ export interface ArmazemDeUso {
   /** Dias já fechados da fazenda, como "maquinaId|AAAA-MM-DD". */
   fechados(orgId: string): Promise<Set<string>>;
   guardar(orgId: string, maquinaId: string, dia: string, uso: UsoDoDiaGuardado): Promise<void>;
+  /**
+   * Dias fechados ANTES de o Talhio guardar turnos e cobertura (têm caminho, mas não têm os dois), como
+   * "maquinaId|AAAA-MM-DD": a busca do passado relê o caminho deles para completar.
+   */
+  incompletos?(orgId: string): Promise<Set<string>>;
+  /** Coberturas guardadas da fazenda entre dois dias (inclusive), da mais antiga à mais nova. */
+  coberturas?(orgId: string, de: string, ate: string): Promise<CoberturaGuardada[]>;
   /** Apaga os fechamentos da fazenda, para serem refeitos (os talhões mudaram). */
   limpar?(orgId: string): Promise<void>;
 }
@@ -1052,6 +1065,7 @@ export class DeereProvedor implements ProvedorMaquinas {
   async recuperarPassado(orgId: string, limite = 8, diasAtras = 45): Promise<{ fechados: number; faltam: number }> {
     const diario = this.config.diario;
     if (!diario) return { fechados: 0, faltam: 0 };
+    const incompletos = (await diario.incompletos?.(orgId).catch(() => new Set<string>())) ?? new Set<string>();
     const [maquinas, jaFechados, talhoes, larguras] = await Promise.all([
       this.listarMaquinas(orgId),
       diario.fechados(orgId),
@@ -1067,7 +1081,8 @@ export class DeereProvedor implements ProvedorMaquinas {
     let faltam = 0;
     for (const dia of dias) {
       for (const m of maquinas) {
-        if (!m.telemetriaAtiva || jaFechados.has(`${m.id}|${dia}`) || this.semAcesso(orgId, m.id)) continue;
+        const completar = incompletos.has(`${m.id}|${dia}`);
+        if (!m.telemetriaAtiva || (jaFechados.has(`${m.id}|${dia}`) && !completar) || this.semAcesso(orgId, m.id)) continue;
         if (lidos >= limite) {
           faltam++;
           continue;
@@ -1083,6 +1098,15 @@ export class DeereProvedor implements ProvedorMaquinas {
             continue; // fica para a próxima rodada
           }
         }
+        if (completar) {
+          // Se a Deere não devolve mais o caminho inteiro desse dia, o fechamento antigo fica como está e só deixa de ser relido.
+          const antigo = await diario.buscar(orgId, m.id, dia).catch(() => null);
+          if (!antigo) continue;
+          if (pontos.length < 2 || pontos.length < antigo.pontos * 0.9) {
+            await diario.guardar(orgId, m.id, dia, { ...antigo, porTurno: [] });
+            continue;
+          }
+        }
         const horas = horasPorEstado(pontos);
         const areaDoDia = areasDoCaminho(pontos, talhoes, larguras, larguraPorMaquina.get(m.id));
         await diario.guardar(orgId, m.id, dia, {
@@ -1094,6 +1118,7 @@ export class DeereProvedor implements ProvedorMaquinas {
           porTalhao: tempoNosTalhoes(pontos, talhoes),
           pontos: pontos.length,
           porTurno: usoPorTurno(pontos, talhoes, larguras, larguraPorMaquina.get(m.id)),
+          cobertura: coberturaDoCaminho(pontos, talhoes, larguras, larguraPorMaquina.get(m.id)),
         });
         fechados++;
       }
@@ -1137,6 +1162,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     return area;
   }
   private readonly areasPeloCaminho = new Map<string, { pontos: number; area: AreaDoCaminho }>();
+  private readonly coberturasDeHoje = new Map<string, { dia: string; pontos: number; largura: number | null; lista: CoberturaDoTalhao[] }>();
 
   /**
    * O dia de uma máquina separado por turno. Hoje sai do caminho em memória; dia passado, do fechamento guardado.
@@ -1151,6 +1177,31 @@ export class DeereProvedor implements ProvedorMaquinas {
     }
     const fechado = await this.config.diario?.buscar(orgId, maquinaId, dia).catch(() => null);
     return fechado?.porTurno ?? null;
+  }
+
+  /**
+   * O chão que cada máquina cobriu em cada talhão, dia a dia, entre `de` e `ate` (inclusive). Dias passados vêm do
+   * fechamento guardado (só os fechados depois de o Talhio guardar a cobertura); hoje sai do caminho em memória.
+   */
+  async coberturaNoPeriodo(orgId: string, de: string, ate: string): Promise<CoberturaGuardada[]> {
+    const guardadas = (await this.config.diario?.coberturas?.(orgId, de, ate).catch(() => [] as CoberturaGuardada[])) ?? [];
+    const hoje = hojeNaFazenda();
+    if (hoje < de || hoje > ate) return guardadas;
+    const [talhoes, larguras, larguraPorMaquina] = await Promise.all([this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
+    const deHoje: CoberturaGuardada[] = [];
+    for (const chave of this.caminhos.keys()) {
+      if (!chave.startsWith(`${orgId}/`)) continue;
+      const maquinaId = chave.slice(orgId.length + 1);
+      const pontos = this.caminhoDeHoje(orgId, maquinaId);
+      if (pontos.length < 2) continue;
+      // A grade é cara de montar: só refaz quando o caminho cresceu 30 pontos ou mais (ou a largura mudou).
+      const largura = larguraPorMaquina.get(maquinaId) ?? null;
+      const guardada = this.coberturasDeHoje.get(chave);
+      const lista = guardada && guardada.dia === hoje && guardada.largura === largura && pontos.length - guardada.pontos < 30 && pontos.length >= guardada.pontos ? guardada.lista : coberturaDoCaminho(pontos, talhoes, larguras, largura);
+      if (lista !== guardada?.lista) this.coberturasDeHoje.set(chave, { dia: hoje, pontos: pontos.length, largura, lista });
+      for (const c of lista) deHoje.push({ ...c, maquinaId, dia: hoje });
+    }
+    return [...guardadas.filter((c) => c.dia !== hoje), ...deHoje];
   }
 
   /**
@@ -1182,6 +1233,7 @@ export class DeereProvedor implements ProvedorMaquinas {
    */
   async larguraMudou(orgId: string): Promise<void> {
     for (const chave of [...this.areasPeloCaminho.keys()]) if (chave.startsWith(`${orgId}/`)) this.areasPeloCaminho.delete(chave);
+    for (const chave of [...this.coberturasDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.coberturasDeHoje.delete(chave);
     await this.config.diario?.limpar?.(orgId).catch(() => undefined);
   }
 

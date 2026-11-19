@@ -1,4 +1,4 @@
-import { centroDoPoligono, direcaoGraus, distanciaM, gerarPassadas, linhaPelaDirecao, type Posicao, type Talhao } from '@talhio/shared';
+import { centroDoPoligono, direcaoGraus, distanciaM, gerarPassadas, linhaPelaDirecao, melhorDirecao, type Posicao, type Talhao } from '@talhio/shared';
 import { useMemo, useState } from 'react';
 
 /**
@@ -37,9 +37,14 @@ export function useDesenhoLinha(talhao: Talhao | undefined) {
     ],
   }), [a, b, passadas]);
 
+  // A direção com menos passadas só depende do contorno: calculada uma vez por talhão.
+  const melhor = useMemo(() => (talhao ? melhorDirecao(talhao.contorno, LARGURA_IMPLEMENTO_M) : null), [talhao]);
+
   return {
     a,
     b,
+    /** Direção reta que cobre o talhão com menos passadas (nulo se não deu para calcular). */
+    melhor,
     completa,
     geo,
     direcao: completa ? direcaoGraus(a, b) : null,

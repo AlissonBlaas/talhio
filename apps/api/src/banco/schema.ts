@@ -212,6 +212,32 @@ export const largurasDeImplemento = pgTable(
   (t) => [primaryKey({ columns: [t.orgId, t.maquinaId] })],
 );
 
+/**
+ * O chão de cada talhão que cada máquina cobriu em cada dia: uma grade de células com um bit por célula (`mapa`, em
+ * base64). Fica fora de `uso_diario` porque é grande e só o relatório lê. Refeito junto com os fechamentos.
+ */
+export const coberturaDiaria = pgTable(
+  'cobertura_diaria',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    maquinaId: text('maquina_id').notNull(),
+    dia: text('dia').notNull(),
+    talhaoId: text('talhao_id').notNull(),
+    nome: text('nome').notNull(),
+    celM: doublePrecision('cel_m').notNull(),
+    colunas: integer('colunas').notNull(),
+    linhas: integer('linhas').notNull(),
+    lng0: doublePrecision('lng0').notNull(),
+    lat0: doublePrecision('lat0').notNull(),
+    celulas: integer('celulas').notNull(),
+    cobertas: integer('cobertas').notNull(),
+    repassadas: integer('repassadas').notNull(),
+    larguraM: doublePrecision('largura_m').notNull(),
+    mapa: text('mapa').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.maquinaId, t.dia, t.talhaoId] })],
+);
+
 /** Fechamento do dia de cada máquina, calculado do caminho que ela fez (busca do passado). Um por máquina e dia. */
 export const usoDiario = pgTable(
   'uso_diario',

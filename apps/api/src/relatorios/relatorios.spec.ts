@@ -1,3 +1,6 @@
+import { escolherDestaques } from './destaques.js';
+import { organizacoes } from '../banco/schema.js';
+import { UsoDiarioRepository } from '../integracoes/deere/uso-diario.repository.js';
 import { Test } from '@nestjs/testing';
 import { PlanosRepository } from '../planos/planos.repository.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
@@ -219,7 +222,11 @@ describe('marcha lenta, rendimento e custo do diesel', () => {
     expect(por['m-7r330']).toMatchObject({ litrosOciosos: 40, horasOciosas: 2.5, parteOciosaPct: 20 });
     expect(por['m-6m195']).toMatchObject({ litrosOciosos: 20, horasOciosas: 1.5, parteOciosaPct: 20 });
     expect(por['m-8r410']).toMatchObject({ litrosOciosos: null, horasOciosas: null, parteOciosaPct: null });
-    expect(r.resumo).toContain('60 L de diesel foram gastos com máquina ligada e parada, 20% do diesel que o motor detalhou por estado. Quem mais gastou assim foi o Trator 7R 330, com 40 L.');
+    // A frase vai para os destaques (no topo do relatório) e, por isso, sai do resumo: não se repete.
+    expect(r.destaques).toEqual([{ tipo: 'marcha-lenta', tom: 'atencao', texto: 'Marcha lenta: 60 L de diesel com a máquina ligada e parada (20% do diesel que o motor detalhou). Quem mais ficou assim: Trator 7R 330 (40 L).' }]);
+    expect(r.resumo).not.toContain('ligada e parada');
+    expect(escreverResumo({ ...r, semSinal: [] })).toContain('60 L de diesel foram gastos com máquina ligada e parada, 20% do diesel que o motor detalhou por estado. Quem mais gastou assim foi o Trator 7R 330, com 40 L.');
+    expect(textoDoRelatorioParaWhatsapp(r)).toContain('👀 *Para olhar*\n• Marcha lenta: 60 L');
     expect(textoDoRelatorioParaWhatsapp(r)).toContain('💤 Diesel em marcha lenta: 60 L (20% do diesel detalhado pelo motor)');
   });
 
@@ -241,7 +248,8 @@ describe('marcha lenta, rendimento e custo do diesel', () => {
     const r = RelatorioSchema.parse(await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-7r330', 'm-6m195']));
     expect(r.precoDoDiesel).toBe(6.2);
     expect(r.indicadores.custo.marchaLenta).toBe(372); // 60 L x R$ 6,20
-    expect(r.resumo).toContain('60 L de diesel (R$ 372) foram gastos com máquina ligada e parada');
+    expect(r.destaques[0]!.texto).toMatch(/\(20% do diesel que o motor detalhou\), R\$\s372\./);
+    expect(escreverResumo({ ...r, semSinal: [] })).toContain('60 L de diesel (R$ 372) foram gastos com máquina ligada e parada');
     expect(textoDoRelatorioParaWhatsapp(r)).toContain('(20% do diesel detalhado pelo motor) · R$ 372');
     // O custo total é litros x preço, e o custo por hectare é o L/ha x preço: nenhuma conta além dessa.
     const { litros, consumoLPorHa, custo } = r.indicadores;
@@ -347,3 +355,117 @@ describe('o relatório por turno', () => {
     expect((await service.montar('org-demo', 'dia', '2026-11-05', AGORA)).porTurno).toEqual([]);
   });
 });
+
+describe('a cobertura dos talhões no relatório', () => {
+  it('une o chão coberto no período, por talhão, só das máquinas do relatório', async () => {
+    const provedor = new FakeProvedor(() => AGORA);
+    const talhao = (await provedor.listarTalhoes())[0]!;
+    // Grade de 4 x 2 células, todas do talhão. Um bit por célula.
+    const grade = { talhaoId: talhao.id, nome: talhao.nome, celM: 3, colunas: 4, linhas: 2, lng0: -52, lat0: -31, celulas: 8, larguraM: 12 };
+    const mapa = (bits: number) => Buffer.from([bits]).toString('base64');
+    (provedor as unknown as ProvedorMaquinas).coberturaNoPeriodo = async (_org, de, ate) =>
+      [
+        { ...grade, maquinaId: 'm-7r330', dia: '2026-11-08', cobertas: 2, repassadas: 1, mapa: mapa(0b00000011) },
+        { ...grade, maquinaId: 'm-7r330', dia: '2026-11-09', cobertas: 2, repassadas: 0, mapa: mapa(0b00000110) }, // uma célula já coberta na véspera
+        { ...grade, maquinaId: 'm-8r410', dia: '2026-11-09', cobertas: 1, repassadas: 0, mapa: mapa(0b10000000) },
+        { ...grade, talhaoId: 'apagado', nome: 'Apagado', maquinaId: 'm-7r330', dia: '2026-11-09', cobertas: 1, repassadas: 0, mapa: mapa(1) },
+      ].filter((c) => c.dia >= de && c.dia <= ate);
+    const modulo = await Test.createTestingModule({
+      providers: [RelatoriosService, PlanosRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, EscalaRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    const service = modulo.get(RelatoriosService);
+    const um = (v: number) => Math.round(v * 10) / 10;
+
+    const r = RelatorioSchema.parse(await service.montar('org-demo', 'semana', '2026-11-09', AGORA));
+    // 4 das 8 células cobertas (3 de uma máquina em dois dias + 1 da outra); 1 repassada. Talhão que não existe mais fica de fora.
+    expect(r.coberturaDosTalhoes).toEqual([
+      { talhaoId: talhao.id, nome: talhao.nome, areaHa: um(talhao.areaHa), cobertaHa: um(talhao.areaHa * 0.5), cobertaPct: 50, semPassadaHa: um(talhao.areaHa * 0.5), repassadaHa: um(talhao.areaHa / 8), repassadaPct: 25, diasDeMaquina: 3 },
+    ]);
+
+    // Planejado contra realizado. Plano de plantio no talhão com a 7R desde o dia 8; plano mais novo (dia 9) com a 8R.
+    const planos = modulo.get(PlanosRepository);
+    const base = { cultura: null, variedade: null, sementesPorHa: null, espacamentoCm: null, produto: null, doseProduto: null, recado: null };
+    const velho = await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'adubacao', dataInicio: '2026-11-08', maquinaIds: ['m-7r330'] });
+    const novo = await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'pulverizacao', dataInicio: '2026-11-09', maquinaIds: ['m-8r410'] });
+    await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'colheita', dataInicio: '2026-11-20', maquinaIds: ['m-7r330'] }); // ainda não começou: fora
+    await planos.salvar('org-outra', { ...base, talhaoIds: [talhao.id], operacao: 'colheita', dataInicio: '2026-11-08', maquinaIds: ['m-7r330'] }).catch(() => undefined); // outra fazenda
+    // Relatório só do dia 9: o plano do dia 8 conta desde o começo DELE (3 células em dois dias), não só o dia do relatório.
+    const comPlanos = RelatorioSchema.parse(await service.montar('org-demo', 'dia', '2026-11-09', new Date('2026-11-09T15:00:00.000Z')));
+    const feito = (id: string) => comPlanos.andamentoDosPlanos.find((p) => p.planoId === id)!;
+    expect(comPlanos.andamentoDosPlanos.map((p) => p.planoId)).toEqual([novo.id, velho.id]);
+    expect(feito(velho.id)).toMatchObject({ operacao: 'adubacao', talhoes: [talhao.nome], planejadaHa: um(talhao.areaHa), feitaHa: um((talhao.areaHa * 3) / 8), feitoPct: 38, faltamHa: um((talhao.areaHa * 5) / 8), diasTrabalhados: 2, primeiroDia: '2026-11-08', ultimoDia: '2026-11-09', ritmoDiarioHa: um((talhao.areaHa * 3) / 16) });
+    // Faltam 5/8 a 3/16 por dia = 3,33 -> 4 dias depois de hoje (9/11).
+    expect(feito(velho.id).previsaoDeTermino).toBe('2026-11-13');
+    expect(feito(novo.id)).toMatchObject({ feitoPct: 13, diasTrabalhados: 1, primeiroDia: '2026-11-09' });
+    // Período que já passou não tem previsão; relatório só de uma máquina só traz os planos dela.
+    const passado = await service.montar('org-demo', 'dia', '2026-11-09', AGORA, ['m-7r330']);
+    expect(passado.andamentoDosPlanos).toMatchObject([{ planoId: velho.id, feitoPct: 38, previsaoDeTermino: null }]);
+    // Antes de qualquer passada do plano: feito nulo, não zero.
+    const [semPassada] = (await service.montar('org-demo', 'dia', '2026-11-08', AGORA, ['m-8r410'])).andamentoDosPlanos;
+    expect(semPassada).toBeUndefined(); // no dia 8 o plano da 8R ainda não tinha começado
+
+    const so = await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-8r410']);
+    expect(so.coberturaDosTalhoes).toMatchObject([{ cobertaPct: 13, repassadaHa: 0, diasDeMaquina: 1 }]);
+    // Só o dia 9: a véspera não entra.
+    expect((await service.montar('org-demo', 'dia', '2026-11-09', AGORA)).coberturaDosTalhoes).toMatchObject([{ cobertaPct: 38, repassadaPct: 0, diasDeMaquina: 2 }]);
+    expect((await service.montar('org-demo', 'dia', '2026-11-05', AGORA)).coberturaDosTalhoes).toEqual([]);
+  });
+
+  it('guarda a cobertura fora do fechamento, troca a do dia inteira e não mistura fazendas', async () => {
+    const banco = await criarBancoDeTeste();
+    await banco.insert(organizacoes).values([{ id: 'org-a', nome: 'A' }, { id: 'org-b', nome: 'B' }]).onConflictDoNothing();
+    const repo = new UsoDiarioRepository(banco);
+    const uso = { trabalhandoH: 2, ociosoH: 0, transporteH: 0, areaHa: 3, areaForaHa: 0, paradas: 0, porTalhao: [], pontos: 10, combustivelL: null, porTurno: [] };
+    const c = (talhaoId: string) => ({ talhaoId, nome: talhaoId, celM: 3, colunas: 4, linhas: 2, lng0: -52, lat0: -31, celulas: 8, cobertas: 2, repassadas: 0, larguraM: 12, mapa: 'Aw==' });
+    await repo.guardar('org-a', 'm1', '2026-11-08', { ...uso, cobertura: [c('t1'), c('t2')] });
+    await repo.guardar('org-a', 'm1', '2026-11-09', { ...uso, cobertura: [c('t1')] });
+    await repo.guardar('org-b', 'm1', '2026-11-09', { ...uso, cobertura: [c('t9')] });
+    expect((await repo.coberturas('org-a', '2026-11-01', '2026-11-30')).map((x) => `${x.dia} ${x.maquinaId} ${x.talhaoId}`)).toEqual(['2026-11-08 m1 t1', '2026-11-08 m1 t2', '2026-11-09 m1 t1']);
+    expect(await repo.coberturas('org-a', '2026-11-09', '2026-11-09')).toMatchObject([{ talhaoId: 't1', mapa: 'Aw==', celulas: 8 }]);
+    // Fechar o mesmo dia de novo troca a cobertura inteira; o mapa fica na tabela própria.
+    await repo.guardar('org-a', 'm1', '2026-11-08', { ...uso, cobertura: [c('t3')] });
+    expect((await repo.coberturas('org-a', '2026-11-08', '2026-11-08')).map((x) => x.talhaoId)).toEqual(['t3']);
+    expect((await repo.incompletos('org-a')).size).toBe(0);
+    await repo.limpar('org-a');
+    expect(await repo.coberturas('org-a', '2026-11-01', '2026-11-30')).toEqual([]);
+    expect(await repo.coberturas('org-b', '2026-11-01', '2026-11-30')).toHaveLength(1);
+  });
+});
+
+describe('os destaques do relatório', () => {
+  const vazio = {
+    indicadores: { marchaLenta: { litrosOciosos: null, horasOciosas: null, parteDoConsumoPct: null, litrosOciososAnterior: null }, custo: { diesel: null, porHectare: null, marchaLenta: null }, rendimento: { valor: 6, anterior: 6.2 }, consumoLPorHa: { valor: 7, anterior: 7.1 } },
+    porMaquina: [],
+    porTurno: [],
+    coberturaDosTalhoes: [],
+    andamentoDosPlanos: [],
+  } as unknown as Parameters<typeof escolherDestaques>[0];
+
+  it('nada acima dos cortes: nenhum destaque', () => {
+    expect(escolherDestaques(vazio)).toEqual([]);
+  });
+
+  it('escolhe no máximo três, na ordem de importância, só com números do relatório', () => {
+    const turno = (t: 'manha' | 'tarde', parteOciosaPct: number) => ({ turno: t, diasDeMaquina: 4, trabalhandoH: 20, ociosoH: 5, transporteH: 0, areaHa: 100, rendimento: 5, parteOciosaPct });
+    const cheio = {
+      ...vazio,
+      indicadores: { ...vazio.indicadores, marchaLenta: { litrosOciosos: 120, horasOciosas: 9, parteDoConsumoPct: 18, litrosOciososAnterior: null }, custo: { diesel: null, porHectare: null, marchaLenta: 744 }, rendimento: { valor: 5, anterior: 6.5 } },
+      porMaquina: [{ nome: '7R 330', litrosOciosos: 80 }, { nome: '8R 410', litrosOciosos: 40 }],
+      porTurno: [turno('manha', 10), turno('tarde', 30)],
+      coberturaDosTalhoes: [{ nome: 'Sede', repassadaHa: 6.4, repassadaPct: 12 }, { nome: 'Várzea', repassadaHa: 0.4, repassadaPct: 30 }],
+      andamentoDosPlanos: [{ operacao: 'plantio', talhoes: ['Sede'], feitoPct: 62, faltamHa: 45.6, previsaoDeTermino: '2026-11-13' }],
+    } as unknown as Parameters<typeof escolherDestaques>[0];
+    const d = escolherDestaques(cheio);
+    expect(d.map((x) => x.tipo)).toEqual(['marcha-lenta', 'repasse', 'turno']);
+    expect(d[0]!.texto).toBe('Marcha lenta: 120 L de diesel com a máquina ligada e parada (18% do diesel que o motor detalhou), R$\u00a0744. Quem mais ficou assim: 7R 330 (80 L).');
+    expect(d[1]!.texto).toBe('Repasse: no talhão Sede, 6,4 ha foram cobertos de novo pela mesma máquina no mesmo dia (12% do coberto).');
+    expect(d[2]!.texto).toBe('Turnos: à tarde as máquinas ficaram 30% do tempo ligadas e paradas; de manhã, 10%.');
+    // Sem os de desperdício, entram a mudança contra o período anterior e o plano.
+    const outros = escolherDestaques({ ...cheio, indicadores: { ...cheio.indicadores, marchaLenta: vazio.indicadores.marchaLenta }, coberturaDosTalhoes: [], porTurno: [turno('manha', 10), turno('tarde', 20)] });
+    expect(outros).toEqual([
+      { tipo: 'rendimento', tom: 'atencao', texto: 'Rendimento: 5 ha por hora de máquina, 23% a menos que no período anterior (6,5).' },
+      { tipo: 'plano', tom: 'info', texto: 'Plantio em Sede: 62% feito, faltam 45,6 ha. Nesse ritmo, trabalhando todo dia, termina em 13 de novembro.' },
+    ]);
+  });
+});
+

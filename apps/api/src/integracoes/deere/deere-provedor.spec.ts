@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { DeereProvedor, usoPorTurno, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe } from '@talhio/deere';
+import { DeereProvedor, coberturaDoCaminho, somarCoberturas, usoPorTurno, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe } from '@talhio/deere';
 
 /**
  * ATENÇÃO: as respostas abaixo seguem a documentação da John Deere, não o sandbox real.
@@ -154,6 +154,37 @@ describe('DeereProvedor', () => {
     expect(trechos[0]![0]).toEqual([-52.0, -31.0]);
   });
 
+  it('cobertura no período: junta a guardada dos dias passados com a de hoje, tirada do caminho em memória', async () => {
+    const t0 = Date.now() - 30 * 60_000;
+    const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const ontem = new Date(Date.now() - 27 * 3_600_000).toISOString().slice(0, 10);
+    const passo = 10 / 111_320;
+    const guardada = { talhaoId: 'T1', nome: 'Sulco', celM: 3, colunas: 1, linhas: 1, lng0: -52, lat0: -31, celulas: 1, cobertas: 1, repassadas: 0, larguraM: 12, mapa: 'AQ==', maquinaId: 'm1' };
+    const { provedor } = rede(
+      {
+        '/organizations/111/fields?embed=boundaries&itemLimit=100': { values: [{ id: 'T1', name: 'Sulco', boundaries: [{ active: true, multipolygons: [{ rings: [{ type: 'exterior', points: quadrado(-31, -52) }] }] }] }] },
+        // 300 m de sul a norte dentro do talhão, um ponto a cada 10 m (5 s), a 7,2 km/h.
+        '/machines/m1/breadcrumbs?startDate=*': { values: Array.from({ length: 31 }, (_, i) => ({ eventTimestamp: new Date(t0 + i * 5_000).toISOString(), point: { lat: -30.999 + i * passo, lon: -51.995 }, speed: { valueAsDouble: 7.2, unit: 'km1hr-1' } })) },
+      },
+      {
+        obterLarguras: async () => new Map([['m1', 12]]),
+        diario: { buscar: async () => null, fechados: async () => new Set<string>(), guardar: async () => undefined, coberturas: async () => [{ ...guardada, dia: ontem }, { ...guardada, dia: hoje }] },
+      },
+    );
+    await provedor.rastroDeHoje('org-a', 'm1');
+    await new Promise((ok) => setTimeout(ok, 20));
+    const lista = await provedor.coberturaNoPeriodo('org-a', ontem, hoje);
+    // Ontem vem do que está guardado; hoje é recalculado do caminho (o guardado de hoje, se houver, é ignorado).
+    expect(lista.map((c) => `${c.dia} ${c.maquinaId} ${c.talhaoId}`)).toEqual([`${ontem} m1 T1`, `${hoje} m1 T1`]);
+    const deHoje = lista[1]!;
+    const coberto = (deHoje.cobertas * deHoje.celM * deHoje.celM) / 10_000;
+    expect(coberto).toBeGreaterThan(0.34); // 300 m x 12 m = 0,36 ha
+    expect(coberto).toBeLessThan(0.42);
+    expect(deHoje.repassadas).toBe(0);
+    // Período que não inclui hoje: só o guardado.
+    expect(await provedor.coberturaNoPeriodo('org-a', ontem, ontem)).toHaveLength(2);
+  });
+
   it('soma as horas trabalhando, ocioso e em transporte pela velocidade dos pontos', () => {
     const min = 60_000;
     const p = (t: number, kmh: number) => ({ t: t * min, lng: 0, lat: 0, kmh, estado: '1' });
@@ -190,6 +221,49 @@ describe('DeereProvedor', () => {
     // Sem pontos, ou com um ponto só num turno, não há turno.
     expect(usoPorTurno([], [])).toEqual([]);
     expect(usoPorTurno([pontos[0]!], [])).toEqual([]);
+  });
+
+  it('cobertura do talhão: chão coberto pela largura, repasse só em outra passada e união dos dias', () => {
+    // Talhão de ~954 m x ~1113 m (~106 ha). Passada de 1 km de sul a norte, um ponto a cada 10 m (5 s, 7,2 km/h).
+    const talhao = { id: 't1', nome: 'T1', areaHa: 106.2, cultura: null, contorno: [[-52, -31], [-51.99, -31], [-51.99, -30.99], [-52, -30.99], [-52, -31]] as [number, number][] };
+    const passo = 10 / 111_320;
+    const passada = (inicio: number, lng: number) => Array.from({ length: 101 }, (_, i) => ({ t: inicio + i * 5_000, lng, lat: -30.9995 + i * passo, kmh: 7.2 }));
+    const ha = (celulas: number, c: { celM: number }) => (celulas * c.celM * c.celM) / 10_000;
+
+    const [uma] = coberturaDoCaminho(passada(0, -51.995), [talhao], new Map(), 12);
+    expect(uma!.talhaoId).toBe('t1');
+    expect(ha(uma!.cobertas, uma!)).toBeGreaterThan(1.15); // 1000 m x 12 m = 1,2 ha (mais as pontas arredondadas)
+    expect(ha(uma!.cobertas, uma!)).toBeLessThan(1.3);
+    expect(uma!.repassadas).toBe(0); // a mesma passada andando não é repasse
+    expect(ha(uma!.celulas, uma!)).toBeGreaterThan(105);
+    expect(ha(uma!.celulas, uma!)).toBeLessThan(107.5);
+
+    // Voltar pela mesma linha dez minutos depois: nada de chão novo, tudo repassado.
+    const [ida_e_volta] = coberturaDoCaminho([...passada(0, -51.995), ...passada(1_200_000, -51.995)], [talhao], new Map(), 12);
+    expect(ida_e_volta!.cobertas).toBe(uma!.cobertas);
+    expect(ida_e_volta!.repassadas).toBe(uma!.cobertas);
+
+    // Passada vizinha, 12 m ao lado: dobra o chão coberto e quase nada repassado.
+    const aoLado = -51.995 + 12 / (111_320 * Math.cos((-30.995 * Math.PI) / 180));
+    const [duas] = coberturaDoCaminho([...passada(0, -51.995), ...passada(1_200_000, aoLado)], [talhao], new Map(), 12);
+    expect(duas!.cobertas / uma!.cobertas).toBeGreaterThan(1.9);
+    expect(duas!.repassadas / duas!.cobertas).toBeLessThan(0.08);
+
+    // Sem largura (nem da máquina nem das linhas do talhão) não há cobertura: nada de largura padrão.
+    expect(coberturaDoCaminho(passada(0, -51.995), [talhao])).toEqual([]);
+    expect(coberturaDoCaminho(passada(0, -51.995), [talhao], new Map([['t1', 12]]))[0]!.cobertas).toBe(uma!.cobertas);
+    // Buraco de sinal de mais de 30 s não vira trecho; transporte e parada também não.
+    expect(coberturaDoCaminho([{ t: 0, lng: -51.995, lat: -30.999, kmh: 7 }, { t: 60_000, lng: -51.995, lat: -30.995, kmh: 7 }], [talhao], new Map(), 12)).toEqual([]);
+    expect(coberturaDoCaminho(passada(0, -51.995).map((p) => ({ ...p, kmh: 25 })), [talhao], new Map(), 12)).toEqual([]);
+
+    // Soma de dias: o mesmo chão em dois dias conta uma vez; chão diferente soma.
+    const [outra] = coberturaDoCaminho(passada(0, aoLado), [talhao], new Map(), 12);
+    const [mesmoChao] = somarCoberturas([uma!, uma!]);
+    expect(mesmoChao!.parteCoberta).toBeCloseTo(uma!.cobertas / uma!.celulas, 6);
+    expect(mesmoChao!.diasDeMaquina).toBe(2);
+    const [doisChaos] = somarCoberturas([uma!, outra!]);
+    expect(doisChaos!.parteCoberta).toBeCloseTo(duas!.cobertas / duas!.celulas, 3);
+    expect(doisChaos!.parteRepassada).toBe(0);
   });
 
   it('estima os hectares pelo caminho dentro do talhão, com a largura da passada, sem passar da área', () => {
@@ -636,6 +710,7 @@ describe('formato atual do export e horas de motor ligado', () => {
       buscar: async (_o: string, m: string, d: string) => guardados.get(`${m}|${d}`) ?? null,
       fechados: async () => new Set(guardados.keys()),
       guardar: async (_o: string, m: string, d: string, uso: any) => void guardados.set(`${m}|${d}`, uso),
+      incompletos: async () => new Set([...guardados].filter(([, uso]) => uso.pontos > 0 && uso.porTurno == null).map(([chave]) => chave)),
     };
     const pedidos: string[] = [];
     const passo = 100 / 111_320;
@@ -661,6 +736,22 @@ describe('formato atual do export e horas de motor ligado', () => {
     const antes = pedidos.length;
     expect(await provedor.recuperarPassado('org', 8, 3)).toEqual({ fechados: 0, faltam: 0 });
     expect(pedidos.filter((u) => u.includes('/breadcrumbs')).length).toBe(pedidos.slice(0, antes).filter((u) => u.includes('/breadcrumbs')).length);
+
+    // O fechamento novo já traz os turnos e a cobertura (vazia aqui: ninguém informou a largura do implemento).
+    expect(guardados.get(`m1|${ontem}`).porTurno).toHaveLength(1);
+    expect(guardados.get(`m1|${ontem}`).cobertura).toEqual([]);
+    // Dia fechado ANTES de existirem turnos e cobertura (tem caminho, não tem os dois): é relido uma vez para completar.
+    const { porTurno: _turnos, cobertura: _cobertura, ...antigo } = guardados.get(`m1|${ontem}`);
+    guardados.set(`m1|${ontem}`, antigo);
+    expect(await provedor.recuperarPassado('org', 8, 3)).toEqual({ fechados: 1, faltam: 0 });
+    expect(guardados.get(`m1|${ontem}`)).toMatchObject({ areaHa: 1.2, pontos: 11 });
+    expect(guardados.get(`m1|${ontem}`).porTurno).toHaveLength(1);
+    expect(await provedor.recuperarPassado('org', 8, 3)).toEqual({ fechados: 0, faltam: 0 });
+    // Se a Deere já não devolve o caminho inteiro, o fechamento antigo fica como está e não é relido de novo.
+    guardados.set(`m1|${ontem}`, { ...antigo, pontos: 500 });
+    expect(await provedor.recuperarPassado('org', 8, 3)).toEqual({ fechados: 0, faltam: 0 });
+    expect(guardados.get(`m1|${ontem}`)).toMatchObject({ areaHa: 1.2, pontos: 500, porTurno: [] });
+    expect((await diario.incompletos()).size).toBe(0);
   });
 
   it('dia passado, sem export, também traz as horas com a chave ligada', async () => {

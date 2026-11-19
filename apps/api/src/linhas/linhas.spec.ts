@@ -1,3 +1,4 @@
+import { centroDoPoligono, melhorDirecao, ordemComMenosDeslocamento } from '@talhio/shared';
 import { Test } from '@nestjs/testing';
 import { FakeProvedor } from '@talhio/deere';
 import { direcaoGraus, distanciaM, gerarPassadas, linhaPelaDirecao, NovaLinhaSchema } from '@talhio/shared';
@@ -84,3 +85,38 @@ describe('LinhasService', () => {
     });
   });
 });
+
+describe('contas de geometria para planejar', () => {
+  // Retângulo de ~954 m (leste-oeste) x ~222 m (norte-sul).
+  const retangulo = { type: 'Polygon' as const, coordinates: [[[-52, -31], [-51.99, -31], [-51.99, -30.998], [-52, -30.998], [-52, -31]] as [number, number][]] };
+
+  it('melhorDirecao: a direção com menos passadas acompanha o lado comprido', () => {
+    const melhor = melhorDirecao(retangulo, 12)!;
+    expect(melhor.graus).toBe(90); // leste-oeste
+    expect(melhor.passadas).toBeGreaterThanOrEqual(18); // 222 m / 12 m
+    expect(melhor.passadas).toBeLessThanOrEqual(19);
+    const norteSul = linhaPelaDirecao(centroDoPoligono(retangulo), 0);
+    expect(gerarPassadas(retangulo, norteSul.a, norteSul.b, 12).length).toBeGreaterThan(melhor.passadas * 3);
+    expect(melhorDirecao({ type: 'Polygon', coordinates: [[]] }, 12)).toBeNull();
+    expect(melhorDirecao(retangulo, 0)).toBeNull();
+  });
+
+  it('ordemComMenosDeslocamento: sai do primeiro e não vai e volta', () => {
+    const p = (id: string, lng: number) => ({ id, posicao: { lat: -31, lng } });
+    // Em fila de oeste a leste, embaralhados: a melhor ordem saindo de A é A, B, C, D.
+    const r = ordemComMenosDeslocamento([p('A', -52), p('D', -51.97), p('B', -51.99), p('C', -51.98)]);
+    expect(r.ordem.map((x) => x.id)).toEqual(['A', 'B', 'C', 'D']);
+    expect(r.metros).toBeGreaterThan(2800);
+    expect(r.metros).toBeLessThan(2900);
+    // O primeiro fica onde está, mesmo no meio da fila.
+    expect(ordemComMenosDeslocamento([p('B', -51.99), p('D', -51.97), p('A', -52), p('C', -51.98)]).ordem.map((x) => x.id)).toEqual(['B', 'A', 'C', 'D']);
+    // Com muitos pontos (caminho aproximado) continua sem ziguezague numa fila.
+    const muitos = Array.from({ length: 12 }, (_, i) => p(`T${i}`, -52 + ((i * 7) % 12) * 0.01));
+    const fila = ordemComMenosDeslocamento(muitos);
+    expect(fila.ordem[0]!.id).toBe('T0');
+    expect(fila.metros).toBeLessThan(11 * 960);
+    expect(ordemComMenosDeslocamento([p('A', -52)])).toEqual({ ordem: [p('A', -52)], metros: 0 });
+    expect(ordemComMenosDeslocamento([])).toEqual({ ordem: [], metros: 0 });
+  });
+});
+

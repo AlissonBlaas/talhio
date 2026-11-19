@@ -9,6 +9,9 @@ type Props = {
   direcao: number | null;
   larguraM: number;
   quantidadePassadas: number;
+  /** Direção com menos passadas para este talhão (nulo se não deu para calcular). */
+  melhor: { graus: number; passadas: number } | null;
+  aoUsarMelhor: () => void;
   linhasPadrao: Linha[];
   nome: string;
   aoMudarNome: (nome: string) => void;
@@ -43,6 +46,14 @@ export function PainelLinha(props: Props) {
             <Dado rotulo="Largura" valor={`${props.larguraM} m`} />
             <Dado rotulo="Passadas" valor={`~${props.quantidadePassadas}`} />
           </View>
+          {!salva && props.melhor && props.melhor.passadas < props.quantidadePassadas ? (
+            <Pressable accessibilityRole="button" disabled={props.salvando} onPress={props.aoUsarMelhor} style={styles.dica}>
+              <Text style={styles.dicaTexto}>
+                A {graus(props.melhor.graus)} o talhão fecha com {props.melhor.passadas} passadas, {props.quantidadePassadas - props.melhor.passadas} a menos. É só a conta do contorno: não considera o declive.
+              </Text>
+              <Text style={styles.usar}>Usar</Text>
+            </Pressable>
+          ) : null}
           <View style={styles.campo}>
             <Text style={styles.campoRotulo}>Nome da linha</Text>
             <TextInput
@@ -111,6 +122,11 @@ export function PainelLinha(props: Props) {
           <Pressable accessibilityRole="button" onPress={props.aoUsarBorda} style={[styles.botao, styles.secundario, styles.borda]}>
             <Text style={[styles.botaoTexto, { color: cores.texto }]}>Usar a borda mais comprida do talhão</Text>
           </Pressable>
+          {props.melhor ? (
+            <Pressable accessibilityRole="button" onPress={props.aoUsarMelhor} style={[styles.botao, styles.secundario, styles.borda]}>
+              <Text style={[styles.botaoTexto, { color: cores.texto }]}>Usar a direção com menos passadas ({props.melhor.passadas})</Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
     </View>
@@ -163,7 +179,9 @@ const styles = StyleSheet.create({
   padraoDetalhe: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 15, color: cores.textoSuave },
   usar: { fontFamily: fontes.semi, fontSize: 13, color: cores.primario },
   ou: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 15, color: cores.textoSuave, textAlign: 'center' },
-  borda: { height: 48 },
+  borda: { height: 48, flex: 0 },
+  dica: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: cores.sucessoFundo, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44 },
+  dicaTexto: { flex: 1, fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.texto },
   dados: { flexDirection: 'row', gap: 8 },
   dado: { flex: 1, backgroundColor: cores.fundo, borderRadius: 22, padding: 10, gap: 2 },
   dadoRotulo: { fontFamily: fontes.regular, fontSize: 11, lineHeight: 14, color: cores.textoSuave },

@@ -33,6 +33,7 @@ export function textoDoRelatorioParaWhatsapp(r: Relatorio): string {
     '',
     r.resumo,
     '',
+    ...(r.destaques.length ? ['👀 *Para olhar*', ...r.destaques.map((d) => `• ${d.texto}`), ''] : []),
     `🌱 Área trabalhada: ${numero(areaHa.valor, 1)} ha`,
     `⏱️ Horas de máquina: ${numero(horas.valor, 1)} h`,
     ...(litros.valor !== null ? [r.combustivelEstimado ? `⛽ Combustível (estimado pelo tanque): cerca de ${numero(litros.valor)} L${consumo}` : `⛽ Combustível${r.combustivelDesde ? ` (a partir das ${r.combustivelDesde})` : ''}: ${numero(litros.valor)} L${consumo}`] : []),

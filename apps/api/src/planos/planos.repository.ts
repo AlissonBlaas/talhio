@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { NovoPlanoSchema } from '@talhio/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import { BANCO } from '../banco/banco.module.js';
 import type { Banco } from '../banco/banco.js';
@@ -27,6 +27,16 @@ export class PlanosRepository {
       .where(eq(planos.orgId, orgId))
       .orderBy(desc(planos.dataInicio), desc(planos.criadoEm))
       .limit(500);
+  }
+
+  /** Planos que começam entre dois dias (inclusive), do mais novo para o mais antigo. */
+  comecadosEntre(orgId: string, de: string, ate: string): Promise<PlanoGravado[]> {
+    return this.db
+      .select()
+      .from(planos)
+      .where(and(eq(planos.orgId, orgId), gte(planos.dataInicio, de), lte(planos.dataInicio, ate)))
+      .orderBy(desc(planos.dataInicio), desc(planos.criadoEm))
+      .limit(60);
   }
 
   async buscar(orgId: string, id: string): Promise<PlanoGravado | null> {

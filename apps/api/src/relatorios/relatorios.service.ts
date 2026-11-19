@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import type { AtividadeDiariaExterna, ProvedorMaquinas } from '@talhio/deere';
+import { somarCoberturas, type AtividadeDiariaExterna, type ProvedorMaquinas } from '@talhio/deere';
 import type { Operacao, Periodo, Relatorio } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -7,8 +7,9 @@ import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repos
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { PlanosRepository } from '../planos/planos.repository.js';
+import { escolherDestaques } from './destaques.js';
 import { escreverResumo } from './resumo.js';
-import { intervalosDo } from './periodos.js';
+import { intervalosDo, somarDias } from './periodos.js';
 import { diaLocal } from '../shared/dia.js';
 
 const ZERO: AtividadeDiariaExterna = { horas: 0, areaHa: 0, combustivelL: 0, paradoMin: 0 };
@@ -57,6 +58,8 @@ const parteOciosa = (m: MarchaLenta) => (m.litrosComEstado > 0 ? Math.round((m.l
 
 /** Máquina sem sinal só entra no texto se deu sinal há pouco: colheitadeira guardada há semanas não é notícia. */
 const SEM_SINAL_QUE_IMPORTA_MS = 48 * 3_600_000;
+/** Plano começado há mais tempo que isso não entra no planejado contra realizado. */
+const PLANO_QUE_IMPORTA_DIAS = 90;
 
 @Injectable()
 export class RelatoriosService {
@@ -238,6 +241,74 @@ export class RelatoriosService {
         };
       });
 
+    // Cobertura dos talhões (união do chão coberto no período) e planejado contra realizado, só das máquinas do relatório.
+    let coberturaDosTalhoes: Relatorio['coberturaDosTalhoes'] = [];
+    let andamentoDosPlanos: Relatorio['andamentoDosPlanos'] = [];
+    if (this.provedor.coberturaNoPeriodo && atuais.length > 0) {
+      const inicio = atuais[0]!;
+      const fim = atuais[atuais.length - 1]!;
+      const doRelatorio = new Set(maquinas.map((m) => m.id));
+      const planosRecentes = (await this.planos.comecadosEntre(orgId, somarDias(fim, -PLANO_QUE_IMPORTA_DIAS), fim)).filter((p) => p.maquinaIds.some((id) => doRelatorio.has(id)));
+      const desde = planosRecentes.reduce((menor, p) => (p.dataInicio < menor ? p.dataInicio : menor), inicio);
+      const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
+      const doFiltro = coberturas.filter((c) => doRelatorio.has(c.maquinaId));
+      const areaDe = new Map(talhoes.map((t) => [t.id, t.areaHa]));
+      const nomeDe = new Map(talhoes.map((t) => [t.id, t.nome]));
+      coberturaDosTalhoes = somarCoberturas(doFiltro.filter((c) => c.dia >= inicio))
+        .filter((c) => (areaDe.get(c.talhaoId) ?? 0) > 0)
+        .map((c) => {
+          const areaHa = areaDe.get(c.talhaoId)!;
+          return {
+            talhaoId: c.talhaoId,
+            nome: c.nome,
+            areaHa: arredondar(areaHa),
+            cobertaHa: arredondar(areaHa * c.parteCoberta),
+            cobertaPct: Math.round(c.parteCoberta * 100),
+            semPassadaHa: arredondar(Math.max(0, areaHa - areaHa * c.parteCoberta)),
+            repassadaHa: arredondar(areaHa * c.parteRepassada),
+            repassadaPct: c.parteCoberta > 0 ? Math.round((c.parteRepassada / c.parteCoberta) * 100) : null,
+            diasDeMaquina: c.diasDeMaquina,
+          };
+        })
+        .sort((a, b) => b.cobertaHa - a.cobertaHa || a.nome.localeCompare(b.nome));
+
+      // Cada passada vai para o plano mais novo já começado que inclui a máquina e o talhão (`planosRecentes` vem do mais novo ao mais antigo).
+      const doPlano = new Map<string, typeof doFiltro>();
+      for (const c of doFiltro) {
+        const plano = planosRecentes.find((p) => p.dataInicio <= c.dia && p.maquinaIds.includes(c.maquinaId) && p.talhaoIds.includes(c.talhaoId));
+        if (plano) doPlano.set(plano.id, [...(doPlano.get(plano.id) ?? []), c]);
+      }
+      andamentoDosPlanos = planosRecentes
+        .map((p) => {
+          const comArea = p.talhaoIds.filter((id) => (areaDe.get(id) ?? 0) > 0);
+          const planejada = comArea.reduce((s, id) => s + areaDe.get(id)!, 0);
+          const passadas = doPlano.get(p.id) ?? [];
+          const dias = [...new Set(passadas.map((c) => c.dia))].sort();
+          const feita = passadas.length ? somarCoberturas(passadas).reduce((s, c) => s + (areaDe.get(c.talhaoId) ?? 0) * c.parteCoberta, 0) : null;
+          const faltam = feita === null ? null : Math.max(0, planejada - feita);
+          const ritmo = feita !== null && dias.length > 0 ? feita / dias.length : null;
+          // Previsão só no período que inclui hoje, com ritmo e com mais de 1% do plano por fazer.
+          const diasQueFaltam = emAndamento && faltam !== null && ritmo !== null && ritmo > 0 && faltam > planejada * 0.01 ? Math.ceil(faltam / ritmo) : null;
+          return {
+            planoId: p.id,
+            operacao: p.operacao,
+            cultura: p.cultura,
+            talhoes: comArea.map((id) => nomeDe.get(id)!),
+            dataInicio: p.dataInicio,
+            planejadaHa: arredondar(planejada),
+            feitaHa: feita === null ? null : arredondar(feita),
+            feitoPct: feita === null || planejada <= 0 ? null : Math.round((feita / planejada) * 100),
+            faltamHa: faltam === null ? null : arredondar(faltam),
+            diasTrabalhados: dias.length,
+            primeiroDia: dias[0] ?? null,
+            ultimoDia: dias[dias.length - 1] ?? null,
+            ritmoDiarioHa: ritmo === null ? null : arredondar(ritmo),
+            previsaoDeTermino: diasQueFaltam === null ? null : somarDias(hoje, diasQueFaltam),
+          };
+        })
+        .filter((p) => p.planejadaHa > 0);
+    }
+
     const porDia = await Promise.all(
       atuais.map(async (dia) => {
         const total = (await Promise.all(maquinas.map(async (m) => leituraPossivel(await this.provedor.atividadeNoDia(orgId, m.id, dia))))).reduce(somar, ZERO);
@@ -280,6 +351,8 @@ export class RelatoriosService {
       porOperacao,
       porOperador,
       porTurno,
+      coberturaDosTalhoes,
+      andamentoDosPlanos,
       foraDosOperadores,
       // Só os tratores operantes: com atividade no período ou trabalhando agora. Parado na garagem não entra.
       porMaquina: porMaquina
@@ -308,6 +381,7 @@ export class RelatoriosService {
         .sort((a, b) => b.horas - a.horas || b.areaHa - a.areaHa),
     };
 
+    const destaques = escolherDestaques(dados);
     return {
       ...dados,
       fazendaNome: nomeDaFazenda,
@@ -317,7 +391,9 @@ export class RelatoriosService {
       anteriorInicio: anteriores[0]!,
       anteriorFim: anteriores.at(-1)!,
       // Máquina sem sinal só importa para quem olha o período em andamento.
-      resumo: escreverResumo({ ...dados, inicio: atuais[0]!, fim: atuais.at(-1)!, emAndamento, dias: atuais.length, semSinal: emAndamento ? maquinas.filter((m) => m.status === 'sem-sinal' && agora.getTime() - Date.parse(m.ultimoSinal) < SEM_SINAL_QUE_IMPORTA_MS).map((m) => m.nome) : [] }),
+      destaques,
+      // A marcha lenta que já está nos destaques não se repete no texto do resumo.
+      resumo: escreverResumo({ ...dados, indicadores: destaques.some((d) => d.tipo === 'marcha-lenta') ? { ...dados.indicadores, marchaLenta: undefined } : dados.indicadores, inicio: atuais[0]!, fim: atuais.at(-1)!, emAndamento, dias: atuais.length, semSinal: emAndamento ? maquinas.filter((m) => m.status === 'sem-sinal' && agora.getTime() - Date.parse(m.ultimoSinal) < SEM_SINAL_QUE_IMPORTA_MS).map((m) => m.nome) : [] }),
     };
   }
 }

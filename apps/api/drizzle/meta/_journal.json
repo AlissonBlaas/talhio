@@ -225,6 +225,13 @@
       "when": 1795099219091,
       "tag": "0031_colossal_marvel_apes",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795099927995,
+      "tag": "0032_fantastic_captain_stacy",
+      "breakpoints": true
     }
   ]
 }

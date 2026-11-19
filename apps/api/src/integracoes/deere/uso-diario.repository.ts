@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte } from 'drizzle-orm';
-import type { ArmazemDeUso, UsoDoDiaGuardado } from '@talhio/deere';
+import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import type { ArmazemDeUso, CoberturaGuardada, UsoDoDiaGuardado } from '@talhio/deere';
 import type { Banco } from '../../banco/banco.js';
 import { BANCO } from '../../banco/banco.module.js';
-import { usoDiario } from '../../banco/schema.js';
+import { coberturaDiaria, usoDiario } from '../../banco/schema.js';
 
 /** Fechamento diário de cada máquina (lido do caminho dela). Toda consulta filtra por orgId. */
 @Injectable()
@@ -49,17 +49,38 @@ export class UsoDiarioRepository implements ArmazemDeUso {
     return new Set((await this.recentesDe(orgId)).keys());
   }
 
-  async guardar(orgId: string, maquinaId: string, dia: string, uso: UsoDoDiaGuardado): Promise<void> {
-    await this.db
-      .insert(usoDiario)
-      .values({ orgId, maquinaId, dia, ...uso, porTurno: uso.porTurno ?? null })
-      .onConflictDoUpdate({ target: [usoDiario.orgId, usoDiario.maquinaId, usoDiario.dia], set: { ...uso, porTurno: uso.porTurno ?? null, fechadoEm: new Date() } });
+  /** Dias com caminho fechados antes de existirem turnos e cobertura: a busca do passado os completa. */
+  async incompletos(orgId: string): Promise<Set<string>> {
+    return new Set([...(await this.recentesDe(orgId))].filter(([, uso]) => uso.pontos > 0 && uso.porTurno == null).map(([chave]) => chave));
+  }
+
+  async guardar(orgId: string, maquinaId: string, dia: string, { cobertura, ...uso }: UsoDoDiaGuardado): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(usoDiario)
+        .values({ orgId, maquinaId, dia, ...uso, porTurno: uso.porTurno ?? null })
+        .onConflictDoUpdate({ target: [usoDiario.orgId, usoDiario.maquinaId, usoDiario.dia], set: { ...uso, porTurno: uso.porTurno ?? null, fechadoEm: new Date() } });
+      // A cobertura do dia é trocada inteira: o que valia antes (outros talhões, outra largura) sai.
+      await tx.delete(coberturaDiaria).where(and(eq(coberturaDiaria.orgId, orgId), eq(coberturaDiaria.maquinaId, maquinaId), eq(coberturaDiaria.dia, dia)));
+      if (cobertura?.length) await tx.insert(coberturaDiaria).values(cobertura.map((c) => ({ orgId, maquinaId, dia, ...c })));
+    });
     this.recentes.delete(orgId);
+  }
+
+  /** O chão coberto por talhão, máquina e dia, entre dois dias (inclusive), do mais antigo ao mais novo. */
+  async coberturas(orgId: string, de: string, ate: string): Promise<CoberturaGuardada[]> {
+    const linhas = await this.db
+      .select()
+      .from(coberturaDiaria)
+      .where(and(eq(coberturaDiaria.orgId, orgId), gte(coberturaDiaria.dia, de), lte(coberturaDiaria.dia, ate)))
+      .orderBy(asc(coberturaDiaria.dia));
+    return linhas.map(({ orgId: _org, ...c }) => c);
   }
 
   /** Trocou de organização na Deere, ou os talhões mudaram: os fechamentos são refeitos na próxima busca. */
   async limpar(orgId: string): Promise<void> {
     this.recentes.delete(orgId);
     await this.db.delete(usoDiario).where(eq(usoDiario.orgId, orgId));
+    await this.db.delete(coberturaDiaria).where(eq(coberturaDiaria.orgId, orgId));
   }
 }

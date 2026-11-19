@@ -126,3 +126,77 @@ export function gerarPassadas(contorno: Poligono, a: Posicao, b: Posicao, largur
   }
   return passadas;
 }
+
+/**
+ * A direção de linha reta que cobre o talhão com MENOS passadas (logo, menos manobras de cabeceira), para a largura
+ * dada. Testa de grau em grau, de 0 a 179, com a mesma conta de `gerarPassadas`; no empate fica a de passadas mais
+ * compridas no total. É só geometria do contorno: não leva em conta declive, curva de nível nem o sentido do plantio
+ * anterior. Nulo se o contorno não fecha ou nenhuma direção gera passada.
+ */
+export function melhorDirecao(contorno: Poligono, larguraM: number): { graus: number; passadas: number } | null {
+  if ((contorno.coordinates[0] ?? []).length < 4 || larguraM <= 0) return null;
+  const centro = centroDoPoligono(contorno);
+  let melhor: { graus: number; passadas: number; metros: number } | null = null;
+  for (let graus = 0; graus < 180; graus++) {
+    const { a, b } = linhaPelaDirecao(centro, graus);
+    const passadas = gerarPassadas(contorno, a, b, larguraM);
+    if (passadas.length === 0) continue;
+    const metros = passadas.reduce((s, [p, q]) => s + distanciaM(p, q), 0);
+    if (!melhor || passadas.length < melhor.passadas || (passadas.length === melhor.passadas && metros > melhor.metros)) melhor = { graus, passadas: passadas.length, metros };
+  }
+  return melhor ? { graus: melhor.graus, passadas: melhor.passadas } : null;
+}
+
+/**
+ * A ordem de visitar os pontos que soma MENOS deslocamento, saindo do primeiro (que fica onde está) e sem voltar a
+ * ele. Distância em LINHA RETA entre os pontos: não conhece estrada, porteira nem ponte. Até 9 pontos testa todas as
+ * ordens (resposta exata); acima disso vai sempre ao mais perto e depois melhora trocando trechos (boa, não garantida).
+ */
+export function ordemComMenosDeslocamento<T extends { posicao: Posicao }>(pontos: T[]): { ordem: T[]; metros: number } {
+  const n = pontos.length;
+  const d = pontos.map((p) => pontos.map((q) => distanciaM(p.posicao, q.posicao)));
+  const total = (ordem: number[]) => ordem.reduce((s, atual, i) => (i === 0 ? 0 : s + d[ordem[i - 1]!]![atual]!), 0);
+  let melhor = pontos.map((_, i) => i);
+  if (n > 2 && n <= 9) {
+    let menor = total(melhor);
+    const trocar = (ordem: number[], k: number) => {
+      if (k === n) {
+        const t = total(ordem);
+        if (t < menor - 1e-6) {
+          menor = t;
+          melhor = [...ordem];
+        }
+        return;
+      }
+      for (let i = k; i < n; i++) {
+        [ordem[k], ordem[i]] = [ordem[i]!, ordem[k]!];
+        trocar(ordem, k + 1);
+        [ordem[k], ordem[i]] = [ordem[i]!, ordem[k]!];
+      }
+    };
+    trocar([...melhor], 1);
+  } else if (n > 9) {
+    const falta = new Set(melhor.slice(1));
+    const ordem = [0];
+    while (falta.size) {
+      const ultimo = ordem[ordem.length - 1]!;
+      const proximo = [...falta].reduce((a, b) => (d[ultimo]![b]! < d[ultimo]![a]! ? b : a));
+      falta.delete(proximo);
+      ordem.push(proximo);
+    }
+    for (let melhorou = true; melhorou; ) {
+      melhorou = false;
+      for (let i = 1; i < n - 1; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const candidata = [...ordem.slice(0, i), ...ordem.slice(i, j + 1).reverse(), ...ordem.slice(j + 1)];
+          if (total(candidata) < total(ordem) - 1e-6) {
+            ordem.splice(0, n, ...candidata);
+            melhorou = true;
+          }
+        }
+      }
+    }
+    melhor = ordem;
+  }
+  return { ordem: melhor.map((i) => pontos[i]!), metros: Math.round(total(melhor)) };
+}

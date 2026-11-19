@@ -1,4 +1,4 @@
-import { NovoPlanoSchema, type Maquina, type NovoPlano, type Operacao } from '@talhio/shared';
+import { centroDoPoligono, NovoPlanoSchema, ordemComMenosDeslocamento, type Maquina, type NovoPlano, type Operacao, type Talhao } from '@talhio/shared';
 import { useState } from 'react';
 
 import { conexaoDe, lerNumero, MAQUINA_DA_OPERACAO, proximosDias } from '../textos';
@@ -10,7 +10,7 @@ const VAZIO: Textos = { variedade: '', sementesPorHa: '', espacamentoCm: '', pro
  * Tudo que o formulário do plano decide: quais máquinas servem para a operação, quais já vêm
  * marcadas, o que falta preencher e os dados prontos para salvar.
  */
-export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[]) {
+export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talhoes: Talhao[] = []) {
   const [operacao, setOperacao] = useState<Operacao>('plantio');
   const [cultura, setCultura] = useState<string | null>(null);
   const [textos, setTextos] = useState<Textos>(VAZIO);
@@ -25,8 +25,13 @@ export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[]) {
   const sugeridas = servem.filter((m) => conexaoDe(m) === 'online').map((m) => m.id);
   const marcadas = (escolhidas ?? sugeridas).filter((id) => servem.some((m) => m.id === id && conexaoDe(m) !== 'sem-internet'));
 
+  // Os talhões do plano na ordem que soma menos deslocamento em linha reta, saindo do principal. Só quando são 3 ou
+  // mais (com 2 não há o que ordenar) e todos têm contorno.
+  const doPlano = [talhaoId, ...outrosTalhoes].map((id) => talhoes.find((t) => t.id === id));
+  const rota = doPlano.length >= 3 && doPlano.every((t) => t !== undefined) ? ordemComMenosDeslocamento(doPlano.map((t) => ({ talhao: t!, posicao: centroDoPoligono(t!.contorno) }))) : null;
+
   const dados: NovoPlano = {
-    talhaoIds: [talhaoId, ...outrosTalhoes],
+    talhaoIds: rota ? rota.ordem.map((p) => p.talhao.id) : [talhaoId, ...outrosTalhoes],
     operacao,
     cultura,
     variedade: textos.variedade.trim() || null,
@@ -56,6 +61,8 @@ export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[]) {
     dataInicio,
     setDataInicio,
     outrosTalhoes,
+    /** Ordem dos talhões do plano com menos deslocamento (nulo com menos de 3 talhões). */
+    rota: rota ? { nomes: rota.ordem.map((p) => p.talhao.nome), metros: rota.metros } : null,
     alternarTalhao: (id: string) => setOutrosTalhoes((atual) => alternar(atual, id)),
     maquinasQueServem: servem,
     maquinasOcultas: maquinas.length - servem.length,
