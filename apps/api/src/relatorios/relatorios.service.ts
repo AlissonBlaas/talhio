@@ -1,6 +1,8 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { AtividadeDiariaExterna, ProvedorMaquinas } from '@talhio/deere';
 import type { Operacao, Periodo, Relatorio } from '@talhio/shared';
+import { AjustesRepository } from '../ajustes/ajustes.repository.js';
+import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { PlanosRepository } from '../planos/planos.repository.js';
@@ -44,6 +46,14 @@ export const leituraPossivel = (t: AtividadeDiariaExterna): AtividadeDiariaExter
   return impossivel ? { ...t, combustivelL: 0, combustivelEstimado: false, combustivelDesde: undefined, combustivelComHorasL: 0, horasMotorLeitura: 0 } : t;
 };
 
+/** Hectares por hora de máquina. Nulo sem área ou sem horas (não é rendimento zero: é falta de dado). */
+const haPorHora = (t: AtividadeDiariaExterna) => (t.areaHa > 0 && t.horas > 0 ? arredondar(t.areaHa / t.horas) : null);
+/** Reais, com centavos. Nulo se falta o preço ou a quantidade. */
+const emReais = (quantidade: number | null, preco: number | null) => (quantidade !== null && preco !== null ? arredondar(quantidade * preco, 2) : null);
+type MarchaLenta = { litrosOciosos: number; horasOciosas: number; litrosComEstado: number };
+const SEM_MARCHA_LENTA: MarchaLenta = { litrosOciosos: 0, horasOciosas: 0, litrosComEstado: 0 };
+const parteOciosa = (m: MarchaLenta) => (m.litrosComEstado > 0 ? Math.round((m.litrosOciosos / m.litrosComEstado) * 100) : null);
+
 /** Máquina sem sinal só entra no texto se deu sinal há pouco: colheitadeira guardada há semanas não é notícia. */
 const SEM_SINAL_QUE_IMPORTA_MS = 48 * 3_600_000;
 
@@ -53,6 +63,9 @@ export class RelatoriosService {
     @Inject(PROVEDOR_MAQUINAS) private readonly provedor: ProvedorMaquinas,
     @Inject(MaquinasService) private readonly maquinas: MaquinasService,
     @Inject(PlanosRepository) private readonly planos: PlanosRepository,
+    // Opcionais: sem eles o relatório sai igual, só sem a marcha lenta e sem os custos.
+    @Optional() @Inject(ConsumoDeereRepository) private readonly consumo?: ConsumoDeereRepository,
+    @Optional() @Inject(AjustesRepository) private readonly ajustes?: AjustesRepository,
   ) {}
 
   /**
@@ -86,7 +99,8 @@ export class RelatoriosService {
     const nomeDaFazenda = this.provedor.nomeDaFazenda ? await this.provedor.nomeDaFazenda(orgId) : (await this.provedor.resumoDaFazenda(orgId)).nome;
 
     const diasDe = (maquinaId: string, lista: string[]) => Promise.all(lista.map(async (dia) => leituraPossivel(await this.provedor.atividadeNoDia(orgId, maquinaId, dia))));
-    const [porMaquina, planos] = await Promise.all([
+    const semLeitura = new Map<string, MarchaLenta>();
+    const [porMaquina, planos, ociosoAtual, ociosoAnterior, ajustes] = await Promise.all([
       Promise.all(
         maquinas.map(async (maquina) => {
           const dias = await diasDe(maquina.id, atuais);
@@ -94,10 +108,24 @@ export class RelatoriosService {
         }),
       ),
       this.planos.operacoes(orgId),
+      this.consumo ? this.consumo.marchaLenta(orgId, atuais[0]!, atuais.at(-1)!) : semLeitura,
+      this.consumo ? this.consumo.marchaLenta(orgId, anteriores[0]!, anteriores.at(-1)!) : semLeitura,
+      this.ajustes ? this.ajustes.ler(orgId) : { precoDoDiesel: null },
     ]);
+    const preco = ajustes.precoDoDiesel;
+    // Marcha lenta só das máquinas do relatório (o filtro de máquinas vale aqui também).
+    const ociosoDe = (leituras: Map<string, MarchaLenta>) =>
+      maquinas.reduce((soma, m) => {
+        const l = leituras.get(m.id);
+        return l ? { litrosOciosos: soma.litrosOciosos + l.litrosOciosos, horasOciosas: soma.horasOciosas + l.horasOciosas, litrosComEstado: soma.litrosComEstado + l.litrosComEstado } : soma;
+      }, SEM_MARCHA_LENTA);
+    const temLeitura = (leituras: Map<string, MarchaLenta>) => maquinas.some((m) => leituras.has(m.id));
+    const ocioso = ociosoDe(ociosoAtual);
 
     // Hectares por operação: a área de cada máquina em cada dia vai para a operação do plano que valia naquele dia.
     const areaPorOperacao = new Map<Operacao | null, number>();
+    // Diesel dos mesmos dias de máquina. `completo` cai quando algum dia com área ficou sem leitura: aí o L/ha não sai.
+    const dieselPorOperacao = new Map<Operacao | null, { litros: number; completo: boolean }>();
     if (planos.length > 0) {
       for (const { maquina, dias } of porMaquina) {
         dias.forEach((atividade, i) => {
@@ -106,11 +134,19 @@ export class RelatoriosService {
           const plano = planos.find((p) => p.dataInicio <= atuais[i]! && p.maquinaIds.includes(maquina.id));
           const operacao = plano?.operacao ?? null;
           areaPorOperacao.set(operacao, (areaPorOperacao.get(operacao) ?? 0) + atividade.areaHa);
+          const diesel = dieselPorOperacao.get(operacao) ?? { litros: 0, completo: true };
+          const lido = atividade.combustivelL > 0 && !atividade.combustivelDesde;
+          dieselPorOperacao.set(operacao, { litros: diesel.litros + (lido ? atividade.combustivelL : 0), completo: diesel.completo && lido });
         });
       }
     }
     const porOperacao = [...areaPorOperacao]
-      .map(([operacao, areaHa]) => ({ operacao, areaHa: arredondar(areaHa) }))
+      .map(([operacao, areaHa]) => {
+        const diesel = dieselPorOperacao.get(operacao);
+        const litros = diesel?.completo && diesel.litros > 0 ? Math.round(diesel.litros) : null;
+        const consumoLPorHa = litros !== null && areaHa > 0 ? arredondar(diesel!.litros / areaHa) : null;
+        return { operacao, areaHa: arredondar(areaHa), litros, consumoLPorHa, custoPorHectare: emReais(consumoLPorHa, preco) };
+      })
       .filter((o) => o.areaHa > 0)
       // Operações com plano primeiro (da maior para a menor); "sem plano" por último.
       .sort((a, b) => Number(a.operacao === null) - Number(b.operacao === null) || b.areaHa - a.areaHa);
@@ -139,7 +175,17 @@ export class RelatoriosService {
         consumoLPorHora: { valor: litrosPorHora(atual), anterior: litrosPorHora(anterior) },
         paradoMin: { valor: Math.round(atual.paradoMin), anterior: Math.round(anterior.paradoMin) },
         litros: { valor: atual.combustivelL > 0 ? Math.round(atual.combustivelL) : null, anterior: anterior.combustivelL > 0 ? Math.round(anterior.combustivelL) : null },
+        marchaLenta: temLeitura(ociosoAtual)
+          ? { litrosOciosos: Math.round(ocioso.litrosOciosos), horasOciosas: arredondar(ocioso.horasOciosas), parteDoConsumoPct: parteOciosa(ocioso), litrosOciososAnterior: temLeitura(ociosoAnterior) ? Math.round(ociosoDe(ociosoAnterior).litrosOciosos) : null }
+          : { litrosOciosos: null, horasOciosas: null, parteDoConsumoPct: null, litrosOciososAnterior: null },
+        rendimento: { valor: haPorHora(atual), anterior: haPorHora(anterior) },
+        custo: {
+          diesel: emReais(atual.combustivelL > 0 ? Math.round(atual.combustivelL) : null, preco),
+          porHectare: emReais(litrosPorHa(atual), preco),
+          marchaLenta: emReais(temLeitura(ociosoAtual) ? Math.round(ocioso.litrosOciosos) : null, preco),
+        },
       },
+      precoDoDiesel: preco,
       combustivelEstimado: atual.combustivelL > 0 && !!atual.combustivelEstimado,
       combustivelDesde: atual.combustivelL > 0 ? (atual.combustivelDesde ?? null) : null,
       maiorParada,
@@ -148,7 +194,26 @@ export class RelatoriosService {
       // Só os tratores operantes: com atividade no período ou trabalhando agora. Parado na garagem não entra.
       porMaquina: porMaquina
         .filter(({ maquina, atual: t }) => t.areaHa > 0 || t.horas > 0 || t.paradoMin > 0 || maquina.status === 'trabalhando')
-        .map(({ maquina, atual: total }) => ({ maquinaId: maquina.id, nome: maquina.nome, areaHa: arredondar(total.areaHa), horas: arredondar(total.horas), litros: total.combustivelL > 0 ? Math.round(total.combustivelL) : null, consumoLPorHa: litrosPorHa(total), consumoLPorHora: litrosPorHora(total), litrosEstimados: total.combustivelL > 0 && !!total.combustivelEstimado, paradoMin: Math.round(total.paradoMin), destaque: maquina.id === maiorParada?.maquinaId }))
+        .map(({ maquina, atual: total }) => {
+          const parado = ociosoAtual.get(maquina.id);
+          return {
+            maquinaId: maquina.id,
+            nome: maquina.nome,
+            areaHa: arredondar(total.areaHa),
+            horas: arredondar(total.horas),
+            litros: total.combustivelL > 0 ? Math.round(total.combustivelL) : null,
+            consumoLPorHa: litrosPorHa(total),
+            consumoLPorHora: litrosPorHora(total),
+            litrosEstimados: total.combustivelL > 0 && !!total.combustivelEstimado,
+            paradoMin: Math.round(total.paradoMin),
+            litrosOciosos: parado ? Math.round(parado.litrosOciosos) : null,
+            horasOciosas: parado ? arredondar(parado.horasOciosas) : null,
+            parteOciosaPct: parado ? parteOciosa(parado) : null,
+            rendimento: haPorHora(total),
+            custoPorHectare: emReais(litrosPorHa(total), preco),
+            destaque: maquina.id === maiorParada?.maquinaId,
+          };
+        })
         // Quem mais trabalhou primeiro: por horas (sempre existem); a área desempata.
         .sort((a, b) => b.horas - a.horas || b.areaHa - a.areaHa),
     };

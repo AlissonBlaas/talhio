@@ -403,3 +403,11 @@ export const traducoes = pgTable('traducoes', {
   traducao: text('traducao').notNull(),
   criadaEm: timestamp('criada_em', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Ajustes da fazenda (uma linha por organização). Hoje: o preço do diesel, que vira custo nos relatórios. */
+export const ajustesDaFazenda = pgTable('ajustes_da_fazenda', {
+  orgId: text('org_id').primaryKey().references(() => organizacoes.id, { onDelete: 'cascade' }),
+  /** R$ por litro. Nulo = não informado. */
+  precoDoDiesel: doublePrecision('preco_do_diesel'),
+  atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+});

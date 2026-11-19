@@ -204,6 +204,13 @@
       "when": 1794955284514,
       "tag": "0028_numerous_valkyrie",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795096129953,
+      "tag": "0029_opposite_kronos",
+      "breakpoints": true
     }
   ]
 }

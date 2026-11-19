@@ -3,6 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSair } from '@/features/auth';
+import { PrecoDoDiesel } from '@/features/ajustes';
 import { PassoConexao, useConexaoDeere, useMudarConexao } from '@/features/conexao';
 import { PassoWhatsapp } from '@/features/whatsapp';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
@@ -44,6 +45,10 @@ export function ConfigScreen() {
             <Linha rotulo="Nome" valor={usuario?.nome ?? '—'} />
             <Linha rotulo="E-mail" valor={usuario?.email ?? '—'} />
             <Linha rotulo="Acesso" valor={usuario ? PAPEL[usuario.papel] : '—'} ultima />
+          </Secao>
+
+          <Secao titulo="Relatórios">
+            <PrecoDoDiesel />
           </Secao>
 
           <Secao titulo="WhatsApp">

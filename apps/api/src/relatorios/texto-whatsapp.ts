@@ -22,7 +22,8 @@ function periodo(r: Relatorio): string {
  * `RelatoriosService` já calculou; combustível sem leitura fica de fora, nunca vira zero.
  */
 export function textoDoRelatorioParaWhatsapp(r: Relatorio): string {
-  const { areaHa, horas, litros, consumoLPorHa, consumoLPorHora, paradoMin } = r.indicadores;
+  const { areaHa, horas, litros, consumoLPorHa, consumoLPorHora, paradoMin, marchaLenta, custo } = r.indicadores;
+  const reais = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas });
   const consumo = consumoLPorHa.valor !== null ? ` (${numero(consumoLPorHa.valor, 1)} L/ha)` : consumoLPorHora.valor !== null ? ` (${numero(consumoLPorHora.valor, 1)} L/h)` : '';
   const comArea = r.porMaquina.filter((m) => m.areaHa > 0);
   return [
@@ -35,6 +36,10 @@ export function textoDoRelatorioParaWhatsapp(r: Relatorio): string {
     `🌱 Área trabalhada: ${numero(areaHa.valor, 1)} ha`,
     `⏱️ Horas de máquina: ${numero(horas.valor, 1)} h`,
     ...(litros.valor !== null ? [r.combustivelEstimado ? `⛽ Combustível (estimado pelo tanque): cerca de ${numero(litros.valor)} L${consumo}` : `⛽ Combustível${r.combustivelDesde ? ` (a partir das ${r.combustivelDesde})` : ''}: ${numero(litros.valor)} L${consumo}`] : []),
+    ...(marchaLenta.litrosOciosos !== null && marchaLenta.litrosOciosos > 0
+      ? [`💤 Diesel em marcha lenta: ${numero(marchaLenta.litrosOciosos)} L${marchaLenta.parteDoConsumoPct !== null ? ` (${numero(marchaLenta.parteDoConsumoPct)}% do diesel detalhado pelo motor)` : ''}${custo.marchaLenta !== null ? ` · ${reais(custo.marchaLenta)}` : ''}`]
+      : []),
+    ...(custo.diesel !== null ? [`💰 Custo do diesel: ${reais(custo.diesel)}${custo.porHectare !== null ? ` (${reais(custo.porHectare, 2)}/ha)` : ''}`] : []),
     `⏸️ Tempo parado: ${duracao(paradoMin.valor)}`,
     ...(comArea.length ? ['', '*Hectares por máquina*', ...comArea.map((m) => `${emojiDaMaquina(m.nome)} ${m.nome}: ${numero(m.areaHa, 1)} ha`)] : []),
   ].join('\n');

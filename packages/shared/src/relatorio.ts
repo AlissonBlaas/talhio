@@ -40,7 +40,23 @@ export const RelatorioSchema = z.object({
     paradoMin: ComparadoSchema,
     /** Combustível usado no período, em litros. Nulo sem leitura de combustível (não é zero litro). */
     litros: z.object({ valor: z.number().nullable(), anterior: z.number().nullable() }).default({ valor: null, anterior: null }),
+    /**
+     * Diesel gasto com o motor ligado e a máquina parada (marcha lenta), como o motor informa. Só existe nos dias em
+     * que a máquina separa o consumo por estado; `parteDoConsumoPct` é a fatia desses mesmos dias. Nulos sem essa leitura.
+     */
+    marchaLenta: z
+      .object({ litrosOciosos: z.number().nullable(), horasOciosas: z.number().nullable(), parteDoConsumoPct: z.number().nullable(), litrosOciososAnterior: z.number().nullable().default(null) })
+      .default({ litrosOciosos: null, horasOciosas: null, parteDoConsumoPct: null, litrosOciososAnterior: null }),
+    /** Hectares por hora de máquina. Nulo sem área ou sem horas. */
+    rendimento: z.object({ valor: z.number().nullable(), anterior: z.number().nullable() }).default({ valor: null, anterior: null }),
+    /**
+     * Custo do diesel em reais, pelo preço por litro que a fazenda informou (`precoDoDiesel`). Tudo nulo sem o preço
+     * ou sem leitura de combustível. `porHectare` segue a mesma regra do L/ha; `marchaLenta` é o custo do diesel gasto parado.
+     */
+    custo: z.object({ diesel: z.number().nullable(), porHectare: z.number().nullable(), marchaLenta: z.number().nullable() }).default({ diesel: null, porHectare: null, marchaLenta: null }),
   }),
+  /** Preço do litro de diesel informado pela fazenda (R$), usado nos custos. Nulo = ainda não informado. */
+  precoDoDiesel: z.number().nullable().default(null),
   /**
    * true quando algum litro do período é ESTIMADO pela queda do nível do tanque, e não lido do motor. Tela, PDF, texto
    * do WhatsApp e IA avisam: o número pode diferir do monitor.
@@ -68,6 +84,15 @@ export const RelatorioSchema = z.object({
       litrosEstimados: z.boolean().default(false),
       /** Minutos com o motor ligado e a máquina parada. */
       paradoMin: z.number().default(0),
+      /** Diesel e horas em marcha lenta (motor ligado, máquina parada), como o motor informa; nulos sem essa leitura. */
+      litrosOciosos: z.number().nullable().default(null),
+      horasOciosas: z.number().nullable().default(null),
+      /** Da leitura por estado desta máquina, quanto do diesel foi em marcha lenta. */
+      parteOciosaPct: z.number().nullable().default(null),
+      /** Hectares por hora de máquina; nulo sem área ou sem horas. */
+      rendimento: z.number().nullable().default(null),
+      /** R$ de diesel por hectare (L/ha x preço informado); nulo sem preço ou sem L/ha. */
+      custoPorHectare: z.number().nullable().default(null),
       /** true na máquina que merece atenção (a que mais ficou parada). */
       destaque: z.boolean(),
     }),
@@ -76,7 +101,19 @@ export const RelatorioSchema = z.object({
    * Área do período dividida pela operação do plano que valia para cada máquina em cada dia (o plano mais recente
    * que já tinha começado e inclui a máquina). `operacao` nula = área de máquina sem plano. Vazio se não há plano algum.
    */
-  porOperacao: z.array(z.object({ operacao: OperacaoSchema.nullable(), areaHa: z.number().nonnegative() })).default([]),
+  porOperacao: z
+    .array(
+      z.object({
+        operacao: OperacaoSchema.nullable(),
+        areaHa: z.number().nonnegative(),
+        /** Diesel das máquinas nos dias dessa operação. Nulo se algum desses dias ficou sem leitura de combustível. */
+        litros: z.number().nullable().default(null),
+        consumoLPorHa: z.number().nullable().default(null),
+        /** R$ de diesel por hectare da operação; nulo sem preço ou sem L/ha. */
+        custoPorHectare: z.number().nullable().default(null),
+      }),
+    )
+    .default([]),
 });
 export type Relatorio = z.infer<typeof RelatorioSchema>;
 

@@ -1,6 +1,14 @@
 import type { Relatorio } from '@talhio/shared';
 
-type Dados = Pick<Relatorio, 'periodo' | 'indicadores' | 'maiorParada' | 'porMaquina'> & {
+type Indicadores = Relatorio['indicadores'];
+/** Os indicadores de sempre são obrigatórios; os mais novos (marcha lenta, custo) entram no texto só quando vêm. */
+type DoResumo = Omit<Indicadores, 'marchaLenta' | 'rendimento' | 'custo'> & Partial<Pick<Indicadores, 'marchaLenta' | 'rendimento' | 'custo'>>;
+type DaMaquina = Relatorio['porMaquina'][number];
+type MaquinaDoResumo = Pick<DaMaquina, 'maquinaId' | 'nome' | 'areaHa' | 'horas' | 'destaque'> & Partial<DaMaquina>;
+
+type Dados = Pick<Relatorio, 'periodo' | 'maiorParada'> & {
+  indicadores: DoResumo;
+  porMaquina: MaquinaDoResumo[];
   porOperacao?: Relatorio['porOperacao'];
   /** Primeiro e último dia do período (AAAA-MM-DD). Opcionais: sem eles, o texto fala de "hoje". */
   inicio?: string;
@@ -33,6 +41,11 @@ function comparar(valor: number, anterior: number, referencia: string): string |
 const casas = (v: number) => (v < 10 ? 1 : 0);
 const NOME_DA_OPERACAO = { plantio: 'plantio', pulverizacao: 'pulverização', adubacao: 'adubação', colheita: 'colheita' } as const;
 const juntar = (partes: string[]) => (partes.length <= 1 ? (partes[0] ?? '') : `${partes.slice(0, -1).join(', ')} e ${partes.at(-1)}`);
+
+/** Marcha lenta só vira frase quando leva pelo menos esta fatia do diesel (e uma quantidade que se note). */
+const MARCHA_LENTA_QUE_IMPORTA_PCT = 15;
+const MARCHA_LENTA_QUE_IMPORTA_L = 20;
+const reais = (valor: number) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
 /** Parada só entra no texto quando passa disso (a soma do dia, ou a média diária nos outros períodos). */
 const PARADA_QUE_IMPORTA_MIN = 45;
@@ -113,6 +126,15 @@ export function escreverResumo(dados: Dados): string {
     const maisHoras = [...dados.porMaquina].sort((x, y) => y.horas - x.horas)[0]!;
     if (maisArea.areaHa > 0) frases.push(`Quem mais fez área foi o ${maisArea.nome}, com ${numero(maisArea.areaHa)} ha.`);
     else if (maisHoras.horas > 0) frases.push(`Quem mais trabalhou foi o ${maisHoras.nome}, com ${numero(maisHoras.horas)} h de máquina.`);
+  }
+
+  // Diesel gasto com a máquina ligada e parada: só quando pesa no consumo. O número é o que o motor informou.
+  const lenta = dados.indicadores.marchaLenta;
+  if (lenta && lenta.litrosOciosos !== null && lenta.parteDoConsumoPct !== null && lenta.parteDoConsumoPct >= MARCHA_LENTA_QUE_IMPORTA_PCT && lenta.litrosOciosos >= MARCHA_LENTA_QUE_IMPORTA_L) {
+    const custo = dados.indicadores.custo?.marchaLenta;
+    const quemMais = [...dados.porMaquina].filter((m) => (m.litrosOciosos ?? 0) > 0).sort((x, y) => (y.litrosOciosos ?? 0) - (x.litrosOciosos ?? 0))[0];
+    const destaque = quemMais && dados.porMaquina.length > 1 ? ` Quem mais gastou assim foi o ${quemMais.nome}, com ${numero(quemMais.litrosOciosos!)} L.` : '';
+    frases.push(`${numero(lenta.litrosOciosos)} L de diesel${custo != null ? ` (${reais(custo)})` : ''} foram gastos com máquina ligada e parada, ${numero(lenta.parteDoConsumoPct)}% do diesel que o motor detalhou por estado.${destaque}`);
   }
 
   if (dados.semSinal.length > 0) {
