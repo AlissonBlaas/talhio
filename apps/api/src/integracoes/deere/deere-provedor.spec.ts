@@ -411,6 +411,100 @@ describe('DeereProvedor: escrita', () => {
   }
   const linha = { id: 'l1', nome: 'Reta 1', talhaoId: 'T1', a: [-50, -20] as [number, number], b: [-50, -19.99] as [number, number], padrao: false };
 
+  describe('plano de trabalho (Work Plans)', () => {
+    const EQUIP = 'https://equipmentapi.deere.com/isg';
+    const plano = { talhaoId: 'T1', maquinaIds: ['900'], operacao: 'plantio' as const, cultura: 'Soja', variedade: 'X', ano: 2026, instrucoes: 'Plantio de soja. Variedade X', ordemDeServico: 'Talhio · Plantio de soja · 21/11/2026', linhaNome: 'Reta 1' };
+    const ERID = '9c28ef53-da68-4a85-916e-74c1a5b4491d';
+    /** `recusa`: o que a John Deere responde a cada POST de plano, na ordem (201 depois que a lista acaba). */
+    function redeDePlanos(recusa: number[] = [], linhas: unknown[] = [{ id: 'G1', name: 'Reta 1' }]) {
+      const envios: any[] = [];
+      const http = (async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST' && url === `${BASE}/organizations/111/workPlans`) {
+          envios.push(JSON.parse(String(init.body)));
+          const status = recusa.shift() ?? 201;
+          return new Response(status === 201 ? null : '{"errors":[{"message":"invalid equipment"}]}', { status });
+        }
+        if (url.startsWith(`${EQUIP}/equipment?`)) return new Response(JSON.stringify({ values: [{ id: 55, principalId: 900, name: '8R' }] }), { status: 200 });
+        if (url === `${BASE}/organizations/111/fields/T1/guidanceLines`) return new Response(JSON.stringify({ values: linhas }), { status: 200 });
+        if (url === `${BASE}/organizations/111/workPlans/${ERID}`) return new Response(JSON.stringify({ erid: ERID, workStatus: 'IN_PROGRESS' }), { status: 200 });
+        return new Response('{}', { status: 404 });
+      }) as unknown as typeof fetch;
+      const registros: string[] = [];
+      const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, registrar: (l) => registros.push(l) });
+      return { provedor, envios, registros };
+    }
+
+    it('cria o plano com talhão, operação, ano, máquina (pelo id do equipamento), linha e instruções', async () => {
+      const { provedor, envios } = redeDePlanos();
+      expect(await provedor.enviarPlano('org', plano, ERID)).toEqual({ id: ERID, comMaquinas: true, comLinha: true, aviso: null });
+      expect(envios).toEqual([
+        {
+          erid: ERID,
+          location: { fieldUri: `${BASE}/organizations/111/fields/T1` },
+          workType: { representationDomainId: 'dtOperationClass', instanceDomainId: 'dtiSeeding' },
+          year: 2026,
+          operations: [{ operationType: { representationDomainId: 'dtOperationClass', instanceDomainId: 'dtiSeeding' }, operationInputs: [] }],
+          // A máquina vai pelo id do EQUIPAMENTO (55), não pelo principalId (900) que o resto do Talhio usa.
+          workPlanAssignments: [{ equipmentMachineUri: `${EQUIP}/equipment/55` }],
+          guidanceSettings: {
+            preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: `${BASE}/organizations/111/fields/T1/guidanceLines/G1` },
+            includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: `${BASE}/organizations/111/fields/T1/guidanceLines/G1` }],
+          },
+          workOrder: 'Talhio · Plantio de soja · 21/11/2026',
+          instructions: 'Plantio de soja. Variedade X',
+        },
+      ]);
+    });
+
+    it('adubação e pulverização são "Application", colheita é "Harvest"; linha que não existe lá (ou em dobro) não vai', async () => {
+      const { provedor, envios } = redeDePlanos([], [{ id: 'G1', name: 'Reta 1' }, { id: 'G2', name: 'Reta 1' }]);
+      expect(await provedor.enviarPlano('org', { ...plano, operacao: 'adubacao' }, ERID)).toMatchObject({ comLinha: false, comMaquinas: true, aviso: null });
+      await provedor.enviarPlano('org', { ...plano, operacao: 'colheita', linhaNome: null, maquinaIds: ['900', 'nao-existe'] }, ERID);
+      expect(envios.map((e) => e.workType.instanceDomainId)).toEqual(['dtiApplication', 'dtiHarvest']);
+      expect(envios[0]).not.toHaveProperty('guidanceSettings');
+      expect(envios[1].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55` }]);
+    });
+
+    it('máquina que a John Deere não tem no cadastro fica fora do plano, com aviso', async () => {
+      const { provedor, envios } = redeDePlanos();
+      const r = await provedor.enviarPlano('org', { ...plano, maquinaIds: ['nao-existe'], linhaNome: null }, ERID);
+      expect(r).toMatchObject({ comMaquinas: false, comLinha: false });
+      expect(r.aviso).toContain('não foi encontrada');
+      expect(envios[0].workPlanAssignments).toEqual([]);
+    });
+
+    it('recusado com máquina e linha (400 ou 403): tenta de novo só com talhão e operação e diz o que ficou de fora', async () => {
+      for (const status of [400, 403]) {
+        const { provedor, envios, registros } = redeDePlanos([status]);
+        const r = await provedor.enviarPlano('org', plano, ERID);
+        expect(r).toMatchObject({ id: ERID, comMaquinas: false, comLinha: false });
+        expect(r.aviso).toContain('a máquina e a linha de guia');
+        expect(envios).toHaveLength(2);
+        expect(envios[1].workPlanAssignments).toEqual([]);
+        expect(envios[1]).not.toHaveProperty('guidanceSettings');
+        expect(envios[1].erid).toBe(ERID);
+        // O motivo que a John Deere mandou no 400 fica no log.
+        if (status === 400) expect(registros.some((l) => l.includes('invalid equipment'))).toBe(true);
+      }
+    });
+
+    it('recusado também sem nada: o erro sobe; 409 (mesmo erid) conta como já enviado', async () => {
+      const recusado = redeDePlanos([400, 400]);
+      await expect(recusado.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ status: 400 });
+      const semAcesso = redeDePlanos([403, 403]);
+      await expect(semAcesso.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ codigo: 'DEERE_SEM_ACESSO' });
+      const repetido = redeDePlanos([409]);
+      expect(await repetido.provedor.enviarPlano('org', plano, ERID)).toMatchObject({ id: ERID, aviso: null });
+      expect(repetido.envios).toHaveLength(1);
+    });
+
+    it('lê a situação do plano; plano apagado lá volta nulo', async () => {
+      const { provedor } = redeDePlanos();
+      expect(await provedor.situacaoDoPlano('org', 'T1', ERID)).toBe('IN_PROGRESS');
+      expect(await provedor.situacaoDoPlano('org', 'T1', 'outro')).toBeNull();
+    });
+  });
+
   it('envia a linha AB com os pontos A e B', async () => {
     const { provedor, envios } = redeEscrita();
     await provedor.enviarLinha('org', linha, 'k');

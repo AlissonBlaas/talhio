@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { EscalaRepository } from '../escala/escala.repository.js';
+import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { MaquinasModule } from '../maquinas/maquinas.module.js';
 import { TalhoesModule } from '../talhoes/talhoes.module.js';
 import { PlanosController } from './planos.controller.js';
@@ -9,6 +10,6 @@ import { PlanosService } from './planos.service.js';
 @Module({
   imports: [MaquinasModule, TalhoesModule],
   controllers: [PlanosController],
-  providers: [PlanosService, PlanosRepository, EscalaRepository],
+  providers: [PlanosService, PlanosRepository, EscalaRepository, LinhasRepository],
 })
 export class PlanosModule {}

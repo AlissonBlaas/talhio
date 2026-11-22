@@ -20,6 +20,16 @@ export class PlanosController {
     return this.planos.buscar(orgId, id);
   }
 
+  /**
+   * Manda o plano para a John Deere (Work Planner). É escrita na conta do cliente: o aplicativo só chama depois de o
+   * administrador confirmar. Repetir não cria plano em dobro; tenta de novo só o que foi recusado.
+   */
+  @SoAdmin()
+  @Post(':id/envio')
+  enviar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<Plano> {
+    return this.planos.enviar(orgId, id);
+  }
+
   @SoAdmin()
   @Post()
   criar(@OrgAtual() orgId: string, @Body(new ZodPipe(NovoPlanoSchema)) dados: z.output<typeof NovoPlanoSchema>): Promise<Plano> {

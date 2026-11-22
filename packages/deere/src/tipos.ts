@@ -64,7 +64,29 @@ export interface PlanoExterno {
   cultura: string;
   variedade: string;
   sementesPorHa?: number;
+  /** Ano do plano no Work Planner (o do dia em que começa). Sem ele, o ano de hoje. */
+  ano?: number;
+  /** Recado ao operador (até 255 caracteres): é onde vão cultura, variedade, taxa e dose, por extenso. */
+  instrucoes?: string;
+  /** Agrupa no Work Planner os planos de vários talhões que são o mesmo trabalho (até 255 caracteres). */
+  ordemDeServico?: string;
+  /** Nome da linha AB do talhão: se existir UMA linha com esse nome no talhão da John Deere, ela vai no plano. */
+  linhaNome?: string | null;
 }
+
+/** Como ficou o plano criado no Work Planner da John Deere. */
+export interface PlanoEnviado {
+  /** O `erid` do plano na organização (a mesma chave de idempotência do envio). */
+  id: string;
+  /** As máquinas e a linha de guia entraram no plano? Falso = a John Deere recusou com elas e aceitou sem. */
+  comMaquinas: boolean;
+  comLinha: boolean;
+  /** O que ficou de fora e por quê, em português, para mostrar a quem enviou. Nulo = foi tudo. */
+  aviso: string | null;
+}
+
+/** Situação de um plano no Work Planner: planejado, em execução na máquina ou concluído. */
+export type SituacaoDoPlano = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED';
 
 /** O que a máquina fez hoje. No provedor real, vem das operações de campo e da escala. */
 export interface AtividadeExterna {

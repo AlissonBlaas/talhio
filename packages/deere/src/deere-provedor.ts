@@ -47,6 +47,8 @@ import type {
   ResumoFazendaExterno,
   TalhaoExterno,
   UsoDoDiaExterno,
+  PlanoEnviado,
+  SituacaoDoPlano,
 } from './tipos';
 
 /** O que o provedor precisa do banco para guardar o que lê dos exports. Quem implementa filtra tudo por orgId. */
@@ -649,6 +651,9 @@ async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R
  * (export ponto a ponto) e o plano (Work Plans).
  * As formas das respostas seguem a documentação e ainda não foram conferidas no sandbox.
  */
+/** Tipo de trabalho do Work Planner para cada operação do Talhio (adubação e pulverização são "Application"). */
+const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest' } as const;
+
 export class DeereProvedor implements ProvedorMaquinas {
   private readonly cliente: ClienteDeere;
 
@@ -949,9 +954,14 @@ export class DeereProvedor implements ProvedorMaquinas {
     for (const e of porOrganizacao.flat()) {
       const m = maquinaDe(e);
       if (!vistas.has(m.id)) vistas.set(m.id, m);
+      // O plano de trabalho aponta a máquina pelo id do EQUIPAMENTO (o do endereço /equipment/{id}), não pelo principalId.
+      if (e.id !== undefined) this.equipamentoDe.set(`${orgId}/${m.id}`, String(e.id));
     }
     return [...vistas.values()];
   }
+
+  /** Id do equipamento (Equipment API) de cada máquina, por "orgId/maquinaId". */
+  private readonly equipamentoDe = new Map<string, string>();
 
   private readonly cacheRastro = new Map<string, { ate: number; dado: Promise<PontoDeere | undefined> }>();
 
@@ -1679,8 +1689,80 @@ export class DeereProvedor implements ProvedorMaquinas {
     const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, linha.talhaoId));
     await this.cliente.criar(orgId, `/organizations/${org}/fields/${encodeURIComponent(linha.talhaoId)}/guidanceLines`, linhaParaEnviar(linha.nome, linha.a, linha.b));
   }
-  enviarPlano(_orgId: string, _plano: PlanoExterno, _chave: string): Promise<void> {
-    return this.pendente('Work Plans API');
+  /**
+   * Cria o plano no Work Planner do Operations Center (Work Plans API, `POST /organizations/{org}/workPlans`, escopo
+   * `work2`). De lá a fazenda o transfere ao monitor Geração 4 ou G5, e o operador confirma ao chegar no talhão.
+   * Vai o talhão, o tipo de operação, o ano, as máquinas, a linha de guia (se houver UMA com o mesmo nome no talhão) e
+   * as instruções por extenso. Produto, variedade e taxa NÃO vão como dado estruturado: a API exige o id deles no
+   * cadastro da fazenda, que o Talhio não tem. `chave` é o `erid` (GUID): repetir devolve 409 e conta como já enviado.
+   * Se a John Deere recusa o plano com máquinas ou linha (400 ou 403: licença de transferência, id que ela não
+   * aceita), tenta de novo só com talhão e operação e diz o que ficou de fora.
+   */
+  async enviarPlano(orgId: string, plano: PlanoExterno, chave: string): Promise<PlanoEnviado> {
+    const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, plano.talhaoId));
+    const base = this.config.baseUrl.replace(/\/$/, '');
+    const campo = `${base}/organizations/${org}/fields/${encodeURIComponent(plano.talhaoId)}`;
+    const tipo = { representationDomainId: 'dtOperationClass', instanceDomainId: TIPO_DE_TRABALHO[plano.operacao] };
+
+    await this.listarMaquinas(orgId).catch(() => undefined);
+    const raizDosEquipamentos = (this.config.equipamentosUrl ?? 'https://equipmentapi.deere.com/isg').replace(/\/$/, '');
+    const maquinas = plano.maquinaIds.flatMap((id) => {
+      const equipamento = this.equipamentoDe.get(`${orgId}/${id}`);
+      return equipamento ? [`${raizDosEquipamentos}/equipment/${encodeURIComponent(equipamento)}`] : [];
+    });
+
+    let linha: string | null = null;
+    if (plano.linhaNome?.trim()) {
+      const nome = plano.linhaNome.trim();
+      const linhas = await this.cliente.listar<LinhaDeere>(orgId, `/organizations/${org}/fields/${encodeURIComponent(plano.talhaoId)}/guidanceLines`).catch(() => [] as LinhaDeere[]);
+      const iguais = linhas.filter((l) => l.name?.trim() === nome);
+      if (iguais.length === 1) linha = `${campo}/guidanceLines/${encodeURIComponent(String(iguais[0]!.id))}`;
+    }
+
+    const corpo = (completo: boolean) => ({
+      erid: chave,
+      location: { fieldUri: campo },
+      workType: tipo,
+      year: plano.ano ?? new Date().getFullYear(),
+      operations: [{ operationType: tipo, operationInputs: [] }],
+      workPlanAssignments: completo ? maquinas.map((uri) => ({ equipmentMachineUri: uri })) : [],
+      ...(completo && linha
+        ? { guidanceSettings: { preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: linha }, includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: linha }] } }
+        : {}),
+      workOrder: (plano.ordemDeServico ?? '').slice(0, 255),
+      instructions: (plano.instrucoes ?? '').slice(0, 255),
+    });
+    const jaExiste = (erro: unknown) => erro instanceof DeereErro && erro.status === 409;
+    const temExtras = maquinas.length > 0 || linha !== null;
+    const semMaquina = plano.maquinaIds.length > maquinas.length ? 'Uma das máquinas não foi encontrada no cadastro de equipamentos da John Deere e ficou fora do plano.' : null;
+
+    try {
+      await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, corpo(true));
+      return { id: chave, comMaquinas: maquinas.length > 0, comLinha: linha !== null, aviso: semMaquina };
+    } catch (erro) {
+      // O mesmo erid já está na organização: o plano foi criado num envio anterior.
+      if (jaExiste(erro)) return { id: chave, comMaquinas: maquinas.length > 0, comLinha: linha !== null, aviso: null };
+      if (!(erro instanceof DeereErro) || !temExtras || (erro.status !== 400 && erro.status !== 403)) throw erro;
+    }
+    try {
+      await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, corpo(false));
+    } catch (erro) {
+      if (!jaExiste(erro)) throw erro;
+    }
+    const fora = [maquinas.length > 0 ? 'a máquina' : null, linha ? 'a linha de guia' : null].filter(Boolean).join(' e ');
+    return { id: chave, comMaquinas: false, comLinha: false, aviso: `A John Deere não aceitou ${fora} neste plano. Ele foi criado só com o talhão e a operação: complete no Work Planner do Operations Center.` };
+  }
+
+  /** Situação do plano no Work Planner. Nulo = a John Deere não o encontrou (foi apagado lá). */
+  async situacaoDoPlano(orgId: string, talhaoId: string, planoId: string): Promise<SituacaoDoPlano | null> {
+    const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, talhaoId));
+    try {
+      const plano = await this.cliente.obter<{ workStatus?: string }>(orgId, `/organizations/${org}/workPlans/${encodeURIComponent(planoId)}`);
+      return plano.workStatus === 'IN_PROGRESS' || plano.workStatus === 'COMPLETED' ? plano.workStatus : 'PLANNED';
+    } catch (erro) {
+      if (erro instanceof DeereErro && erro.status === 404) return null;
+      throw erro;
+    }
   }
 
   // --- Sincronização: export ponto a ponto das operações recentes ---

@@ -136,6 +136,27 @@ export const escalas = pgTable(
 );
 
 /**
+ * O envio de um plano à John Deere, talhão a talhão (lá é um plano por talhão). `erid` é o id do plano no Work
+ * Planner, criado ANTES do primeiro envio e reusado em toda nova tentativa: é o que impede plano em dobro.
+ */
+export const planosEnvios = pgTable(
+  'planos_envios',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    planoId: text('plano_id').notNull(),
+    talhaoId: text('talhao_id').notNull(),
+    erid: text('erid').notNull(),
+    estado: text('estado', { enum: ['enviado', 'sem-talhao-na-deere', 'recusado'] }).notNull(),
+    /** Situação lida do Work Planner da última vez (PLANNED, IN_PROGRESS, COMPLETED). */
+    situacao: text('situacao'),
+    aviso: text('aviso'),
+    enviadoEm: timestamp('enviado_em', { withTimezone: true }),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.planoId, t.talhaoId] })],
+);
+
+/**
  * Máquinas que alguém deixou SEM operador num dia, de propósito: tirou quem estava escalado ou recusou a sugestão.
  * Sem isso, a sugestão (a última escala da máquina) voltaria na hora. Escalar alguém na máquina nesse dia apaga a linha.
  */

@@ -11,6 +11,8 @@ import type {
   PosicaoExterna,
   ResumoFazendaExterno,
   TalhaoExterno,
+  PlanoEnviado,
+  SituacaoDoPlano,
 } from './tipos';
 
 /** Contorno a partir de pontos em pixels da imagem de satélite (fecha o anel). */
@@ -258,10 +260,15 @@ export class FakeProvedor implements ProvedorMaquinas {
     this.fazenda = fazenda;
   }
 
-  async enviarPlano(_orgId: string, plano: PlanoExterno, chaveIdempotencia: string): Promise<void> {
+  async enviarPlano(_orgId: string, plano: PlanoExterno, chaveIdempotencia: string): Promise<PlanoEnviado> {
     // Idempotente: repetir a mesma chave não cria um segundo plano.
     if (!this.planosEnviados.has(chaveIdempotencia)) {
       this.planosEnviados.set(chaveIdempotencia, plano);
     }
+    return { id: chaveIdempotencia, comMaquinas: true, comLinha: !!plano.linhaNome, aviso: null };
+  }
+
+  async situacaoDoPlano(_orgId: string, _talhaoId: string, planoId: string): Promise<SituacaoDoPlano | null> {
+    return this.planosEnviados.has(planoId) ? 'PLANNED' : null;
   }
 }

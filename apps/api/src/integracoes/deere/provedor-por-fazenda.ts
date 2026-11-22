@@ -57,6 +57,12 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
     return this.de(orgId).enviarPlano(orgId, plano, chaveIdempotencia);
   }
 
+  async situacaoDoPlano(orgId: string, talhaoId: string, planoId: string) {
+    const provedor = this.de(orgId);
+    if (!provedor.situacaoDoPlano) throw new Error('este servidor não lê a situação do plano');
+    return provedor.situacaoDoPlano(orgId, talhaoId, planoId);
+  }
+
   // ---- Opcionais: sem o método na fonte da fazenda, vazio ou nulo ----
 
   async usoDeHoje(orgId: string, maquinaId: string) {

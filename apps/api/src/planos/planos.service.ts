@@ -1,10 +1,14 @@
-import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { DeereErro, type ProvedorMaquinas } from '@talhio/deere';
 import type { Maquina, Operacao, Plano, Talhao } from '@talhio/shared';
+import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
+import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { diaLocal } from '../shared/dia.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
-import { PlanosRepository, type DadosDoPlano, type PlanoGravado } from './planos.repository.js';
+import { PlanosRepository, type DadosDoPlano, type EnvioGravado, type PlanoGravado } from './planos.repository.js';
 
 const NOME_DA_OPERACAO: Record<Operacao, string> = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' };
 
@@ -13,9 +17,44 @@ export function tarefaDoPlano(plano: Pick<DadosDoPlano, 'operacao' | 'cultura'>)
   return plano.cultura ? `${NOME_DA_OPERACAO[plano.operacao]} de ${plano.cultura.toLowerCase()}` : NOME_DA_OPERACAO[plano.operacao];
 }
 
+const numero = (valor: number) => valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+/**
+ * O recado que o operador lê no monitor (até 255 caracteres): a tarefa e, por extenso, o que o Talhio não consegue
+ * mandar como dado estruturado (variedade, taxa de sementes, produto e dose), mais o recado de quem planejou.
+ */
+export function instrucoesDoPlano(plano: Pick<DadosDoPlano, 'operacao' | 'cultura' | 'variedade' | 'sementesPorHa' | 'espacamentoCm' | 'produto' | 'doseProduto' | 'recado'>): string {
+  const partes = [
+    tarefaDoPlano(plano),
+    plano.variedade ? `Variedade ${plano.variedade}` : null,
+    plano.sementesPorHa ? `${numero(plano.sementesPorHa)} sementes/ha` : null,
+    plano.espacamentoCm ? `Espaçamento ${numero(plano.espacamentoCm)} cm` : null,
+    plano.produto ? `${plano.produto}${plano.doseProduto ? ` ${numero(plano.doseProduto)} ${plano.operacao === 'pulverizacao' ? 'L/ha' : 'kg/ha'}` : ''}` : null,
+    plano.recado,
+  ].filter(Boolean);
+  const texto = partes.join('. ');
+  return texto.length > 255 ? `${texto.slice(0, 254)}…` : texto;
+}
+
+/** O que dizer a quem enviou quando a John Deere recusa o plano de um talhão. O motivo técnico fica só no log. */
+function avisoDaRecusa(erro: unknown): string {
+  if (erro instanceof DeereErro) {
+    if (erro.codigo === 'DEERE_SEM_ACESSO') return 'A John Deere negou o acesso. Desconecte e conecte a John Deere de novo em Configurações (o envio de planos pede uma permissão nova) e confira se a conta tem permissão de Trabalho nível 2 na organização.';
+    if (erro.codigo === 'DEERE_TERMOS') return erro.message;
+    if (erro.codigo === 'DEERE_LIMITE') return 'A John Deere está limitando os pedidos. Tente de novo em instantes.';
+    if (erro.status === 404) return 'A John Deere não encontrou este talhão na organização.';
+    return `A John Deere não aceitou o plano deste talhão (resposta ${erro.status}).`;
+  }
+  return 'Não foi possível falar com a John Deere agora. Tente de novo.';
+}
+
 @Injectable()
 export class PlanosService {
+  private readonly log = new Logger('Planos');
+
   constructor(
+    @Inject(PROVEDOR_MAQUINAS) private readonly provedor: ProvedorMaquinas,
+    @Inject(LinhasRepository) private readonly linhas: LinhasRepository,
     @Inject(PlanosRepository) private readonly planos: PlanosRepository,
     @Inject(EscalaRepository) private readonly escalas: EscalaRepository,
     @Inject(MaquinasService) private readonly maquinas: MaquinasService,
@@ -24,19 +63,93 @@ export class PlanosService {
 
   async listar(orgId: string): Promise<Plano[]> {
     const [gravados, maquinas, talhoes] = await Promise.all([this.planos.listar(orgId), this.maquinas.listar(orgId), this.talhoes.listar(orgId)]);
-    return gravados.map((p) => this.montar(p, maquinas, talhoes));
+    const envios = await this.planos.envios(orgId, gravados.map((p) => p.id));
+    return gravados.map((p) => this.montar(p, maquinas, talhoes, envios.filter((e) => e.planoId === p.id)));
   }
 
   async buscar(orgId: string, id: string): Promise<Plano> {
     const [gravado, maquinas, talhoes] = await Promise.all([this.planos.buscar(orgId, id), this.maquinas.listar(orgId), this.talhoes.listar(orgId)]);
     if (!gravado) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Plano não encontrado' });
-    return this.montar(gravado, maquinas, talhoes);
+    return this.montar(gravado, maquinas, talhoes, await this.conferirSituacao(orgId, await this.planos.envios(orgId, [id])));
   }
 
   /**
-   * Salva o plano. O envio ao monitor ainda não acontece: depende de a John Deere liberar o
-   * Work Plans. Enquanto isso, se o plano começa hoje, ele entra na escala das máquinas que já
-   * têm operador (tarefa e talhão), e segue para a equipe pela mensagem da escala.
+   * Manda o plano para a John Deere: um plano no Work Planner para CADA talhão (lá é assim). Só é chamado depois de o
+   * administrador confirmar no aplicativo. Pode ser repetido à vontade: o talhão já enviado não é criado de novo (o
+   * `erid` de cada um é guardado antes do primeiro envio), e o que foi recusado é tentado outra vez. Um talhão
+   * recusado não impede os outros.
+   */
+  async enviar(orgId: string, id: string): Promise<Plano> {
+    const [gravado, maquinas, talhoes, linhas] = await Promise.all([this.planos.buscar(orgId, id), this.maquinas.listar(orgId), this.talhoes.listar(orgId), this.linhas.listar(orgId)]);
+    if (!gravado) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Plano não encontrado' });
+    const anteriores = await this.planos.envios(orgId, [id]);
+    const ordemDeServico = `Talhio · ${tarefaDoPlano(gravado)} · ${gravado.dataInicio.split('-').reverse().join('/')}`;
+
+    for (const talhaoId of gravado.talhaoIds) {
+      const talhao = talhoes.find((t) => t.id === talhaoId);
+      if (!talhao) continue; // talhão apagado depois de planejado
+      const anterior = anteriores.find((e) => e.talhaoId === talhaoId);
+      if (anterior?.estado === 'enviado') continue;
+      const erid = anterior?.erid ?? randomUUID();
+      const base = { planoId: id, talhaoId, erid, situacao: null, enviadoEm: null };
+      const naDeere = await this.talhoes.idNaDeere(orgId, talhaoId);
+      if (!naDeere) {
+        await this.planos.gravarEnvio(orgId, { ...base, estado: 'sem-talhao-na-deere', aviso: 'Este talhão só existe no Talhio. Edite o talhão e crie-o também na John Deere para o plano poder ir.' });
+        continue;
+      }
+      // Guarda o erid ANTES de enviar: se a resposta se perder, a nova tentativa usa o mesmo e não cria outro plano.
+      await this.planos.gravarEnvio(orgId, { ...base, estado: 'recusado', aviso: 'O envio não terminou. Toque em enviar de novo.' });
+      try {
+        const enviado = await this.provedor.enviarPlano(
+          orgId,
+          {
+            talhaoId: naDeere,
+            maquinaIds: gravado.maquinaIds,
+            operacao: gravado.operacao,
+            cultura: gravado.cultura ?? '',
+            variedade: gravado.variedade ?? '',
+            ...(gravado.sementesPorHa ? { sementesPorHa: gravado.sementesPorHa } : {}),
+            ano: Number(gravado.dataInicio.slice(0, 4)),
+            instrucoes: instrucoesDoPlano(gravado),
+            ordemDeServico,
+            // A linha AB própria do talhão (a mais nova), se foi criada no Talhio.
+            linhaNome: linhas.filter((l) => l.talhaoId === talhaoId).at(-1)?.nome ?? null,
+          },
+          erid,
+        );
+        await this.planos.gravarEnvio(orgId, { ...base, estado: 'enviado', situacao: 'PLANNED', aviso: enviado.aviso, enviadoEm: new Date() });
+      } catch (erro) {
+        this.log.warn(`plano ${id}, talhão ${talhaoId}: a John Deere recusou (${erro instanceof DeereErro ? `${erro.status} ${erro.rota ?? ''} ${erro.detalhe ?? ''}` : erro instanceof Error ? erro.message : 'erro'})`);
+        await this.planos.gravarEnvio(orgId, { ...base, estado: 'recusado', aviso: avisoDaRecusa(erro) });
+      }
+    }
+    return this.montar(gravado, maquinas, talhoes, await this.planos.envios(orgId, [id]));
+  }
+
+  /** Relê do Work Planner a situação dos talhões já enviados (planejado, em execução, concluído) e guarda o que mudou. */
+  private async conferirSituacao(orgId: string, envios: EnvioGravado[]): Promise<EnvioGravado[]> {
+    if (!this.provedor.situacaoDoPlano) return envios;
+    return Promise.all(
+      envios.map(async (envio) => {
+        if (envio.estado !== 'enviado') return envio;
+        try {
+          const naDeere = (await this.talhoes.idNaDeere(orgId, envio.talhaoId)) ?? envio.talhaoId;
+          const situacao = await this.provedor.situacaoDoPlano!(orgId, naDeere, envio.erid);
+          if (situacao === envio.situacao) return envio;
+          const novo = { ...envio, situacao, aviso: situacao === null ? 'Este plano não está mais no Work Planner da John Deere (foi apagado lá).' : envio.aviso };
+          await this.planos.gravarEnvio(orgId, { planoId: novo.planoId, talhaoId: novo.talhaoId, erid: novo.erid, estado: novo.estado, situacao: novo.situacao, aviso: novo.aviso, enviadoEm: novo.enviadoEm });
+          return novo;
+        } catch {
+          return envio; // sem resposta agora: vale o que estava guardado
+        }
+      }),
+    );
+  }
+
+  /**
+   * Salva o plano. O envio à John Deere é um passo à parte (`enviar`), que só acontece com a confirmação do
+   * administrador. Se o plano começa hoje, ele entra na escala das máquinas que já têm operador (tarefa e talhão),
+   * e segue para a equipe pela mensagem da escala.
    */
   async criar(orgId: string, dados: DadosDoPlano, agora = new Date()): Promise<Plano> {
     const [maquinas, talhoes] = await Promise.all([this.maquinas.listar(orgId, agora), this.talhoes.listar(orgId)]);
@@ -62,7 +175,12 @@ export class PlanosService {
     return this.montar(gravado, maquinas, talhoes);
   }
 
-  private montar(p: PlanoGravado, maquinas: Maquina[], talhoes: Talhao[]): Plano {
+  private montar(p: PlanoGravado, maquinas: Maquina[], talhoes: Talhao[], envios: EnvioGravado[] = []): Plano {
+    const doPlano = envios.filter((e) => p.talhaoIds.includes(e.talhaoId) && talhoes.some((t) => t.id === e.talhaoId));
+    const enviados = doPlano.filter((e) => e.estado === 'enviado' && e.situacao !== null);
+    // Para cada máquina: nada enviado = como antes; criado no Work Planner = na fila; a máquina começou ou concluiu = recebido.
+    const envio = enviados.some((e) => e.situacao === 'IN_PROGRESS' || e.situacao === 'COMPLETED') ? ('recebido' as const) : enviados.length > 0 ? ('na-fila' as const) : ('aguardando-liberacao' as const);
+    const situacaoDe = (s: string | null) => (s === 'PLANNED' || s === 'IN_PROGRESS' || s === 'COMPLETED' ? s : null);
     return {
       id: p.id,
       // Talhão ou máquina que deixou de existir sai do plano mostrado.
@@ -76,7 +194,14 @@ export class PlanosService {
       doseProduto: p.doseProduto,
       dataInicio: p.dataInicio,
       recado: p.recado,
-      maquinas: p.maquinaIds.flatMap((id) => maquinas.filter((m) => m.id === id).map((m) => ({ id, nome: m.nome, envio: 'aguardando-liberacao' as const }))),
+      maquinas: p.maquinaIds.flatMap((id) => maquinas.filter((m) => m.id === id).map((m) => ({ id, nome: m.nome, envio }))),
+      envioDeere:
+        doPlano.length === 0
+          ? null
+          : {
+              talhoes: p.talhaoIds.flatMap((id) => doPlano.filter((e) => e.talhaoId === id).map((e) => ({ talhaoId: id, nome: talhoes.find((t) => t.id === id)!.nome, estado: e.estado, situacao: e.estado === 'enviado' ? situacaoDe(e.situacao) : null, aviso: e.aviso }))),
+              enviadoEm: doPlano.map((e) => e.enviadoEm).filter((d): d is Date => d !== null).sort((a, b) => b.getTime() - a.getTime())[0]?.toISOString() ?? null,
+            },
       criadoEm: p.criadoEm.toISOString(),
     };
   }

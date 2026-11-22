@@ -197,7 +197,10 @@ export class ClienteDeere {
         throw new DeereErro('DEERE_SEM_ACESSO', 'A John Deere negou o acesso. Confira a conexão em Config.', resposta.status, rota, detalhe);
       }
       if (resposta.status === 404) throw new DeereErro('DEERE_NAO_ENCONTRADO', 'A John Deere não encontrou esse dado.', 404, rota);
-      throw new DeereErro('DEERE_ERRO', `A John Deere respondeu ${resposta.status}.`, resposta.status, rota);
+      // 400 e 409 trazem no corpo o motivo da recusa (campo inválido, id repetido): vai para o log, nunca para o app.
+      const motivo = envio ? (await resposta.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 600) || undefined : undefined;
+      if (motivo) this.cfg.registrar?.(`${alvo} -> motivo da recusa: ${motivo}`);
+      throw new DeereErro('DEERE_ERRO', `A John Deere respondeu ${resposta.status}.`, resposta.status, rota, motivo);
     }
   }
 }

@@ -10,8 +10,7 @@ import type {
   UsoDoDiaExterno,
   ResultadoSincronizacao,
   ResumoFazendaExterno,
-  TalhaoExterno,
-} from './tipos';
+  TalhaoExterno, PlanoEnviado, SituacaoDoPlano } from './tipos';
 
 /**
  * Porta única para qualquer fonte de dados de máquinas.
@@ -84,5 +83,11 @@ export interface ProvedorMaquinas {
   aquecer?(orgId: string): Promise<void>;
   /** Joga fora o que estava guardado da fazenda (ex.: trocou de organização). */
   esquecer?(orgId: string): void;
-  enviarPlano(orgId: string, plano: PlanoExterno, chaveIdempotencia: string): Promise<void>;
+  /**
+   * Cria o plano no fornecedor (John Deere: Work Planner, de onde ele segue ao monitor). `chaveIdempotencia` é um GUID:
+   * repetir a mesma chave não cria um segundo plano. `plano.talhaoId` é o id do talhão NO FORNECEDOR.
+   */
+  enviarPlano(orgId: string, plano: PlanoExterno, chaveIdempotencia: string): Promise<PlanoEnviado>;
+  /** Em que pé está um plano já enviado. Nulo = o fornecedor não o encontrou mais (apagado lá). */
+  situacaoDoPlano?(orgId: string, talhaoId: string, planoId: string): Promise<SituacaoDoPlano | null>;
 }

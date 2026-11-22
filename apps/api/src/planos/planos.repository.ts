@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { NovoPlanoSchema } from '@talhio/shared';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import { BANCO } from '../banco/banco.module.js';
 import type { Banco } from '../banco/banco.js';
-import { planos } from '../banco/schema.js';
+import { planos, planosEnvios } from '../banco/schema.js';
 
 export type DadosDoPlano = z.output<typeof NovoPlanoSchema>;
+export type EnvioGravado = typeof planosEnvios.$inferSelect;
 export type PlanoGravado = typeof planos.$inferSelect;
 
 /** Planos de trabalho. Sempre filtrados pela organização. */
@@ -37,6 +38,21 @@ export class PlanosRepository {
       .where(and(eq(planos.orgId, orgId), gte(planos.dataInicio, de), lte(planos.dataInicio, ate)))
       .orderBy(desc(planos.dataInicio), desc(planos.criadoEm))
       .limit(60);
+  }
+
+  /** Os envios à John Deere dos planos indicados, talhão a talhão. */
+  async envios(orgId: string, planoIds: string[]): Promise<EnvioGravado[]> {
+    if (planoIds.length === 0) return [];
+    return this.db.select().from(planosEnvios).where(and(eq(planosEnvios.orgId, orgId), inArray(planosEnvios.planoId, planoIds)));
+  }
+
+  /** Grava (ou troca) o envio de um talhão do plano. */
+  async gravarEnvio(orgId: string, envio: Omit<EnvioGravado, 'orgId' | 'atualizadoEm'>): Promise<void> {
+    const { planoId: _plano, talhaoId: _talhao, ...resto } = envio;
+    await this.db
+      .insert(planosEnvios)
+      .values({ orgId, ...envio })
+      .onConflictDoUpdate({ target: [planosEnvios.orgId, planosEnvios.planoId, planosEnvios.talhaoId], set: { ...resto, atualizadoEm: new Date() } });
   }
 
   async buscar(orgId: string, id: string): Promise<PlanoGravado | null> {

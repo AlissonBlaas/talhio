@@ -6,8 +6,10 @@ const texto = (max: number) => z.string().trim().min(1).max(max).nullable().defa
 const numero = (max: number) => z.number().positive().max(max).nullable().default(null);
 
 /**
- * Em que pé está o envio do plano ao monitor da máquina.
- * `aguardando-liberacao`: o plano está salvo, mas a John Deere ainda não liberou o envio (Work Plans).
+ * Em que pé está o envio do plano ao monitor da máquina. Os valores são os de antes de o envio existir (app antigo
+ * valida com esta lista fechada: NÃO acrescentar valor). Hoje: `aguardando-liberacao` = ainda não enviado à John
+ * Deere; `na-fila` = criado no Work Planner do Operations Center, esperando a máquina; `recebido` = a máquina já
+ * começou ou concluiu. O detalhe por talhão está em `Plano.envioDeere`.
  */
 export const EnvioDoPlanoSchema = z.enum(['aguardando-liberacao', 'na-fila', 'recebido']);
 export type EnvioDoPlano = z.infer<typeof EnvioDoPlanoSchema>;
@@ -51,6 +53,28 @@ export const PlanoSchema = z.object({
   dataInicio: DiaSchema,
   recado: z.string().nullable(),
   maquinas: z.array(z.object({ id: z.string(), nome: z.string(), envio: EnvioDoPlanoSchema })),
+  /**
+   * O envio à John Deere, talhão a talhão (o Work Planner tem um plano por talhão). Nulo = ninguém mandou ainda.
+   * `estado`: `enviado` (criado no Work Planner), `sem-talhao-na-deere` (o talhão só existe no Talhio: não há para
+   * onde mandar) ou `recusado` (a John Deere não aceitou; `aviso` diz o que fazer). `situacao` é a do Work Planner:
+   * planejado, em execução ou concluído (nula se não enviado ou se foi apagado lá). `aviso` também aparece em plano
+   * enviado sem a máquina ou sem a linha.
+   */
+  envioDeere: z
+    .object({
+      talhoes: z.array(
+        z.object({
+          talhaoId: z.string(),
+          nome: z.string(),
+          estado: z.enum(['enviado', 'sem-talhao-na-deere', 'recusado']),
+          situacao: z.enum(['PLANNED', 'IN_PROGRESS', 'COMPLETED']).nullable(),
+          aviso: z.string().nullable(),
+        }),
+      ),
+      enviadoEm: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
   criadoEm: z.string(),
 });
 export type Plano = z.infer<typeof PlanoSchema>;

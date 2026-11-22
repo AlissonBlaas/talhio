@@ -12,6 +12,7 @@ import { Opcoes } from '@/shared/components/Opcoes';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { useEscalaDoPlano } from '../hooks/useEscalaDoPlano';
+import { EnvioAoMonitor } from '../components/EnvioAoMonitor';
 import { usePlano } from '../hooks/usePlano';
 import { quandoComeca, tarefaDoPlano } from '../textos';
 
@@ -42,6 +43,7 @@ function Escala({ plano }: { plano: Plano }) {
           <Text style={styles.planoDetalhe}>
             Começa {quandoComeca(plano.dataInicio)} · {plano.maquinas.map((m) => m.nome).join(' e ')}
           </Text>
+          <EnvioAoMonitor plano={plano} />
         </View>
 
         {escala.carregando ? (

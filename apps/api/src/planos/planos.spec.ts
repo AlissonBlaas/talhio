@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
-import { FakeProvedor } from '@talhio/deere';
+import { DeereErro, FakeProvedor } from '@talhio/deere';
 import { NovoPlanoSchema, PlanoSchema } from '@talhio/shared';
 import { BANCO } from '../banco/banco.module.js';
 import { criarBancoDeTeste } from '../banco/banco-de-teste.js';
@@ -9,8 +9,9 @@ import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { TalhoesRepository } from '../talhoes/talhoes.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
+import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { PlanosRepository } from './planos.repository.js';
-import { PlanosService } from './planos.service.js';
+import { instrucoesDoPlano, PlanosService } from './planos.service.js';
 
 // Meio-dia em Brasília de 10/11/2026.
 const AGORA = new Date('2026-11-10T15:00:00.000Z');
@@ -21,9 +22,11 @@ describe('PlanosService', () => {
   let escalas: EscalaRepository;
   let talhaoIds: string[];
 
+  let modulo: Awaited<ReturnType<ReturnType<typeof Test.createTestingModule>['compile']>>;
+
   beforeAll(async () => {
-    const modulo = await Test.createTestingModule({
-      providers: [PlanosService, PlanosRepository, EscalaRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor(() => AGORA) }],
+    modulo = await Test.createTestingModule({
+      providers: [PlanosService, PlanosRepository, EscalaRepository, LinhasRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor(() => AGORA) }],
     }).compile();
     service = modulo.get(PlanosService);
     escalas = modulo.get(EscalaRepository);
@@ -63,5 +66,100 @@ describe('PlanosService', () => {
     const [plano] = await service.listar(ORG);
     expect((await service.buscar(ORG, plano!.id)).id).toBe(plano!.id);
     await expect(service.buscar('outra-org', plano!.id)).rejects.toMatchObject({ status: 404, response: { codigo: 'PLANO_NAO_ENCONTRADO' } });
+  });
+
+  describe('envio à John Deere (Work Planner)', () => {
+    let provedor: FakeProvedor;
+    let talhoes: TalhoesService;
+    beforeAll(() => {
+      provedor = modulo.get(PROVEDOR_MAQUINAS);
+      talhoes = modulo.get(TalhoesService);
+    });
+
+    it('as instruções levam por extenso o que não vai como dado: variedade, taxa, produto, dose e recado (até 255 caracteres)', () => {
+      const base = { operacao: 'plantio' as const, cultura: 'Soja', variedade: 'BMX Zeus', sementesPorHa: 300000, espacamentoCm: 45, produto: null, doseProduto: null, recado: 'Começar pela cabeceira norte' };
+      expect(instrucoesDoPlano(base)).toBe('Plantio de soja. Variedade BMX Zeus. 300.000 sementes/ha. Espaçamento 45 cm. Começar pela cabeceira norte');
+      expect(instrucoesDoPlano({ ...base, operacao: 'pulverizacao', cultura: null, variedade: null, sementesPorHa: null, espacamentoCm: null, produto: 'Glifosato', doseProduto: 2.5, recado: null })).toBe('Pulverização. Glifosato 2,5 L/ha');
+      expect(instrucoesDoPlano({ ...base, recado: 'x'.repeat(300) })).toHaveLength(255);
+    });
+
+    it('cria um plano por talhão, com o erid guardado; repetir o envio não cria outro', async () => {
+      const plano = await service.criar(ORG, plantio({ talhaoIds: [talhaoIds[0], talhaoIds[1]], dataInicio: '2026-11-15', maquinaIds: ['m-7r330'], recado: 'Cuidado com a sanga' }), AGORA);
+      expect(plano.envioDeere).toBeNull();
+      const antes = provedor.planosEnviados.size;
+
+      const enviado = PlanoSchema.parse(await service.enviar(ORG, plano.id));
+      expect(enviado.envioDeere!.talhoes).toMatchObject([
+        { talhaoId: talhaoIds[0], estado: 'enviado', situacao: 'PLANNED', aviso: null },
+        { talhaoId: talhaoIds[1], estado: 'enviado', situacao: 'PLANNED', aviso: null },
+      ]);
+      expect(enviado.envioDeere!.enviadoEm).not.toBeNull();
+      expect(enviado.maquinas).toEqual([{ id: 'm-7r330', nome: 'Trator 7R 330', envio: 'na-fila' }]);
+      expect(provedor.planosEnviados.size).toBe(antes + 2);
+      const [, mandado] = [...provedor.planosEnviados].at(-1)!;
+      expect(mandado).toMatchObject({ talhaoId: talhaoIds[1], maquinaIds: ['m-7r330'], operacao: 'plantio', ano: 2026, ordemDeServico: 'Talhio · Plantio de soja · 15/11/2026' });
+      expect(mandado.instrucoes).toContain('Cuidado com a sanga');
+
+      await service.enviar(ORG, plano.id);
+      expect(provedor.planosEnviados.size).toBe(antes + 2);
+      // A lista e a consulta do plano trazem o envio; outra fazenda não enxerga nem envia.
+      expect((await service.listar(ORG)).find((p) => p.id === plano.id)!.envioDeere!.talhoes).toHaveLength(2);
+      expect((await service.buscar(ORG, plano.id)).maquinas[0]!.envio).toBe('na-fila');
+      await expect(service.enviar('outra-org', plano.id)).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('talhão que só existe no Talhio não tem para onde ir; recusa da John Deere fica anotada e a nova tentativa usa o MESMO erid', async () => {
+      const doApp = await talhoes.criar(ORG, { nome: 'Teste do plano', cultura: null, enviarParaDeere: false, contorno: { type: 'Polygon', coordinates: [[[-52.5, -31.5], [-52.49, -31.5], [-52.49, -31.49], [-52.5, -31.49], [-52.5, -31.5]]] } });
+      const plano = await service.criar(ORG, plantio({ talhaoIds: [doApp.id, talhaoIds[2]], dataInicio: '2026-11-16', maquinaIds: ['m-7r330'] }), AGORA);
+
+      const original = provedor.enviarPlano.bind(provedor);
+      const chaves: string[] = [];
+      provedor.enviarPlano = async (_org, _plano, chave) => {
+        chaves.push(chave);
+        throw new DeereErro('DEERE_SEM_ACESSO', 'negado', 403, '/organizations/*/workPlans', 'missing scope work2');
+      };
+      const recusado = await service.enviar(ORG, plano.id);
+      expect(recusado.envioDeere!.talhoes).toMatchObject([
+        { talhaoId: doApp.id, estado: 'sem-talhao-na-deere', situacao: null },
+        { talhaoId: talhaoIds[2], estado: 'recusado', situacao: null },
+      ]);
+      expect(recusado.envioDeere!.talhoes[1]!.aviso).toContain('conecte a John Deere de novo');
+      // O texto técnico da John Deere não vai para o aplicativo.
+      expect(JSON.stringify(recusado)).not.toContain('missing scope');
+      expect(recusado.maquinas[0]!.envio).toBe('aguardando-liberacao');
+      expect(recusado.envioDeere!.enviadoEm).toBeNull();
+
+      provedor.enviarPlano = async (org, p, chave) => {
+        chaves.push(chave);
+        return { ...(await original(org, p, chave)), aviso: 'A John Deere não aceitou a máquina neste plano.' };
+      };
+      const depois = await service.enviar(ORG, plano.id);
+      provedor.enviarPlano = original;
+      expect(chaves).toHaveLength(2);
+      expect(chaves[1]).toBe(chaves[0]);
+      expect(depois.envioDeere!.talhoes[1]).toMatchObject({ estado: 'enviado', situacao: 'PLANNED', aviso: 'A John Deere não aceitou a máquina neste plano.' });
+      expect(depois.envioDeere!.talhoes[0]).toMatchObject({ estado: 'sem-talhao-na-deere' });
+    });
+
+    it('a situação é relida ao abrir o plano: em execução vira "recebido"; apagado lá perde a situação', async () => {
+      const plano = await service.criar(ORG, plantio({ talhaoIds: [talhaoIds[0]], dataInicio: '2026-11-17', maquinaIds: ['m-7r330'] }), AGORA);
+      await service.enviar(ORG, plano.id);
+      const original = provedor.situacaoDoPlano.bind(provedor);
+      provedor.situacaoDoPlano = async () => 'IN_PROGRESS';
+      const emExecucao = await service.buscar(ORG, plano.id);
+      expect(emExecucao.envioDeere!.talhoes[0]).toMatchObject({ estado: 'enviado', situacao: 'IN_PROGRESS' });
+      expect(emExecucao.maquinas[0]!.envio).toBe('recebido');
+      // Sem resposta da John Deere, vale o que estava guardado.
+      provedor.situacaoDoPlano = async () => {
+        throw new Error('fora do ar');
+      };
+      expect((await service.buscar(ORG, plano.id)).envioDeere!.talhoes[0]!.situacao).toBe('IN_PROGRESS');
+      provedor.situacaoDoPlano = async () => null;
+      const apagado = await service.buscar(ORG, plano.id);
+      expect(apagado.envioDeere!.talhoes[0]).toMatchObject({ estado: 'enviado', situacao: null });
+      expect(apagado.envioDeere!.talhoes[0]!.aviso).toContain('apagado lá');
+      expect(apagado.maquinas[0]!.envio).toBe('aguardando-liberacao');
+      provedor.situacaoDoPlano = original;
+    });
   });
 });
