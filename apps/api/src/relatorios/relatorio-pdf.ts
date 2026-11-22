@@ -102,8 +102,9 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
       y = 40;
     }
   };
-  const titulo = (texto: string) => {
-    cabe(40);
+  /** `precisa`: o que tem de caber junto do título (cabeçalho da tabela e duas linhas, por padrão), para ele nunca ficar sozinho no pé da página. */
+  const titulo = (texto: string, precisa = 110) => {
+    cabe(precisa);
     doc.font('titulo').fontSize(15).fillColor(COR.tinta).text(texto, M, y, { lineBreak: false });
     y += 26;
   };
@@ -163,6 +164,32 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
     doc.font('semi').fontSize(8.5).fillColor(item.bom ? COR.folha : COR.alerta).text(item.texto, x + 12, y0 + 56, { width: larguraBloco - 24, lineBreak: false });
   });
   y += 78 * 2 + gap + 22;
+
+  // Custo e rendimento: o que custou em reais (em destaque) e a medida embaixo. Só as caixas que têm número.
+  const { marchaLenta, custo, rendimento } = r.indicadores;
+  const reais = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas });
+  const caixasDeCusto = [
+    ...(custo.diesel !== null && litros.valor !== null ? [{ nome: 'Custo do diesel', valor: reais(custo.diesel), texto: `${numero(litros.valor)} L no período` }] : []),
+    ...(custo.porHectare !== null && consumoLPorHa.valor !== null ? [{ nome: 'Custo por hectare', valor: reais(custo.porHectare, 2), texto: `${numero(consumoLPorHa.valor, 1)} L por hectare` }] : []),
+    ...(custo.marchaLenta !== null && marchaLenta.litrosOciosos !== null ? [{ nome: 'Máquina parada', valor: reais(custo.marchaLenta), texto: `${numero(marchaLenta.litrosOciosos)} L com o motor ligado` }] : []),
+    ...(rendimento.valor !== null ? [{ nome: 'Rendimento', valor: `${numero(rendimento.valor, 1)} ha`, texto: 'por hora de máquina' }] : []),
+  ];
+  if (caixasDeCusto.length > 0) {
+    titulo('Custo e rendimento', 26 + 78 + 30);
+    caixasDeCusto.forEach((item, i) => {
+      const x = M + i * (larguraBloco + gap);
+      doc.roundedRect(x, y, larguraBloco, 78, 16).fillAndStroke(COR.papel, COR.giz);
+      doc.font('texto').fontSize(9).fillColor(COR.suave).text(item.nome, x + 12, y + 12, { width: larguraBloco - 24, lineBreak: false, ellipsis: true });
+      doc.font('titulo').fontSize(20).fillColor(COR.tinta).text(item.valor, x + 12, y + 28, { width: larguraBloco - 24, lineBreak: false });
+      doc.font('texto').fontSize(8.5).fillColor(COR.suave).text(item.texto, x + 12, y + 56, { width: larguraBloco - 24, lineBreak: false, ellipsis: true });
+    });
+    y += 78 + 8;
+    if (r.precoDoDiesel !== null && custo.diesel !== null) {
+      doc.font('texto').fontSize(8).fillColor(COR.suave).text(`Pelo preço do diesel informado pela fazenda: ${reais(r.precoDoDiesel, 2)} por litro.`, M, y, { width: largura });
+      y += 14;
+    }
+    y += 14;
+  }
 
   // Gráfico de colunas: área por dia (só quando há mais de um dia).
   if (r.porDia.length > 1) {
@@ -443,49 +470,29 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
     y += doc.heightOfString(nota2, { width: largura }) + 16;
   }
 
-  // Diesel em marcha lenta (motor ligado, máquina parada), por máquina: só quando o motor separa o consumo por estado.
-  const { marchaLenta, custo, rendimento } = r.indicadores;
-  const reais = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas });
+  // Diesel com a máquina parada: uma frase e, depois, quem mais gastou assim. Só quando o motor separa o consumo por estado.
   const paradas = r.porMaquina.filter((m) => (m.litrosOciosos ?? 0) > 0).sort((a, b) => (b.litrosOciosos ?? 0) - (a.litrosOciosos ?? 0));
   if (marchaLenta.litrosOciosos !== null && marchaLenta.litrosOciosos > 0) {
-    titulo('Diesel em marcha lenta');
-    cabe(30);
-    const partes = [
-      `${numero(marchaLenta.litrosOciosos)} L com a máquina ligada e parada`,
-      ...(marchaLenta.parteDoConsumoPct !== null ? [`${numero(marchaLenta.parteDoConsumoPct)}% do diesel detalhado pelo motor`] : []),
-      ...(marchaLenta.horasOciosas !== null ? [`${numero(marchaLenta.horasOciosas, 1)} h`] : []),
-      ...(custo.marchaLenta !== null ? [reais(custo.marchaLenta)] : []),
-    ];
-    doc.font('semi').fontSize(10.5).fillColor(COR.tinta).text(partes.join('  ·  '), M, y, { width: largura, lineBreak: false, ellipsis: true });
-    y += 22;
-    const maiorOcioso = Math.max(1, ...paradas.map((m) => m.litrosOciosos ?? 0));
-    paradas.forEach((m) => {
-      cabe(22);
-      doc.font('semi').fontSize(10).fillColor(COR.tinta).text(semTipo(m.nome), M, y + 2, { width: colunaNome - 8, lineBreak: false, ellipsis: true });
-      doc.roundedRect(M + colunaNome, y + 1, trilho, 11, 5.5).fill(COR.giz);
-      doc.roundedRect(M + colunaNome, y + 1, Math.max(11, ((m.litrosOciosos ?? 0) / maiorOcioso) * trilho), 11, 5.5).fill(COR.milho);
-      doc.font('semi').fontSize(10).fillColor(COR.tinta).text(`${numero(m.litrosOciosos ?? 0)} L${m.parteOciosaPct !== null ? ` · ${numero(m.parteOciosaPct)}%` : ''}`, M + colunaNome + trilho + 10, y + 2, { width: colunaValor, align: 'right', lineBreak: false });
-      y += 22;
-    });
-    doc.font('texto').fontSize(8).fillColor(COR.suave).text('Como o motor informa. A porcentagem é a fatia do diesel da própria máquina gasta parada, nos dias com essa leitura.', M, y + 2, { width: largura });
-    y += 24;
-  }
-
-  // Custo do diesel e rendimento: uma linha, só com o que existe.
-  const linhaDeCusto = [
-    ...(custo.diesel !== null ? [`Custo do diesel: ${reais(custo.diesel)}`] : []),
-    ...(custo.porHectare !== null ? [`${reais(custo.porHectare, 2)} por hectare`] : []),
-    ...(rendimento.valor !== null ? [`Rendimento: ${numero(rendimento.valor, 1)} ha por hora de máquina`] : []),
-  ];
-  if (linhaDeCusto.length > 0) {
-    cabe(40);
-    doc.roundedRect(M, y, largura, 30, 15).fillAndStroke(COR.papel, COR.giz);
-    doc.font('semi').fontSize(10.5).fillColor(COR.tinta).text(linhaDeCusto.join('  ·  '), M + 16, y + 10, { width: largura - 32, lineBreak: false, ellipsis: true });
-    y += 38;
-    if (r.precoDoDiesel !== null && custo.diesel !== null) {
-      doc.font('texto').fontSize(8).fillColor(COR.suave).text(`Pelo preço do diesel informado pela fazenda: ${reais(r.precoDoDiesel, 2)} por litro.`, M, y - 2, { width: largura });
+    titulo('Diesel com a máquina parada', 70 + Math.min(paradas.length, 3) * 22);
+    const frase = `${numero(marchaLenta.litrosOciosos)} L${custo.marchaLenta !== null ? ` (${reais(custo.marchaLenta)})` : ''} gastos com o motor ligado e a máquina parada${marchaLenta.horasOciosas !== null ? `, em ${duracao(Math.round(marchaLenta.horasOciosas * 60))}` : ''}.${marchaLenta.parteDoConsumoPct !== null ? ` É ${numero(marchaLenta.parteDoConsumoPct)}% do diesel.` : ''}`;
+    doc.font('texto').fontSize(11).fillColor(COR.tinta).text(frase, M, y, { width: largura });
+    y += doc.heightOfString(frase, { width: largura }) + 10;
+    if (paradas.length > 1) {
+      const maiorOcioso = Math.max(1, ...paradas.map((m) => m.litrosOciosos ?? 0));
+      paradas.forEach((m) => {
+        cabe(22);
+        doc.font('semi').fontSize(10).fillColor(COR.tinta).text(semTipo(m.nome), M, y + 2, { width: colunaNome - 8, lineBreak: false, ellipsis: true });
+        doc.roundedRect(M + colunaNome, y + 1, trilho, 11, 5.5).fill(COR.giz);
+        doc.roundedRect(M + colunaNome, y + 1, Math.max(11, ((m.litrosOciosos ?? 0) / maiorOcioso) * trilho), 11, 5.5).fill(COR.milho);
+        doc.font('semi').fontSize(10).fillColor(COR.tinta).text(`${numero(m.litrosOciosos ?? 0)} L`, M + colunaNome + trilho + 10, y + 2, { width: colunaValor, align: 'right', lineBreak: false });
+        y += 22;
+      });
+    }
+    if (marchaLenta.parteDoConsumoPct !== null) {
+      doc.font('texto').fontSize(8).fillColor(COR.suave).text('A porcentagem considera só os dias em que o motor informou o consumo separado por estado.', M, y + 2, { width: largura });
       y += 16;
     }
+    y += 10;
   }
 
   // Hectares por operação, a partir dos planos salvos.

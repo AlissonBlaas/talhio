@@ -21,10 +21,15 @@ export function CartaoDiesel({ relatorio }: { relatorio: Relatorio }) {
   const { marchaLenta, custo, rendimento, litros: totalDeLitros } = relatorio.indicadores;
   const paradas = relatorio.porMaquina.filter((m) => (m.litrosOciosos ?? 0) > 0).sort((a, b) => (b.litrosOciosos ?? 0) - (a.litrosOciosos ?? 0));
   const temMarchaLenta = marchaLenta.litrosOciosos !== null && marchaLenta.litrosOciosos > 0;
+  const { consumoLPorHa } = relatorio.indicadores;
+  // Com o preço do diesel informado, o destaque é o custo em reais e a medida vai embaixo (pedido do Alisson). Sem
+  // preço, a caixa mostra só a medida.
   const numeros = [
-    ...(custo.diesel !== null ? [{ rotulo: 'Diesel', valor: reais(custo.diesel), unidade: 'no período' }] : []),
-    ...(custo.porHectare !== null ? [{ rotulo: 'Por hectare', valor: reais(custo.porHectare, 2), unidade: 'de diesel' }] : []),
-    ...(rendimento.valor !== null ? [{ rotulo: 'Rendimento', valor: numero(rendimento.valor, 1), unidade: 'ha por hora' }] : []),
+    ...(totalDeLitros.valor !== null ? [custo.diesel !== null ? { rotulo: 'Diesel', valor: reais(custo.diesel), unidade: litros(totalDeLitros.valor) } : { rotulo: 'Diesel', valor: litros(totalDeLitros.valor), unidade: 'no período' }] : []),
+    ...(consumoLPorHa.valor !== null
+      ? [custo.porHectare !== null ? { rotulo: 'Por hectare', valor: reais(custo.porHectare, 2), unidade: `${numero(consumoLPorHa.valor, 1)} L de diesel` } : { rotulo: 'Por hectare', valor: `${numero(consumoLPorHa.valor, 1)} L`, unidade: 'de diesel' }]
+      : []),
+    ...(rendimento.valor !== null ? [{ rotulo: 'Rendimento', valor: `${numero(rendimento.valor, 1)} ha`, unidade: 'por hora' }] : []),
   ];
   if (!temMarchaLenta && numeros.length === 0) return null;
   const maior = Math.max(1, ...paradas.map((m) => m.litrosOciosos ?? 0));
