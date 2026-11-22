@@ -1183,6 +1183,7 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
   private readonly areasPeloCaminho = new Map<string, { pontos: number; area: AreaDoCaminho }>();
   private readonly coberturasDeHoje = new Map<string, { dia: string; pontos: number; largura: number | null; lista: CoberturaDoTalhao[] }>();
+  private readonly turnosDeHoje = new Map<string, { dia: string; pontos: number; largura: number | null; lista: UsoDoTurno[] }>();
 
   /**
    * O dia de uma máquina separado por turno. Hoje sai do caminho em memória; dia passado, do fechamento guardado.
@@ -1193,7 +1194,14 @@ export class DeereProvedor implements ProvedorMaquinas {
       const pontos = this.caminhoDeHoje(orgId, maquinaId);
       if (pontos.length < 2) return [];
       const [talhoes, larguras, larguraPorMaquina] = await Promise.all([this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
-      return usoPorTurno(pontos, talhoes, larguras, larguraPorMaquina.get(maquinaId));
+      // Cada relatório de hoje pede isto para todas as máquinas: só refaz a conta quando o caminho cresceu 30 pontos ou mais.
+      const chave = `${orgId}/${maquinaId}`;
+      const largura = larguraPorMaquina.get(maquinaId) ?? null;
+      const guardado = this.turnosDeHoje.get(chave);
+      if (guardado && guardado.dia === dia && guardado.largura === largura && pontos.length >= guardado.pontos && pontos.length - guardado.pontos < 30) return guardado.lista;
+      const lista = usoPorTurno(pontos, talhoes, larguras, largura);
+      this.turnosDeHoje.set(chave, { dia, pontos: pontos.length, largura, lista });
+      return lista;
     }
     const fechado = await this.config.diario?.buscar(orgId, maquinaId, dia).catch(() => null);
     return fechado?.porTurno ?? null;
@@ -1254,6 +1262,7 @@ export class DeereProvedor implements ProvedorMaquinas {
   async larguraMudou(orgId: string): Promise<void> {
     for (const chave of [...this.areasPeloCaminho.keys()]) if (chave.startsWith(`${orgId}/`)) this.areasPeloCaminho.delete(chave);
     for (const chave of [...this.coberturasDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.coberturasDeHoje.delete(chave);
+    for (const chave of [...this.turnosDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.turnosDeHoje.delete(chave);
     await this.config.diario?.limpar?.(orgId).catch(() => undefined);
   }
 

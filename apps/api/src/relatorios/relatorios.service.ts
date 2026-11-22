@@ -221,6 +221,79 @@ export class RelatoriosService {
       .sort((a, b) => b.horas - a.horas || b.areaHa - a.areaHa || a.operador.localeCompare(b.operador));
 
     medir('atividade, diesel e escala');
+    // Cobertura dos talhões (união do chão coberto no período) e planejado contra realizado, só das máquinas do relatório.
+    let coberturaDosTalhoes: Relatorio['coberturaDosTalhoes'] = [];
+    let andamentoDosPlanos: Relatorio['andamentoDosPlanos'] = [];
+    // Começa já, sem esperar os turnos: as duas leituras não dependem uma da outra.
+    const lendoCobertura = (async () => {
+      if (this.provedor.coberturaNoPeriodo && atuais.length > 0) {
+        const inicio = atuais[0]!;
+        const fim = atuais[atuais.length - 1]!;
+        const doRelatorio = new Set(maquinas.map((m) => m.id));
+        const planosRecentes = (await this.planos.comecadosEntre(orgId, somarDias(fim, -PLANO_QUE_IMPORTA_DIAS), fim)).filter((p) => p.maquinaIds.some((id) => doRelatorio.has(id)));
+        const desde = planosRecentes.reduce((menor, p) => (p.dataInicio < menor ? p.dataInicio : menor), inicio);
+        const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
+        const doFiltro = coberturas.filter((c) => doRelatorio.has(c.maquinaId));
+        const areaDe = new Map(talhoes.map((t) => [t.id, t.areaHa]));
+        const nomeDe = new Map(talhoes.map((t) => [t.id, t.nome]));
+        coberturaDosTalhoes = somarCoberturas(doFiltro.filter((c) => c.dia >= inicio))
+          .filter((c) => (areaDe.get(c.talhaoId) ?? 0) > 0)
+          .map((c) => {
+            const areaHa = areaDe.get(c.talhaoId)!;
+            return {
+              talhaoId: c.talhaoId,
+              nome: c.nome,
+              areaHa: arredondar(areaHa),
+              cobertaHa: arredondar(areaHa * c.parteCoberta),
+              cobertaPct: Math.round(c.parteCoberta * 100),
+              semPassadaHa: arredondar(Math.max(0, areaHa - areaHa * c.parteCoberta)),
+              repassadaHa: arredondar(areaHa * c.parteRepassada),
+              repassadaPct: c.parteCoberta > 0 ? Math.round((c.parteRepassada / c.parteCoberta) * 100) : null,
+              diasDeMaquina: c.diasDeMaquina,
+            };
+          })
+          .sort((a, b) => b.cobertaHa - a.cobertaHa || a.nome.localeCompare(b.nome));
+
+        // Cada passada vai para o plano mais novo já começado que inclui a máquina e o talhão (`planosRecentes` vem do mais novo ao mais antigo).
+        const doPlano = new Map<string, typeof doFiltro>();
+        for (const c of doFiltro) {
+          const plano = planosRecentes.find((p) => p.dataInicio <= c.dia && p.maquinaIds.includes(c.maquinaId) && p.talhaoIds.includes(c.talhaoId));
+          if (plano) doPlano.set(plano.id, [...(doPlano.get(plano.id) ?? []), c]);
+        }
+        andamentoDosPlanos = planosRecentes
+          .map((p) => {
+            const comArea = p.talhaoIds.filter((id) => (areaDe.get(id) ?? 0) > 0);
+            const planejada = comArea.reduce((s, id) => s + areaDe.get(id)!, 0);
+            const passadas = doPlano.get(p.id) ?? [];
+            const dias = [...new Set(passadas.map((c) => c.dia))].sort();
+            const feita = passadas.length ? somarCoberturas(passadas).reduce((s, c) => s + (areaDe.get(c.talhaoId) ?? 0) * c.parteCoberta, 0) : null;
+            const faltam = feita === null ? null : Math.max(0, planejada - feita);
+            const ritmo = feita !== null && dias.length > 0 ? feita / dias.length : null;
+            // Previsão só no período que inclui hoje, com ritmo e com mais de 1% do plano por fazer.
+            const diasQueFaltam = emAndamento && faltam !== null && ritmo !== null && ritmo > 0 && faltam > planejada * 0.01 ? Math.ceil(faltam / ritmo) : null;
+            return {
+              planoId: p.id,
+              operacao: p.operacao,
+              cultura: p.cultura,
+              talhoes: comArea.map((id) => nomeDe.get(id)!),
+              dataInicio: p.dataInicio,
+              planejadaHa: arredondar(planejada),
+              feitaHa: feita === null ? null : arredondar(feita),
+              feitoPct: feita === null || planejada <= 0 ? null : Math.round((feita / planejada) * 100),
+              faltamHa: faltam === null ? null : arredondar(faltam),
+              diasTrabalhados: dias.length,
+              primeiroDia: dias[0] ?? null,
+              ultimoDia: dias[dias.length - 1] ?? null,
+              ritmoDiarioHa: ritmo === null ? null : arredondar(ritmo),
+              previsaoDeTermino: diasQueFaltam === null ? null : somarDias(hoje, diasQueFaltam),
+            };
+          })
+          .filter((p) => p.planejadaHa > 0);
+      }
+    })();
+    // Erro aqui não pode ficar solto enquanto os turnos são lidos: é tratado quando a leitura é esperada, mais abaixo.
+    lendoCobertura.catch(() => undefined);
+
     // Por turno: soma, de todas as máquinas, os dias que têm o caminho separado por turno.
     const turnos = new Map<'manha' | 'tarde' | 'noite', { dias: number; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }>();
     if (this.provedor.usoPorTurnoNoDia) {
@@ -256,81 +329,13 @@ export class RelatoriosService {
       });
 
     medir('turnos');
-    // Cobertura dos talhões (união do chão coberto no período) e planejado contra realizado, só das máquinas do relatório.
-    let coberturaDosTalhoes: Relatorio['coberturaDosTalhoes'] = [];
-    let andamentoDosPlanos: Relatorio['andamentoDosPlanos'] = [];
-    if (this.provedor.coberturaNoPeriodo && atuais.length > 0) {
-      const inicio = atuais[0]!;
-      const fim = atuais[atuais.length - 1]!;
-      const doRelatorio = new Set(maquinas.map((m) => m.id));
-      const planosRecentes = (await this.planos.comecadosEntre(orgId, somarDias(fim, -PLANO_QUE_IMPORTA_DIAS), fim)).filter((p) => p.maquinaIds.some((id) => doRelatorio.has(id)));
-      const desde = planosRecentes.reduce((menor, p) => (p.dataInicio < menor ? p.dataInicio : menor), inicio);
-      const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
-      const doFiltro = coberturas.filter((c) => doRelatorio.has(c.maquinaId));
-      const areaDe = new Map(talhoes.map((t) => [t.id, t.areaHa]));
-      const nomeDe = new Map(talhoes.map((t) => [t.id, t.nome]));
-      coberturaDosTalhoes = somarCoberturas(doFiltro.filter((c) => c.dia >= inicio))
-        .filter((c) => (areaDe.get(c.talhaoId) ?? 0) > 0)
-        .map((c) => {
-          const areaHa = areaDe.get(c.talhaoId)!;
-          return {
-            talhaoId: c.talhaoId,
-            nome: c.nome,
-            areaHa: arredondar(areaHa),
-            cobertaHa: arredondar(areaHa * c.parteCoberta),
-            cobertaPct: Math.round(c.parteCoberta * 100),
-            semPassadaHa: arredondar(Math.max(0, areaHa - areaHa * c.parteCoberta)),
-            repassadaHa: arredondar(areaHa * c.parteRepassada),
-            repassadaPct: c.parteCoberta > 0 ? Math.round((c.parteRepassada / c.parteCoberta) * 100) : null,
-            diasDeMaquina: c.diasDeMaquina,
-          };
-        })
-        .sort((a, b) => b.cobertaHa - a.cobertaHa || a.nome.localeCompare(b.nome));
-
-      // Cada passada vai para o plano mais novo já começado que inclui a máquina e o talhão (`planosRecentes` vem do mais novo ao mais antigo).
-      const doPlano = new Map<string, typeof doFiltro>();
-      for (const c of doFiltro) {
-        const plano = planosRecentes.find((p) => p.dataInicio <= c.dia && p.maquinaIds.includes(c.maquinaId) && p.talhaoIds.includes(c.talhaoId));
-        if (plano) doPlano.set(plano.id, [...(doPlano.get(plano.id) ?? []), c]);
-      }
-      andamentoDosPlanos = planosRecentes
-        .map((p) => {
-          const comArea = p.talhaoIds.filter((id) => (areaDe.get(id) ?? 0) > 0);
-          const planejada = comArea.reduce((s, id) => s + areaDe.get(id)!, 0);
-          const passadas = doPlano.get(p.id) ?? [];
-          const dias = [...new Set(passadas.map((c) => c.dia))].sort();
-          const feita = passadas.length ? somarCoberturas(passadas).reduce((s, c) => s + (areaDe.get(c.talhaoId) ?? 0) * c.parteCoberta, 0) : null;
-          const faltam = feita === null ? null : Math.max(0, planejada - feita);
-          const ritmo = feita !== null && dias.length > 0 ? feita / dias.length : null;
-          // Previsão só no período que inclui hoje, com ritmo e com mais de 1% do plano por fazer.
-          const diasQueFaltam = emAndamento && faltam !== null && ritmo !== null && ritmo > 0 && faltam > planejada * 0.01 ? Math.ceil(faltam / ritmo) : null;
-          return {
-            planoId: p.id,
-            operacao: p.operacao,
-            cultura: p.cultura,
-            talhoes: comArea.map((id) => nomeDe.get(id)!),
-            dataInicio: p.dataInicio,
-            planejadaHa: arredondar(planejada),
-            feitaHa: feita === null ? null : arredondar(feita),
-            feitoPct: feita === null || planejada <= 0 ? null : Math.round((feita / planejada) * 100),
-            faltamHa: faltam === null ? null : arredondar(faltam),
-            diasTrabalhados: dias.length,
-            primeiroDia: dias[0] ?? null,
-            ultimoDia: dias[dias.length - 1] ?? null,
-            ritmoDiarioHa: ritmo === null ? null : arredondar(ritmo),
-            previsaoDeTermino: diasQueFaltam === null ? null : somarDias(hoje, diasQueFaltam),
-          };
-        })
-        .filter((p) => p.planejadaHa > 0);
-    }
-
+    await lendoCobertura;
     medir('cobertura e planos');
-    const porDia = await Promise.all(
-      atuais.map(async (dia) => {
-        const total = (await Promise.all(maquinas.map(async (m) => leituraPossivel(await this.provedor.atividadeNoDia(orgId, m.id, dia))))).reduce(somar, ZERO);
-        return { dia, areaHa: arredondar(total.areaHa), horas: arredondar(total.horas), paradoMin: Math.round(total.paradoMin), litros: total.combustivelL > 0 ? Math.round(total.combustivelL) : null };
-      }),
-    );
+    // Dia a dia: a soma, por dia, do que já foi lido de cada máquina logo acima (antes era lido tudo de novo).
+    const porDia = atuais.map((dia, i) => {
+      const total = porMaquina.map((m) => m.dias[i] ?? ZERO).reduce(somar, ZERO);
+      return { dia, areaHa: arredondar(total.areaHa), horas: arredondar(total.horas), paradoMin: Math.round(total.paradoMin), litros: total.combustivelL > 0 ? Math.round(total.combustivelL) : null };
+    });
     medir('dia a dia');
     this.log.log(`${periodo} até ${atuais.at(-1)}${maquinaIds ? `, ${maquinas.length} máquina(s)` : ''}: ${Date.now() - comeco} ms (${partes.join(', ')})`);
     const atual = porMaquina.map((m) => m.atual).reduce(somar, ZERO);

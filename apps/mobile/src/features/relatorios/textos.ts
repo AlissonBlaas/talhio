@@ -34,6 +34,19 @@ function variacaoPct(valor: number, anterior: number): number | null {
 }
 const comSinal = (pct: number) => `${pct > 0 ? '+' : ''}${pct}%`;
 
+/** Contra o que o relatório compara: o dia anterior, os 7 dias antes ou o mês anterior. */
+export const referenciaDe = (periodo: Relatorio['periodo']) => (periodo === 'dia' ? 'ontem' : periodo === 'mes' ? 'mês anterior' : '7 dias antes');
+
+/**
+ * "+10% vs ontem", como nos cartões de cima, para um número e o do período anterior. `menorEMelhor` diz a cor (custo
+ * e consumo menores são bons; rendimento maior é bom). Nulo quando falta um dos dois números ou o anterior é zero.
+ */
+export function comparacao(par: { valor: number | null; anterior: number | null }, periodo: Relatorio['periodo'], menorEMelhor = false): { texto: string; bom: boolean } | null {
+  if (par.valor === null || par.anterior === null) return null;
+  const pct = variacaoPct(par.valor, par.anterior);
+  if (pct === null) return null;
+  return { texto: pct === 0 ? `igual a ${referenciaDe(periodo)}` : `${comSinal(pct)} vs ${referenciaDe(periodo)}`, bom: menorEMelhor ? pct <= 0 : pct >= 0 };
+}
 
 /** Os quatro cartões do relatório, já com o texto de comparação e se a mudança é boa ou ruim. */
 export function indicadoresDe(relatorio: Relatorio): Indicador[] {

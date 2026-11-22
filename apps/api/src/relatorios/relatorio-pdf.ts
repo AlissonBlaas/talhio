@@ -168,20 +168,28 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   // Custo e rendimento: o que custou em reais (em destaque) e a medida embaixo. Só as caixas que têm número.
   const { marchaLenta, custo, rendimento } = r.indicadores;
   const reais = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas });
+  // A comparação é a dos indicadores de cima (dia, 7 dias ou mês anterior). O custo varia igual aos litros: o preço é um só.
+  const semComparacao = { variacao: null as string | null, bom: true };
+  const contraAntes = (par: { valor: number | null; anterior: number | null }, menorEMelhor: boolean) => {
+    if (par.valor === null || par.anterior === null) return semComparacao;
+    const p = pct(par.valor, par.anterior, menorEMelhor);
+    return p.texto === 'sem comparação' ? semComparacao : { variacao: p.texto, bom: p.bom };
+  };
   const caixasDeCusto = [
-    ...(custo.diesel !== null && litros.valor !== null ? [{ nome: 'Custo do diesel', valor: reais(custo.diesel), texto: `${numero(litros.valor)} L no período` }] : []),
-    ...(custo.porHectare !== null && consumoLPorHa.valor !== null ? [{ nome: 'Custo por hectare', valor: reais(custo.porHectare, 2), texto: `${numero(consumoLPorHa.valor, 1)} L por hectare` }] : []),
+    ...(custo.diesel !== null && litros.valor !== null ? [{ nome: 'Custo do diesel', valor: reais(custo.diesel), texto: `${numero(litros.valor)} L no período`, ...contraAntes(litros, true) }] : []),
+    ...(custo.porHectare !== null && consumoLPorHa.valor !== null ? [{ nome: 'Custo por hectare', valor: reais(custo.porHectare, 2), texto: `${numero(consumoLPorHa.valor, 1)} L por hectare`, ...contraAntes(consumoLPorHa, true) }] : []),
     ...(custo.marchaLenta !== null && marchaLenta.litrosOciosos !== null
-      ? [{ nome: 'Máquina parada', valor: reais(custo.marchaLenta), texto: `${numero(marchaLenta.litrosOciosos)} L com o motor ligado` }]
+      ? [{ nome: 'Máquina parada', valor: reais(custo.marchaLenta), texto: `${numero(marchaLenta.litrosOciosos)} L com o motor ligado`, ...contraAntes({ valor: marchaLenta.litrosOciosos, anterior: marchaLenta.litrosOciososAnterior }, true) }]
       : []),
-    ...(rendimento.valor !== null ? [{ nome: 'Rendimento', valor: `${numero(rendimento.valor, 1)} ha`, texto: 'por hora de máquina' }] : []),
+    ...(rendimento.valor !== null ? [{ nome: 'Rendimento', valor: `${numero(rendimento.valor, 1)} ha`, texto: 'por hora de máquina', ...contraAntes(rendimento, false) }] : []),
   ];
   if (caixasDeCusto.length > 0) {
-    const alturaDaCaixa = 78;
+    const alturaDaCaixa = caixasDeCusto.some((c) => c.variacao) ? 90 : 78;
     titulo('Custo e rendimento', 26 + alturaDaCaixa + 30);
     caixasDeCusto.forEach((item, i) => {
       const x = M + i * (larguraBloco + gap);
       doc.roundedRect(x, y, larguraBloco, alturaDaCaixa, 16).fillAndStroke(COR.papel, COR.giz);
+      if (item.variacao) doc.font('semi').fontSize(8.5).fillColor(item.bom ? COR.folha : COR.alerta).text(item.variacao, x + 12, y + 70, { width: larguraBloco - 24, lineBreak: false });
       doc.font('texto').fontSize(9).fillColor(COR.suave).text(item.nome, x + 12, y + 12, { width: larguraBloco - 24, lineBreak: false, ellipsis: true });
       doc.font('titulo').fontSize(20).fillColor(COR.tinta).text(item.valor, x + 12, y + 28, { width: larguraBloco - 24, lineBreak: false });
       doc.font('texto').fontSize(8.5).fillColor(COR.suave).text(item.texto, x + 12, y + 56, { width: larguraBloco - 24, lineBreak: false, ellipsis: true });
