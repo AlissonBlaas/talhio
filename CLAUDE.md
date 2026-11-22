@@ -508,6 +508,16 @@ Backend (`apps/api/src`)
   "Salvar plano" com ícone `confere` (salvar não envia). NÃO conferido contra a Deere real: nomes das culturas, taxa sem
   variedade, `inputUri` nulo. Pedidos à Deere em 22/11: Operators Read (`GET operators`) e Produtos (varieties,
   chemicals, fertilizers, cropTypes); com eles entram `operatorUri` e variedade/produto/dose de verdade.
+- Plano com produto e operador de verdade (22/11, a Deere liberou Products Read/Write e Operators Read): `enviarPlano`
+  procura pelo NOME, no cadastro da fazenda (`DeereProvedor.noCadastro`, 2 min guardado, só LÊ), a variedade
+  (`varieties` -> `VARIETY` + `USER_DEFINED` + taxa), o produto (pulverização: `chemicals`, depois `tankMixes`, dose em
+  `l1ha-1`; adubação: `fertilizers`, depois `dryBlends`, dose em `kg1ha-1`) e o operador de cada máquina (`operators`
+  -> `operatorUri`; `PlanoExterno.operadores` = o do dia todo ou do primeiro turno da escala do dia do plano). Só entra
+  nome com UM par (igual sem acento/caixa, ou um só que comece por ele; arquivado não conta). Sem par ou lista que não
+  abre: vai por extenso e o aviso do envio diz qual. Recusa 400 tira todos esses dados de uma vez (máquina e linha
+  ficam). NADA é criado no cadastro da fazenda (a escrita de Produtos está liberada, mas criar exige confirmação no
+  app e o formato do POST não foi conferido). NÃO conferido contra a Deere real: forma das listas (`name`, `id`/`erid`,
+  `links.self`), nome do operador (`name` ou `firstName`/`lastName`). `/cropTypes` não veio na lista liberada.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

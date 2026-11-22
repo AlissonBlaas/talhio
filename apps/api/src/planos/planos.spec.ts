@@ -94,6 +94,22 @@ describe('PlanosService', () => {
       expect(instrucoesDoPlano(base, 'Operador: João')).toBe('Colheita de soja. Operador: João. Cuidado com a sanga');
     });
 
+    it('o envio leva o produto, a dose e UM operador por máquina (dia todo ou o primeiro turno da escala do dia)', async () => {
+      const plano = await service.criar(ORG, { ...plantio({ talhaoIds: [talhaoIds[0]], dataInicio: '2026-11-18', maquinaIds: ['m-7r330'] }), operacao: 'adubacao', produto: 'NPK 05-20-20', doseProduto: 300 }, AGORA);
+      await escalas.definir(ORG, '2026-11-18', 'm-7r330', { operador: 'Ana', tarefa: null, talhaoId: null, turno: 'tarde' });
+      await escalas.definir(ORG, '2026-11-18', 'm-7r330', { operador: 'João', tarefa: null, talhaoId: null, turno: 'manha' });
+      const original = provedor.enviarPlano.bind(provedor);
+      const enviados: any[] = [];
+      provedor.enviarPlano = async (org, p, chave) => {
+        enviados.push(p);
+        return original(org, p, chave);
+      };
+      await service.enviar(ORG, plano.id);
+      provedor.enviarPlano = original;
+      expect(enviados[0]).toMatchObject({ operacao: 'adubacao', produto: 'NPK 05-20-20', doseProduto: 300, operadores: { 'm-7r330': 'João' } });
+      expect(enviados[0].instrucoes).toContain('Operadores: João e Ana');
+    });
+
     it('cria um plano por talhão, com o erid guardado; repetir o envio não cria outro', async () => {
       const plano = await service.criar(ORG, plantio({ talhaoIds: [talhaoIds[0], talhaoIds[1]], dataInicio: '2026-11-15', maquinaIds: ['m-7r330'], recado: 'Cuidado com a sanga' }), AGORA);
       expect(plano.envioDeere).toBeNull();

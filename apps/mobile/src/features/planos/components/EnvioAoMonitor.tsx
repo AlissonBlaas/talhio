@@ -36,7 +36,7 @@ export function EnvioAoMonitor({ plano }: { plano: Plano }) {
       {talhoes.length === 0 ? (
         <Text style={styles.nota}>O plano ainda não foi enviado. Ao enviar, ele aparece no Work Planner do Operations Center e segue para monitores Geração 4 e G5; o operador confirma ao chegar no talhão.</Text>
       ) : (
-        <Text style={styles.nota}>No plantio, a cultura (soja e milho) e a taxa de sementes vão como dado do plano; a variedade o operador escolhe no monitor. Variedade, produto, dose e operador vão escritos nas instruções.</Text>
+        <Text style={styles.nota}>Variedade, produto e operador vão como dado do plano quando o nome escrito aqui é igual ao do cadastro da fazenda na John Deere; o que não tiver par lá vai escrito nas instruções, e o aviso diz qual foi.</Text>
       )}
       {envio.erro ? (
         <Text accessibilityRole="alert" style={styles.aviso}>

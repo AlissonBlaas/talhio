@@ -653,6 +653,24 @@ async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R
  */
 /** Tipo de trabalho do Work Planner para cada operação do Talhio (adubação e pulverização são "Application"). */
 const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest' } as const;
+/** Item do cadastro da fazenda na John Deere: variedade, defensivo, fertilizante, mistura ou operador. */
+interface CadastroDeere {
+  id?: string | number;
+  erid?: string;
+  name?: string;
+  firstName?: string;
+  lastName?: string;
+  archived?: boolean;
+  links?: { rel?: string; uri?: string }[];
+}
+/** Para comparar nomes escritos por pessoas: sem acento, sem caixa, espaços juntos. */
+const nomeSimples = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** O que procurar no cadastro para cada operação: o tipo do insumo, a lista e a unidade da dose. */
+const PRODUTO_DA_OPERACAO = {
+  pulverizacao: { listas: [['chemicals', 'CHEMICAL'], ['tankMixes', 'TANK_MIX']], unidade: 'l1ha-1', dominio: 'vrAppRateVolumeTarget' },
+  adubacao: { listas: [['fertilizers', 'FERTILIZER'], ['dryBlends', 'DRY_BLEND']], unidade: 'kg1ha-1', dominio: 'vrAppRateMassTarget' },
+} as const;
+
 /**
  * Nome da cultura no cadastro da John Deere (`/cropTypes/{nome}`). Só entram as que temos segurança do nome; cultura
  * fora daqui segue só por extenso nas instruções. Conferir com `GET /cropTypes` quando a John Deere liberar a rota.
@@ -1714,14 +1732,41 @@ export class DeereProvedor implements ProvedorMaquinas {
     await this.cliente.criar(orgId, `/organizations/${org}/fields/${encodeURIComponent(linha.talhaoId)}/guidanceLines`, linhaParaEnviar(linha.nome, linha.a, linha.b));
   }
   /**
+   * Procura pelo NOME um item do cadastro da fazenda na John Deere (`/organizations/{org}/{lista}`) e devolve o
+   * endereço dele. Só vale quando há exatamente UM com aquele nome (sem contar os arquivados): o nome inteiro igual
+   * ou, na falta, um só que comece pelo nome escrito ("João" acha "João Silva"). `falhou` = a lista não pôde ser lida.
+   * Só LÊ: nada é criado na conta.
+   */
+  private async noCadastro(orgId: string, org: string, lista: string, nome: string): Promise<{ uri: string | null; falhou: boolean }> {
+    const base = this.config.baseUrl.replace(/\/$/, '');
+    let itens: CadastroDeere[];
+    try {
+      itens = await this.guardado(`cadastro/${orgId}/${org}/${lista}`, 2 * 60_000, () => this.cliente.listar<CadastroDeere>(orgId, `/organizations/${org}/${lista}`));
+    } catch {
+      return { uri: null, falhou: true };
+    }
+    const procurado = nomeSimples(nome);
+    const comNome = itens.filter((i) => i.archived !== true).map((i) => ({ item: i, nome: nomeSimples(i.name ?? [i.firstName, i.lastName].filter(Boolean).join(' ')) }));
+    const iguais = comNome.filter((i) => i.nome === procurado);
+    const achados = iguais.length > 0 ? iguais : comNome.filter((i) => i.nome.startsWith(`${procurado} `));
+    if (achados.length !== 1) return { uri: null, falhou: false };
+    const item = achados[0]!.item;
+    const proprio = item.links?.find((l) => l.rel === 'self')?.uri;
+    const id = item.id ?? item.erid;
+    return { uri: proprio ?? (id !== undefined ? `${base}/organizations/${org}/${lista}/${encodeURIComponent(String(id))}` : null), falhou: false };
+  }
+
+  /**
    * Cria o plano no Work Planner do Operations Center (Work Plans API, `POST /organizations/{org}/workPlans`, escopo
    * `work2`). De lá a fazenda o transfere ao monitor Geração 4 ou G5, e o operador confirma ao chegar no talhão.
    * Vai o talhão, o tipo de operação, o ano, as máquinas, a linha de guia (se houver UMA com o mesmo nome no talhão) e
-   * as instruções por extenso. Como dado do plano vão a cultura (plantio e colheita, só soja e milho por enquanto) e,
-   * no plantio, a taxa de sementes com a variedade em "escolher depois" (`EMBED_ALL`): o operador escolhe a variedade
-   * no monitor. Variedade pelo nome, produto e dose NÃO vão como dado: a API exige o id deles no cadastro da fazenda
-   * (rotas de Produtos, ainda não liberadas). `chave` é o `erid` (GUID): repetir devolve 409 e conta como já enviado.
-   * Recusa em etapas, para o plano chegar o mais completo possível: 400 com cultura/taxa tenta sem elas (mantendo
+   * as instruções por extenso. Como dado do plano vão: a cultura (plantio e colheita, só soja e milho por enquanto);
+   * no plantio, a variedade e a taxa de sementes; na pulverização e na adubação, o produto e a dose; e o operador de
+   * cada máquina. Variedade, produto e operador são procurados pelo NOME no cadastro da fazenda na John Deere
+   * (`noCadastro`: só entra o que tem um par único lá; nada é criado). Variedade sem par: a taxa vai com a variedade
+   * em "escolher depois" (`EMBED_ALL`). O que não tem par segue por extenso e o aviso diz qual foi.
+   * `chave` é o `erid` (GUID): repetir devolve 409 e conta como já enviado.
+   * Recusa em etapas, para o plano chegar o mais completo possível: 400 com esses dados tenta sem eles (mantendo
    * máquinas e linha); recusado de novo (ou 403: licença de transferência, id que ela não aceita), tenta só com
    * talhão e operação. O aviso diz o que ficou de fora.
    */
@@ -1746,15 +1791,66 @@ export class DeereProvedor implements ProvedorMaquinas {
       if (iguais.length === 1) linha = `${campo}/guidanceLines/${encodeURIComponent(String(iguais[0]!.id))}`;
     }
 
+    // Nomes escritos no plano que não acharam par no cadastro da fazenda (ficam só por extenso) e listas que não abriram.
+    const semPar: string[] = [];
+    let cadastroFalhou = false;
+    const procurar = async (lista: string, nome: string) => {
+      const achado = await this.noCadastro(orgId, org, lista, nome);
+      cadastroFalhou ||= achado.falhou;
+      return achado.uri;
+    };
+
     const cultura = plano.operacao === 'plantio' || plano.operacao === 'colheita' ? CULTURA_NA_DEERE[plano.cultura.trim().toLowerCase()] : undefined;
     const insumos: unknown[] = [];
-    if (plano.operacao === 'plantio' && plano.sementesPorHa && plano.sementesPorHa > 0) {
-      insumos.push({
-        operationProduct: { inputUri: null, inputType: 'VARIETY', varietySelectionMode: 'EMBED_ALL' },
-        operationPrescription: { fixedRate: { valueAsDouble: plano.sementesPorHa, unit: 'seeds1ha-1', vrDomainId: 'vrSeedRateSeedsTarget' } },
-      });
+    /** O que a primeira tentativa leva como dado, em palavras, para dizer o que ficou de fora se a John Deere recusar. */
+    const levados: string[] = cultura ? ['cultura'] : [];
+    if (plano.operacao === 'plantio') {
+      const taxa = plano.sementesPorHa && plano.sementesPorHa > 0 ? { operationPrescription: { fixedRate: { valueAsDouble: plano.sementesPorHa, unit: 'seeds1ha-1', vrDomainId: 'vrSeedRateSeedsTarget' } } } : null;
+      const variedade = plano.variedade.trim() ? await procurar('varieties', plano.variedade) : null;
+      if (plano.variedade.trim() && !variedade) semPar.push(`variedade "${plano.variedade.trim()}"`);
+      // Variedade do cadastro vai pelo endereço dela; sem ela, a taxa vai com a variedade em "escolher depois".
+      if (variedade) insumos.push({ operationProduct: { inputUri: variedade, inputType: 'VARIETY', varietySelectionMode: 'USER_DEFINED' }, ...(taxa ?? {}) });
+      else if (taxa) insumos.push({ operationProduct: { inputUri: null, inputType: 'VARIETY', varietySelectionMode: 'EMBED_ALL' }, ...taxa });
+      if (variedade) levados.push('variedade');
+      if (taxa) levados.push('taxa de sementes');
+    }
+    const produto = plano.operacao === 'pulverizacao' || plano.operacao === 'adubacao' ? PRODUTO_DA_OPERACAO[plano.operacao] : null;
+    if (produto && plano.produto?.trim()) {
+      let achado: { uri: string; tipo: string } | null = null;
+      for (const [lista, tipoDoInsumo] of produto.listas) {
+        const uri = await procurar(lista, plano.produto);
+        if (uri) {
+          achado = { uri, tipo: tipoDoInsumo };
+          break;
+        }
+      }
+      if (achado) {
+        insumos.push({
+          operationProduct: { inputUri: achado.uri, inputType: achado.tipo, varietySelectionMode: 'NONE' },
+          ...(plano.doseProduto && plano.doseProduto > 0 ? { operationPrescription: { fixedRate: { valueAsDouble: plano.doseProduto, unit: produto.unidade, vrDomainId: produto.dominio } } } : {}),
+        });
+        levados.push(plano.doseProduto && plano.doseProduto > 0 ? 'produto e dose' : 'produto');
+      } else semPar.push(`produto "${plano.produto.trim()}"`);
     }
     if (cultura) insumos.push({ operationProduct: { inputUri: `${base}/cropTypes/${cultura}`, inputType: 'CROP', varietySelectionMode: 'NONE' } });
+
+    // Operador de cada máquina, pelo nome que está na escala: só entra o que existe no cadastro de operadores.
+    const operadorDe = new Map<string, string>();
+    for (const id of plano.maquinaIds) {
+      const nome = plano.operadores?.[id]?.trim();
+      const equipamento = this.equipamentoDe.get(`${orgId}/${id}`);
+      if (!nome || !equipamento) continue;
+      const uri = await procurar('operators', nome);
+      if (uri) operadorDe.set(`${raizDosEquipamentos}/equipment/${encodeURIComponent(equipamento)}`, uri);
+      else if (!semPar.includes(`operador "${nome}"`)) semPar.push(`operador "${nome}"`);
+    }
+    const temOperador = operadorDe.size > 0;
+    if (temOperador) levados.push('operador');
+    const semCadastro = cadastroFalhou
+      ? 'Não foi possível ler o cadastro de produtos e operadores da John Deere: variedade, produto e operador foram só por extenso nas instruções.'
+      : semPar.length > 0
+        ? `Sem par no cadastro da John Deere desta fazenda (não existe lá ou o nome se repete): ${semPar.join(', ')}. ${semPar.length > 1 ? 'Foram' : 'Foi'} só por extenso nas instruções.`
+        : null;
 
     const corpo = (comInsumos: boolean, comExtras: boolean) => ({
       erid: chave,
@@ -1762,26 +1858,27 @@ export class DeereProvedor implements ProvedorMaquinas {
       workType: tipo,
       year: plano.ano ?? new Date().getFullYear(),
       operations: [{ operationType: tipo, operationInputs: comInsumos ? insumos : [] }],
-      workPlanAssignments: comExtras ? maquinas.map((uri) => ({ equipmentMachineUri: uri })) : [],
+      workPlanAssignments: comExtras ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}) })) : [],
       ...(comExtras && linha
         ? { guidanceSettings: { preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: linha }, includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: linha }] } }
         : {}),
       workOrder: (plano.ordemDeServico ?? '').slice(0, 255),
       instructions: (plano.instrucoes ?? '').slice(0, 255),
     });
-    const temInsumos = insumos.length > 0;
+    // "Dados" = o que a primeira tentativa leva a mais que a segunda: cultura, variedade, produto, taxa e operador.
+    const temInsumos = insumos.length > 0 || temOperador;
     const temExtras = maquinas.length > 0 || linha !== null;
     const semMaquina = plano.maquinaIds.length > maquinas.length ? 'Uma das máquinas não foi encontrada no cadastro de equipamentos da John Deere e ficou fora do plano.' : null;
-    const semInsumos = `A John Deere não aceitou ${[cultura ? 'a cultura' : null, insumos.length > (cultura ? 1 : 0) ? 'a taxa de sementes' : null].filter(Boolean).join(' e ')} como dado do plano: ${insumos.length > 1 ? 'seguem escritas' : 'segue escrita'} nas instruções.`;
+    const semInsumos = `A John Deere não aceitou como dado do plano: ${levados.join(', ')}. Ficou tudo por extenso nas instruções.`;
     const fora = [maquinas.length > 0 ? 'a máquina' : null, linha ? 'a linha de guia' : null].filter(Boolean).join(' e ');
     const semExtras = `A John Deere não aceitou ${fora} neste plano. Ele foi criado só com o talhão e a operação: complete no Work Planner do Operations Center.`;
     const juntar = (...avisos: (string | null)[]) => avisos.filter(Boolean).join(' ') || null;
 
     // Do mais completo ao mais simples. Cada tentativa só existe se tira alguma coisa da anterior.
     const tentativas = [
-      { comInsumos: temInsumos, comExtras: temExtras, aviso: semMaquina },
-      ...(temInsumos ? [{ comInsumos: false, comExtras: temExtras, aviso: juntar(semInsumos, semMaquina) }] : []),
-      ...(temExtras ? [{ comInsumos: false, comExtras: false, aviso: juntar(temInsumos ? semInsumos : null, semExtras) }] : []),
+      { comInsumos: temInsumos, comExtras: temExtras, aviso: juntar(semCadastro, semMaquina) },
+      ...(temInsumos ? [{ comInsumos: false, comExtras: temExtras, aviso: juntar(semInsumos, semCadastro, semMaquina) }] : []),
+      ...(temExtras ? [{ comInsumos: false, comExtras: false, aviso: juntar(temInsumos ? semInsumos : null, semCadastro, semExtras) }] : []),
     ];
     for (const [i, tentativa] of tentativas.entries()) {
       const resultado = { id: chave, comMaquinas: tentativa.comExtras && maquinas.length > 0, comLinha: tentativa.comExtras && linha !== null, comInsumos: tentativa.comInsumos, aviso: tentativa.aviso };

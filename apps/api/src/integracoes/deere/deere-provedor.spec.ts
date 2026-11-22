@@ -433,10 +433,11 @@ describe('DeereProvedor: escrita', () => {
 
   describe('plano de trabalho (Work Plans)', () => {
     const EQUIP = 'https://equipmentapi.deere.com/isg';
-    const plano = { talhaoId: 'T1', maquinaIds: ['900'], operacao: 'plantio' as const, cultura: 'Soja', variedade: 'X', ano: 2026, instrucoes: 'Plantio de soja. Variedade X', ordemDeServico: 'Talhio · Plantio de soja · 21/11/2026', linhaNome: 'Reta 1' };
+    const plano = { talhaoId: 'T1', maquinaIds: ['900'], operacao: 'plantio' as const, cultura: 'Soja', variedade: '', ano: 2026, instrucoes: 'Plantio de soja. Variedade X', ordemDeServico: 'Talhio · Plantio de soja · 21/11/2026', linhaNome: 'Reta 1' };
     const ERID = '9c28ef53-da68-4a85-916e-74c1a5b4491d';
     /** `recusa`: o que a John Deere responde a cada POST de plano, na ordem (201 depois que a lista acaba). */
-    function redeDePlanos(recusa: number[] = [], linhas: unknown[] = [{ id: 'G1', name: 'Reta 1' }]) {
+    /** `cadastro`: o que a fazenda tem na John Deere em cada lista (varieties, chemicals, operators...); `null` = a lista dá erro. */
+    function redeDePlanos(recusa: number[] = [], linhas: unknown[] = [{ id: 'G1', name: 'Reta 1' }], cadastro: Record<string, unknown[] | null> = {}) {
       const envios: any[] = [];
       const apagados: string[] = [];
       const http = (async (url: string, init?: RequestInit) => {
@@ -451,6 +452,8 @@ describe('DeereProvedor: escrita', () => {
         }
         if (url.startsWith(`${EQUIP}/equipment?`)) return new Response(JSON.stringify({ values: [{ id: 55, principalId: 900, name: '8R' }] }), { status: 200 });
         if (url === `${BASE}/organizations/111/fields/T1/guidanceLines`) return new Response(JSON.stringify({ values: linhas }), { status: 200 });
+        const lista = /\/organizations\/111\/(varieties|chemicals|tankMixes|fertilizers|dryBlends|operators)$/.exec(url)?.[1];
+        if (lista) return cadastro[lista] === null ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ values: cadastro[lista] ?? [] }), { status: 200 });
         if (url === `${BASE}/organizations/111/workPlans/${ERID}`) return new Response(JSON.stringify({ erid: ERID, workStatus: 'IN_PROGRESS' }), { status: 200 });
         return new Response('{}', { status: 404 });
       }) as unknown as typeof fetch;
@@ -512,11 +515,58 @@ describe('DeereProvedor: escrita', () => {
       expect(envios.slice(1).map((e) => e.operations[0].operationInputs)).toEqual([[], [], [{ operationProduct: { inputUri: `${BASE}/cropTypes/CORN_WET`, inputType: 'CROP', varietySelectionMode: 'NONE' } }]]);
     });
 
+    it('variedade, produto e operador vão pelo cadastro da fazenda quando o nome tem UM par lá; o que não tem par é avisado', async () => {
+      const cadastro = {
+        varieties: [{ id: 'V1', name: 'BMX Zeus' }, { id: 'V2', name: 'Arquivada', archived: true }],
+        chemicals: [{ erid: 'Q1', name: 'Glifosato' }],
+        fertilizers: [],
+        dryBlends: [{ id: 'B1', name: 'NPK 05-20-20', links: [{ rel: 'self', uri: `${BASE}/organizations/111/dryBlends/B1` }] }],
+        operators: [{ id: 'O1', name: 'João Silva' }, { id: 'O2', name: 'Pedro' }, { id: 'O3', name: 'Pedro' }],
+      };
+      const { provedor, envios } = redeDePlanos([], [], cadastro);
+      const plantio = await provedor.enviarPlano('org', { ...plano, linhaNome: null, variedade: 'bmx zeus', sementesPorHa: 300000, operadores: { '900': 'joão' } }, ERID);
+      expect(plantio).toMatchObject({ comInsumos: true, aviso: null });
+      expect(envios[0].operations[0].operationInputs[0]).toEqual({
+        operationProduct: { inputUri: `${BASE}/organizations/111/varieties/V1`, inputType: 'VARIETY', varietySelectionMode: 'USER_DEFINED' },
+        operationPrescription: { fixedRate: { valueAsDouble: 300000, unit: 'seeds1ha-1', vrDomainId: 'vrSeedRateSeedsTarget' } },
+      });
+      // "joão" só acha "João Silva" porque é o único que começa assim.
+      expect(envios[0].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1` }]);
+
+      await provedor.enviarPlano('org', { ...plano, linhaNome: null, operacao: 'pulverizacao', produto: 'Glifosato', doseProduto: 2.5 }, ERID);
+      expect(envios[1].operations[0].operationInputs).toEqual([
+        { operationProduct: { inputUri: `${BASE}/organizations/111/chemicals/Q1`, inputType: 'CHEMICAL', varietySelectionMode: 'NONE' }, operationPrescription: { fixedRate: { valueAsDouble: 2.5, unit: 'l1ha-1', vrDomainId: 'vrAppRateVolumeTarget' } } },
+      ]);
+      // Adubação: não está em fertilizantes, está nas misturas secas; sem dose vai só o produto.
+      await provedor.enviarPlano('org', { ...plano, linhaNome: null, operacao: 'adubacao', produto: 'NPK 05-20-20' }, ERID);
+      expect(envios[2].operations[0].operationInputs).toEqual([{ operationProduct: { inputUri: `${BASE}/organizations/111/dryBlends/B1`, inputType: 'DRY_BLEND', varietySelectionMode: 'NONE' } }]);
+
+      // Sem par: variedade que não existe (a taxa vai com "escolher depois"), arquivada e operador com nome repetido.
+      const semPar = await provedor.enviarPlano('org', { ...plano, linhaNome: null, variedade: 'Arquivada', sementesPorHa: 280000, operadores: { '900': 'Pedro' } }, ERID);
+      expect(semPar.aviso).toBe('Sem par no cadastro da John Deere desta fazenda (não existe lá ou o nome se repete): variedade "Arquivada", operador "Pedro". Foram só por extenso nas instruções.');
+      expect(envios[3].operations[0].operationInputs[0].operationProduct).toEqual({ inputUri: null, inputType: 'VARIETY', varietySelectionMode: 'EMBED_ALL' });
+      expect(envios[3].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55` }]);
+    });
+
+    it('cadastro que não abre: o plano vai sem variedade nem operador como dado e o aviso diz isso; recusado com operador, tenta sem', async () => {
+      const fechado = redeDePlanos([], [], { varieties: null });
+      const r = await fechado.provedor.enviarPlano('org', { ...plano, linhaNome: null, variedade: 'BMX Zeus' }, ERID);
+      expect(r.aviso).toContain('Não foi possível ler o cadastro');
+      expect(fechado.envios).toHaveLength(1);
+
+      const recusado = redeDePlanos([400], [], { operators: [{ id: 'O1', name: 'João' }] });
+      const r2 = await recusado.provedor.enviarPlano('org', { ...plano, linhaNome: null, cultura: 'Feijão', operadores: { '900': 'João' } }, ERID);
+      expect(r2).toMatchObject({ comMaquinas: true, comInsumos: false });
+      expect(r2.aviso).toBe('A John Deere não aceitou como dado do plano: operador. Ficou tudo por extenso nas instruções.');
+      expect(recusado.envios[0].workPlanAssignments[0]).toHaveProperty('operatorUri');
+      expect(recusado.envios[1].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55` }]);
+    });
+
     it('400 com cultura e taxa: tenta sem elas, mantendo máquina e linha, e avisa; 400 de novo: só talhão e operação', async () => {
       const umaVez = redeDePlanos([400]);
       const r = await umaVez.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
       expect(r).toMatchObject({ id: ERID, comMaquinas: true, comLinha: true, comInsumos: false });
-      expect(r.aviso).toBe('A John Deere não aceitou a cultura e a taxa de sementes como dado do plano: seguem escritas nas instruções.');
+      expect(r.aviso).toBe('A John Deere não aceitou como dado do plano: cultura, taxa de sementes. Ficou tudo por extenso nas instruções.');
       expect(umaVez.envios).toHaveLength(2);
       expect(umaVez.envios[1].operations[0].operationInputs).toEqual([]);
       expect(umaVez.envios[1].workPlanAssignments).toHaveLength(1);
@@ -525,7 +575,7 @@ describe('DeereProvedor: escrita', () => {
       const duasVezes = redeDePlanos([400, 400]);
       const r2 = await duasVezes.provedor.enviarPlano('org', plano, ERID);
       expect(r2).toMatchObject({ comMaquinas: false, comLinha: false, comInsumos: false });
-      expect(r2.aviso).toContain('a cultura como dado do plano: segue escrita');
+      expect(r2.aviso).toContain('não aceitou como dado do plano: cultura.');
       expect(r2.aviso).toContain('a máquina e a linha de guia');
       expect(duasVezes.envios).toHaveLength(3);
       expect(duasVezes.envios[2].workPlanAssignments).toEqual([]);

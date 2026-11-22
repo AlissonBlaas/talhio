@@ -66,6 +66,11 @@ export interface PlanoExterno {
   cultura: string;
   variedade: string;
   sementesPorHa?: number;
+  /** Nome do defensivo ou fertilizante, como foi escrito no plano, e a dose (L/ha na pulverização, kg/ha na adubação). */
+  produto?: string;
+  doseProduto?: number;
+  /** Operador de cada máquina (id da máquina -> nome), como está gravado na escala do dia em que o plano começa. */
+  operadores?: Record<string, string>;
   /** Ano do plano no Work Planner (o do dia em que começa). Sem ele, o ano de hoje. */
   ano?: number;
   /** Recado ao operador (até 255 caracteres): tudo por extenso (cultura, variedade, taxa, dose, operador), mesmo o que também vai como dado. */
@@ -83,7 +88,7 @@ export interface PlanoEnviado {
   /** As máquinas e a linha de guia entraram no plano? Falso = a John Deere recusou com elas e aceitou sem. */
   comMaquinas: boolean;
   comLinha: boolean;
-  /** A cultura e a taxa de sementes entraram como dado do plano? Ausente = o fornecedor não manda isso. */
+  /** Cultura, variedade, produto, taxa e operador entraram como dado do plano? Ausente = o fornecedor não manda isso. */
   comInsumos?: boolean;
   /** O que ficou de fora e por quê, em português, para mostrar a quem enviou. Nulo = foi tudo. */
   aviso: string | null;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DeereErro, type ProvedorMaquinas } from '@talhio/deere';
-import type { Maquina, Operacao, Plano, PlanoApagado, Talhao } from '@talhio/shared';
+import { ORDEM_DOS_TURNOS, type Maquina, type Operacao, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -104,7 +104,16 @@ export class PlanosService {
     if (!gravado) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Plano não encontrado' });
     const anteriores = await this.planos.envios(orgId, [id]);
     const ordemDeServico = `Talhio · ${tarefaDoPlano(gravado)} · ${gravado.dataInicio.split('-').reverse().join('/')}`;
-    const operadores = operadoresDoPlano(gravado.maquinaIds, await this.escalas.doDia(orgId, gravado.dataInicio), maquinas);
+    // Na ordem dos turnos, para o texto e o operador do plano saírem sempre iguais.
+    const escalaDoDia = (await this.escalas.doDia(orgId, gravado.dataInicio)).sort((x, y) => ORDEM_DOS_TURNOS.indexOf(x.turno) - ORDEM_DOS_TURNOS.indexOf(y.turno));
+    const operadores = operadoresDoPlano(gravado.maquinaIds, escalaDoDia, maquinas);
+    // No plano da John Deere cabe UM operador por máquina: o do dia todo ou, com turnos, o do primeiro turno.
+    const operadorDaMaquina = Object.fromEntries(
+      gravado.maquinaIds.flatMap((id) => {
+        const primeira = escalaDoDia.find((e) => e.maquinaId === id && e.operador.trim());
+        return primeira ? [[id, primeira.operador.trim()] as const] : [];
+      }),
+    );
 
     for (const talhaoId of gravado.talhaoIds) {
       const talhao = talhoes.find((t) => t.id === talhaoId);
@@ -130,6 +139,9 @@ export class PlanosService {
             cultura: gravado.cultura ?? '',
             variedade: gravado.variedade ?? '',
             ...(gravado.sementesPorHa ? { sementesPorHa: gravado.sementesPorHa } : {}),
+            ...(gravado.produto ? { produto: gravado.produto } : {}),
+            ...(gravado.doseProduto ? { doseProduto: gravado.doseProduto } : {}),
+            operadores: operadorDaMaquina,
             ano: Number(gravado.dataInicio.slice(0, 4)),
             instrucoes: instrucoesDoPlano(gravado, operadores),
             ordemDeServico,
