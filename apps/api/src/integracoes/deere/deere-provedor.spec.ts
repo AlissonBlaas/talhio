@@ -461,14 +461,15 @@ describe('DeereProvedor: escrita', () => {
 
     it('cria o plano com talhão, operação, ano, máquina (pelo id do equipamento), linha e instruções', async () => {
       const { provedor, envios } = redeDePlanos();
-      expect(await provedor.enviarPlano('org', plano, ERID)).toEqual({ id: ERID, comMaquinas: true, comLinha: true, aviso: null });
+      expect(await provedor.enviarPlano('org', plano, ERID)).toEqual({ id: ERID, comMaquinas: true, comLinha: true, comInsumos: true, aviso: null });
       expect(envios).toEqual([
         {
           erid: ERID,
           location: { fieldUri: `${BASE}/organizations/111/fields/T1` },
           workType: { representationDomainId: 'dtOperationClass', instanceDomainId: 'dtiSeeding' },
           year: 2026,
-          operations: [{ operationType: { representationDomainId: 'dtOperationClass', instanceDomainId: 'dtiSeeding' }, operationInputs: [] }],
+          // A cultura vai como dado (soja = SOYBEANS). Sem taxa de sementes no plano, não vai o item da variedade.
+          operations: [{ operationType: { representationDomainId: 'dtOperationClass', instanceDomainId: 'dtiSeeding' }, operationInputs: [{ operationProduct: { inputUri: `${BASE}/cropTypes/SOYBEANS`, inputType: 'CROP', varietySelectionMode: 'NONE' } }] }],
           // A máquina vai pelo id do EQUIPAMENTO (55), não pelo principalId (900) que o resto do Talhio usa.
           workPlanAssignments: [{ equipmentMachineUri: `${EQUIP}/equipment/55` }],
           guidanceSettings: {
@@ -498,14 +499,48 @@ describe('DeereProvedor: escrita', () => {
       expect(envios[0].workPlanAssignments).toEqual([]);
     });
 
-    it('recusado com máquina e linha (400 ou 403): tenta de novo só com talhão e operação e diz o que ficou de fora', async () => {
+    it('plantio com taxa: a variedade vai como "escolher depois" com a taxa, mais a cultura; cultura que não conhecemos e pulverização não levam dado', async () => {
+      const { provedor, envios } = redeDePlanos();
+      expect(await provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID)).toMatchObject({ comInsumos: true, aviso: null });
+      expect(envios[0].operations[0].operationInputs).toEqual([
+        { operationProduct: { inputUri: null, inputType: 'VARIETY', varietySelectionMode: 'EMBED_ALL' }, operationPrescription: { fixedRate: { valueAsDouble: 300000, unit: 'seeds1ha-1', vrDomainId: 'vrSeedRateSeedsTarget' } } },
+        { operationProduct: { inputUri: `${BASE}/cropTypes/SOYBEANS`, inputType: 'CROP', varietySelectionMode: 'NONE' } },
+      ]);
+      expect(await provedor.enviarPlano('org', { ...plano, cultura: 'Feijão' }, ERID)).toMatchObject({ comInsumos: false, aviso: null });
+      await provedor.enviarPlano('org', { ...plano, operacao: 'pulverizacao', sementesPorHa: 300000 }, ERID);
+      await provedor.enviarPlano('org', { ...plano, operacao: 'colheita', cultura: 'milho ' }, ERID);
+      expect(envios.slice(1).map((e) => e.operations[0].operationInputs)).toEqual([[], [], [{ operationProduct: { inputUri: `${BASE}/cropTypes/CORN_WET`, inputType: 'CROP', varietySelectionMode: 'NONE' } }]]);
+    });
+
+    it('400 com cultura e taxa: tenta sem elas, mantendo máquina e linha, e avisa; 400 de novo: só talhão e operação', async () => {
+      const umaVez = redeDePlanos([400]);
+      const r = await umaVez.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
+      expect(r).toMatchObject({ id: ERID, comMaquinas: true, comLinha: true, comInsumos: false });
+      expect(r.aviso).toBe('A John Deere não aceitou a cultura e a taxa de sementes como dado do plano: seguem escritas nas instruções.');
+      expect(umaVez.envios).toHaveLength(2);
+      expect(umaVez.envios[1].operations[0].operationInputs).toEqual([]);
+      expect(umaVez.envios[1].workPlanAssignments).toHaveLength(1);
+      expect(umaVez.envios[1]).toHaveProperty('guidanceSettings');
+
+      const duasVezes = redeDePlanos([400, 400]);
+      const r2 = await duasVezes.provedor.enviarPlano('org', plano, ERID);
+      expect(r2).toMatchObject({ comMaquinas: false, comLinha: false, comInsumos: false });
+      expect(r2.aviso).toContain('a cultura como dado do plano: segue escrita');
+      expect(r2.aviso).toContain('a máquina e a linha de guia');
+      expect(duasVezes.envios).toHaveLength(3);
+      expect(duasVezes.envios[2].workPlanAssignments).toEqual([]);
+    });
+
+    it('recusado com máquina e linha (400 sem dado de cultura, ou 403): tenta de novo só com talhão e operação e diz o que ficou de fora', async () => {
       for (const status of [400, 403]) {
+        // No 403 (licença, permissão) tirar a cultura não resolve: vai direto ao mais simples, mesmo com cultura.
         const { provedor, envios, registros } = redeDePlanos([status]);
-        const r = await provedor.enviarPlano('org', plano, ERID);
+        const r = await provedor.enviarPlano('org', status === 400 ? { ...plano, cultura: 'Feijão' } : plano, ERID);
         expect(r).toMatchObject({ id: ERID, comMaquinas: false, comLinha: false });
         expect(r.aviso).toContain('a máquina e a linha de guia');
         expect(envios).toHaveLength(2);
         expect(envios[1].workPlanAssignments).toEqual([]);
+        expect(envios[1].operations[0].operationInputs).toEqual([]);
         expect(envios[1]).not.toHaveProperty('guidanceSettings');
         expect(envios[1].erid).toBe(ERID);
         // O motivo que a John Deere mandou no 400 fica no log.
@@ -514,7 +549,7 @@ describe('DeereProvedor: escrita', () => {
     });
 
     it('recusado também sem nada: o erro sobe; 409 (mesmo erid) conta como já enviado', async () => {
-      const recusado = redeDePlanos([400, 400]);
+      const recusado = redeDePlanos([400, 400, 400]);
       await expect(recusado.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ status: 400 });
       const semAcesso = redeDePlanos([403, 403]);
       await expect(semAcesso.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ codigo: 'DEERE_SEM_ACESSO' });

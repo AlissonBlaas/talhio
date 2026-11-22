@@ -20,20 +20,40 @@ export function tarefaDoPlano(plano: Pick<DadosDoPlano, 'operacao' | 'cultura'>)
 const numero = (valor: number) => valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
 /**
- * O recado que o operador lê no monitor (até 255 caracteres): a tarefa e, por extenso, o que o Talhio não consegue
- * mandar como dado estruturado (variedade, taxa de sementes, produto e dose), mais o recado de quem planejou.
+ * O recado que o operador lê no monitor (até 255 caracteres): a tarefa e, por extenso, variedade, taxa de sementes,
+ * produto e dose (nem tudo vai como dado do plano, e o que vai pode ser recusado), quem está escalado nas máquinas
+ * no dia em que o plano começa e o recado de quem planejou.
  */
-export function instrucoesDoPlano(plano: Pick<DadosDoPlano, 'operacao' | 'cultura' | 'variedade' | 'sementesPorHa' | 'espacamentoCm' | 'produto' | 'doseProduto' | 'recado'>): string {
+export function instrucoesDoPlano(
+  plano: Pick<DadosDoPlano, 'operacao' | 'cultura' | 'variedade' | 'sementesPorHa' | 'espacamentoCm' | 'produto' | 'doseProduto' | 'recado'>,
+  operadores: string | null = null,
+): string {
   const partes = [
     tarefaDoPlano(plano),
     plano.variedade ? `Variedade ${plano.variedade}` : null,
     plano.sementesPorHa ? `${numero(plano.sementesPorHa)} sementes/ha` : null,
     plano.espacamentoCm ? `Espaçamento ${numero(plano.espacamentoCm)} cm` : null,
     plano.produto ? `${plano.produto}${plano.doseProduto ? ` ${numero(plano.doseProduto)} ${plano.operacao === 'pulverizacao' ? 'L/ha' : 'kg/ha'}` : ''}` : null,
+    operadores,
     plano.recado,
   ].filter(Boolean);
   const texto = partes.join('. ');
   return texto.length > 255 ? `${texto.slice(0, 254)}…` : texto;
+}
+
+/**
+ * "Operador: João" ou "Operadores: João (Trator 24), Pedro e Ana (Trator 29)": só quem está GRAVADO na escala do dia
+ * para as máquinas do plano (sugestão não confirmada não entra). Nulo = ninguém escalado.
+ */
+export function operadoresDoPlano(maquinaIds: string[], escala: { maquinaId: string; operador: string }[], maquinas: Pick<Maquina, 'id' | 'nome'>[]): string | null {
+  const porMaquina = maquinaIds.flatMap((id) => {
+    const nomes = [...new Set(escala.filter((e) => e.maquinaId === id).map((e) => e.operador.trim()).filter(Boolean))];
+    return nomes.length > 0 ? [{ nomes: nomes.join(' e '), quantos: nomes.length, maquina: maquinas.find((m) => m.id === id)?.nome ?? null }] : [];
+  });
+  if (porMaquina.length === 0) return null;
+  if (maquinaIds.length === 1) return `${porMaquina[0]!.quantos > 1 ? 'Operadores' : 'Operador'}: ${porMaquina[0]!.nomes}`;
+  const lista = porMaquina.map((p) => (p.maquina ? `${p.nomes} (${p.maquina})` : p.nomes)).join(', ');
+  return `${porMaquina.length > 1 || porMaquina[0]!.quantos > 1 ? 'Operadores' : 'Operador'}: ${lista}`;
 }
 
 /** O que dizer a quem enviou quando a John Deere recusa o plano de um talhão. O motivo técnico fica só no log. */
@@ -84,6 +104,7 @@ export class PlanosService {
     if (!gravado) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Plano não encontrado' });
     const anteriores = await this.planos.envios(orgId, [id]);
     const ordemDeServico = `Talhio · ${tarefaDoPlano(gravado)} · ${gravado.dataInicio.split('-').reverse().join('/')}`;
+    const operadores = operadoresDoPlano(gravado.maquinaIds, await this.escalas.doDia(orgId, gravado.dataInicio), maquinas);
 
     for (const talhaoId of gravado.talhaoIds) {
       const talhao = talhoes.find((t) => t.id === talhaoId);
@@ -110,7 +131,7 @@ export class PlanosService {
             variedade: gravado.variedade ?? '',
             ...(gravado.sementesPorHa ? { sementesPorHa: gravado.sementesPorHa } : {}),
             ano: Number(gravado.dataInicio.slice(0, 4)),
-            instrucoes: instrucoesDoPlano(gravado),
+            instrucoes: instrucoesDoPlano(gravado, operadores),
             ordemDeServico,
             // A linha AB própria do talhão (a mais nova), se foi criada no Talhio.
             linhaNome: linhas.filter((l) => l.talhaoId === talhaoId).at(-1)?.nome ?? null,

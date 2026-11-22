@@ -169,7 +169,7 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
             ) : null}
 
             <Pressable accessibilityRole="button" disabled={salvando} onPress={salvar} style={[styles.botao, salvando && styles.botaoEsperando]}>
-              <Icone nome="enviar" cor={cores.sobreMilho} tamanho={18} espessura={2.2} />
+              <Icone nome="confere" cor={cores.sobreMilho} tamanho={18} espessura={2.2} />
               <Text style={styles.botaoTexto}>{salvando ? 'Salvando...' : 'Salvar plano'}</Text>
             </Pressable>
           </>

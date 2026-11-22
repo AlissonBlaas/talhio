@@ -68,7 +68,7 @@ export interface PlanoExterno {
   sementesPorHa?: number;
   /** Ano do plano no Work Planner (o do dia em que começa). Sem ele, o ano de hoje. */
   ano?: number;
-  /** Recado ao operador (até 255 caracteres): é onde vão cultura, variedade, taxa e dose, por extenso. */
+  /** Recado ao operador (até 255 caracteres): tudo por extenso (cultura, variedade, taxa, dose, operador), mesmo o que também vai como dado. */
   instrucoes?: string;
   /** Agrupa no Work Planner os planos de vários talhões que são o mesmo trabalho (até 255 caracteres). */
   ordemDeServico?: string;
@@ -83,6 +83,8 @@ export interface PlanoEnviado {
   /** As máquinas e a linha de guia entraram no plano? Falso = a John Deere recusou com elas e aceitou sem. */
   comMaquinas: boolean;
   comLinha: boolean;
+  /** A cultura e a taxa de sementes entraram como dado do plano? Ausente = o fornecedor não manda isso. */
+  comInsumos?: boolean;
   /** O que ficou de fora e por quê, em português, para mostrar a quem enviou. Nulo = foi tudo. */
   aviso: string | null;
 }

@@ -11,7 +11,7 @@ import { TalhoesRepository } from '../talhoes/talhoes.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { PlanosRepository } from './planos.repository.js';
-import { instrucoesDoPlano, PlanosService } from './planos.service.js';
+import { instrucoesDoPlano, operadoresDoPlano, PlanosService } from './planos.service.js';
 
 // Meio-dia em Brasília de 10/11/2026.
 const AGORA = new Date('2026-11-10T15:00:00.000Z');
@@ -81,6 +81,17 @@ describe('PlanosService', () => {
       expect(instrucoesDoPlano(base)).toBe('Plantio de soja. Variedade BMX Zeus. 300.000 sementes/ha. Espaçamento 45 cm. Começar pela cabeceira norte');
       expect(instrucoesDoPlano({ ...base, operacao: 'pulverizacao', cultura: null, variedade: null, sementesPorHa: null, espacamentoCm: null, produto: 'Glifosato', doseProduto: 2.5, recado: null })).toBe('Pulverização. Glifosato 2,5 L/ha');
       expect(instrucoesDoPlano({ ...base, recado: 'x'.repeat(300) })).toHaveLength(255);
+    });
+
+    it('o operador escalado no dia do plano vai nas instruções, antes do recado; sem escala gravada não vai nada', () => {
+      const maquinas = [{ id: 'a', nome: 'Trator 24' }, { id: 'b', nome: 'Trator 29' }];
+      expect(operadoresDoPlano(['a'], [], maquinas)).toBeNull();
+      expect(operadoresDoPlano(['a'], [{ maquinaId: 'a', operador: 'João' }, { maquinaId: 'b', operador: 'Outro' }], maquinas)).toBe('Operador: João');
+      expect(operadoresDoPlano(['a'], [{ maquinaId: 'a', operador: 'João' }, { maquinaId: 'a', operador: 'Ana' }, { maquinaId: 'a', operador: 'João' }], maquinas)).toBe('Operadores: João e Ana');
+      expect(operadoresDoPlano(['a', 'b'], [{ maquinaId: 'a', operador: 'João' }, { maquinaId: 'b', operador: 'Pedro' }], maquinas)).toBe('Operadores: João (Trator 24), Pedro (Trator 29)');
+      expect(operadoresDoPlano(['a', 'b'], [{ maquinaId: 'b', operador: 'Pedro' }], maquinas)).toBe('Operador: Pedro (Trator 29)');
+      const base = { operacao: 'colheita' as const, cultura: 'Soja', variedade: null, sementesPorHa: null, espacamentoCm: null, produto: null, doseProduto: null, recado: 'Cuidado com a sanga' };
+      expect(instrucoesDoPlano(base, 'Operador: João')).toBe('Colheita de soja. Operador: João. Cuidado com a sanga');
     });
 
     it('cria um plano por talhão, com o erid guardado; repetir o envio não cria outro', async () => {

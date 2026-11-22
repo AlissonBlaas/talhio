@@ -653,6 +653,11 @@ async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R
  */
 /** Tipo de trabalho do Work Planner para cada operação do Talhio (adubação e pulverização são "Application"). */
 const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest' } as const;
+/**
+ * Nome da cultura no cadastro da John Deere (`/cropTypes/{nome}`). Só entram as que temos segurança do nome; cultura
+ * fora daqui segue só por extenso nas instruções. Conferir com `GET /cropTypes` quando a John Deere liberar a rota.
+ */
+const CULTURA_NA_DEERE: Record<string, string> = { soja: 'SOYBEANS', milho: 'CORN_WET' };
 
 export class DeereProvedor implements ProvedorMaquinas {
   private readonly cliente: ClienteDeere;
@@ -1712,10 +1717,13 @@ export class DeereProvedor implements ProvedorMaquinas {
    * Cria o plano no Work Planner do Operations Center (Work Plans API, `POST /organizations/{org}/workPlans`, escopo
    * `work2`). De lá a fazenda o transfere ao monitor Geração 4 ou G5, e o operador confirma ao chegar no talhão.
    * Vai o talhão, o tipo de operação, o ano, as máquinas, a linha de guia (se houver UMA com o mesmo nome no talhão) e
-   * as instruções por extenso. Produto, variedade e taxa NÃO vão como dado estruturado: a API exige o id deles no
-   * cadastro da fazenda, que o Talhio não tem. `chave` é o `erid` (GUID): repetir devolve 409 e conta como já enviado.
-   * Se a John Deere recusa o plano com máquinas ou linha (400 ou 403: licença de transferência, id que ela não
-   * aceita), tenta de novo só com talhão e operação e diz o que ficou de fora.
+   * as instruções por extenso. Como dado do plano vão a cultura (plantio e colheita, só soja e milho por enquanto) e,
+   * no plantio, a taxa de sementes com a variedade em "escolher depois" (`EMBED_ALL`): o operador escolhe a variedade
+   * no monitor. Variedade pelo nome, produto e dose NÃO vão como dado: a API exige o id deles no cadastro da fazenda
+   * (rotas de Produtos, ainda não liberadas). `chave` é o `erid` (GUID): repetir devolve 409 e conta como já enviado.
+   * Recusa em etapas, para o plano chegar o mais completo possível: 400 com cultura/taxa tenta sem elas (mantendo
+   * máquinas e linha); recusado de novo (ou 403: licença de transferência, id que ela não aceita), tenta só com
+   * talhão e operação. O aviso diz o que ficou de fora.
    */
   async enviarPlano(orgId: string, plano: PlanoExterno, chave: string): Promise<PlanoEnviado> {
     const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, plano.talhaoId));
@@ -1738,38 +1746,58 @@ export class DeereProvedor implements ProvedorMaquinas {
       if (iguais.length === 1) linha = `${campo}/guidanceLines/${encodeURIComponent(String(iguais[0]!.id))}`;
     }
 
-    const corpo = (completo: boolean) => ({
+    const cultura = plano.operacao === 'plantio' || plano.operacao === 'colheita' ? CULTURA_NA_DEERE[plano.cultura.trim().toLowerCase()] : undefined;
+    const insumos: unknown[] = [];
+    if (plano.operacao === 'plantio' && plano.sementesPorHa && plano.sementesPorHa > 0) {
+      insumos.push({
+        operationProduct: { inputUri: null, inputType: 'VARIETY', varietySelectionMode: 'EMBED_ALL' },
+        operationPrescription: { fixedRate: { valueAsDouble: plano.sementesPorHa, unit: 'seeds1ha-1', vrDomainId: 'vrSeedRateSeedsTarget' } },
+      });
+    }
+    if (cultura) insumos.push({ operationProduct: { inputUri: `${base}/cropTypes/${cultura}`, inputType: 'CROP', varietySelectionMode: 'NONE' } });
+
+    const corpo = (comInsumos: boolean, comExtras: boolean) => ({
       erid: chave,
       location: { fieldUri: campo },
       workType: tipo,
       year: plano.ano ?? new Date().getFullYear(),
-      operations: [{ operationType: tipo, operationInputs: [] }],
-      workPlanAssignments: completo ? maquinas.map((uri) => ({ equipmentMachineUri: uri })) : [],
-      ...(completo && linha
+      operations: [{ operationType: tipo, operationInputs: comInsumos ? insumos : [] }],
+      workPlanAssignments: comExtras ? maquinas.map((uri) => ({ equipmentMachineUri: uri })) : [],
+      ...(comExtras && linha
         ? { guidanceSettings: { preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: linha }, includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: linha }] } }
         : {}),
       workOrder: (plano.ordemDeServico ?? '').slice(0, 255),
       instructions: (plano.instrucoes ?? '').slice(0, 255),
     });
-    const jaExiste = (erro: unknown) => erro instanceof DeereErro && erro.status === 409;
+    const temInsumos = insumos.length > 0;
     const temExtras = maquinas.length > 0 || linha !== null;
     const semMaquina = plano.maquinaIds.length > maquinas.length ? 'Uma das máquinas não foi encontrada no cadastro de equipamentos da John Deere e ficou fora do plano.' : null;
-
-    try {
-      await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, corpo(true));
-      return { id: chave, comMaquinas: maquinas.length > 0, comLinha: linha !== null, aviso: semMaquina };
-    } catch (erro) {
-      // O mesmo erid já está na organização: o plano foi criado num envio anterior.
-      if (jaExiste(erro)) return { id: chave, comMaquinas: maquinas.length > 0, comLinha: linha !== null, aviso: null };
-      if (!(erro instanceof DeereErro) || !temExtras || (erro.status !== 400 && erro.status !== 403)) throw erro;
-    }
-    try {
-      await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, corpo(false));
-    } catch (erro) {
-      if (!jaExiste(erro)) throw erro;
-    }
+    const semInsumos = `A John Deere não aceitou ${[cultura ? 'a cultura' : null, insumos.length > (cultura ? 1 : 0) ? 'a taxa de sementes' : null].filter(Boolean).join(' e ')} como dado do plano: ${insumos.length > 1 ? 'seguem escritas' : 'segue escrita'} nas instruções.`;
     const fora = [maquinas.length > 0 ? 'a máquina' : null, linha ? 'a linha de guia' : null].filter(Boolean).join(' e ');
-    return { id: chave, comMaquinas: false, comLinha: false, aviso: `A John Deere não aceitou ${fora} neste plano. Ele foi criado só com o talhão e a operação: complete no Work Planner do Operations Center.` };
+    const semExtras = `A John Deere não aceitou ${fora} neste plano. Ele foi criado só com o talhão e a operação: complete no Work Planner do Operations Center.`;
+    const juntar = (...avisos: (string | null)[]) => avisos.filter(Boolean).join(' ') || null;
+
+    // Do mais completo ao mais simples. Cada tentativa só existe se tira alguma coisa da anterior.
+    const tentativas = [
+      { comInsumos: temInsumos, comExtras: temExtras, aviso: semMaquina },
+      ...(temInsumos ? [{ comInsumos: false, comExtras: temExtras, aviso: juntar(semInsumos, semMaquina) }] : []),
+      ...(temExtras ? [{ comInsumos: false, comExtras: false, aviso: juntar(temInsumos ? semInsumos : null, semExtras) }] : []),
+    ];
+    for (const [i, tentativa] of tentativas.entries()) {
+      const resultado = { id: chave, comMaquinas: tentativa.comExtras && maquinas.length > 0, comLinha: tentativa.comExtras && linha !== null, comInsumos: tentativa.comInsumos, aviso: tentativa.aviso };
+      try {
+        await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, corpo(tentativa.comInsumos, tentativa.comExtras));
+        return resultado;
+      } catch (erro) {
+        // O mesmo erid já está na organização: o plano foi criado num envio anterior (não sabemos com o quê).
+        if (erro instanceof DeereErro && erro.status === 409) return { ...resultado, aviso: i === 0 ? null : resultado.aviso };
+        const ultima = i === tentativas.length - 1;
+        if (ultima || !(erro instanceof DeereErro) || (erro.status !== 400 && erro.status !== 403)) throw erro;
+        // 403 é permissão ou licença de transferência da máquina: tirar cultura e taxa não resolve, vai direto ao mais simples.
+        if (erro.status === 403 && temInsumos && temExtras && i === 0) tentativas.splice(1, 1);
+      }
+    }
+    throw new Error('envio do plano sem tentativa');
   }
 
   /**
