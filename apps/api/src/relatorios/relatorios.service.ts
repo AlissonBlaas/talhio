@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional, Logger } from '@nestjs/common';
 import { somarCoberturas, type AtividadeDiariaExterna, type ProvedorMaquinas } from '@talhio/deere';
 import type { Operacao, Periodo, Relatorio } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
@@ -63,6 +63,8 @@ const PLANO_QUE_IMPORTA_DIAS = 90;
 
 @Injectable()
 export class RelatoriosService {
+  private readonly log = new Logger('Relatorio');
+
   constructor(
     @Inject(PROVEDOR_MAQUINAS) private readonly provedor: ProvedorMaquinas,
     @Inject(MaquinasService) private readonly maquinas: MaquinasService,
@@ -99,11 +101,21 @@ export class RelatoriosService {
   private async calcular(orgId: string, periodo: Periodo, data: string | undefined, agora: Date, maquinaIds?: string[]): Promise<Relatorio> {
     const hoje = diaLocal(agora);
     const { atuais, anteriores, emAndamento } = intervalosDo(periodo, data ?? hoje, hoje);
+    // Quanto cada parte demora, para o log dizer onde o relatório gasta o tempo (o Alisson: "tem que ser rápido").
+    const partes: string[] = [];
+    let marca = Date.now();
+    const comeco = marca;
+    const medir = (nome: string) => {
+      const agoraMs = Date.now();
+      partes.push(`${nome} ${agoraMs - marca}`);
+      marca = agoraMs;
+    };
     const todas = await this.maquinas.listar(orgId, agora);
     const maquinas = maquinaIds ? todas.filter((m) => maquinaIds.includes(m.id)) : todas;
     if (maquinaIds && maquinas.length === 0) throw new NotFoundException({ codigo: 'MAQUINA_NAO_ENCONTRADA', mensagem: 'Nenhuma das máquinas escolhidas existe nesta fazenda.' });
     const nomeDaFazenda = this.provedor.nomeDaFazenda ? await this.provedor.nomeDaFazenda(orgId) : (await this.provedor.resumoDaFazenda(orgId)).nome;
 
+    medir('máquinas');
     const diasDe = (maquinaId: string, lista: string[]) => Promise.all(lista.map(async (dia) => leituraPossivel(await this.provedor.atividadeNoDia(orgId, maquinaId, dia))));
     const semLeitura = new Map<string, MarchaLenta>();
     const [porMaquina, planos, ociosoAtual, ociosoAnterior, ajustes, escalados, ociosoPorDia] = await Promise.all([
@@ -208,6 +220,7 @@ export class RelatoriosService {
       }))
       .sort((a, b) => b.horas - a.horas || b.areaHa - a.areaHa || a.operador.localeCompare(b.operador));
 
+    medir('atividade, diesel e escala');
     // Por turno: soma, de todas as máquinas, os dias que têm o caminho separado por turno.
     const turnos = new Map<'manha' | 'tarde' | 'noite', { dias: number; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }>();
     if (this.provedor.usoPorTurnoNoDia) {
@@ -242,6 +255,7 @@ export class RelatoriosService {
         };
       });
 
+    medir('turnos');
     // Cobertura dos talhões (união do chão coberto no período) e planejado contra realizado, só das máquinas do relatório.
     let coberturaDosTalhoes: Relatorio['coberturaDosTalhoes'] = [];
     let andamentoDosPlanos: Relatorio['andamentoDosPlanos'] = [];
@@ -310,12 +324,15 @@ export class RelatoriosService {
         .filter((p) => p.planejadaHa > 0);
     }
 
+    medir('cobertura e planos');
     const porDia = await Promise.all(
       atuais.map(async (dia) => {
         const total = (await Promise.all(maquinas.map(async (m) => leituraPossivel(await this.provedor.atividadeNoDia(orgId, m.id, dia))))).reduce(somar, ZERO);
         return { dia, areaHa: arredondar(total.areaHa), horas: arredondar(total.horas), paradoMin: Math.round(total.paradoMin), litros: total.combustivelL > 0 ? Math.round(total.combustivelL) : null };
       }),
     );
+    medir('dia a dia');
+    this.log.log(`${periodo} até ${atuais.at(-1)}${maquinaIds ? `, ${maquinas.length} máquina(s)` : ''}: ${Date.now() - comeco} ms (${partes.join(', ')})`);
     const atual = porMaquina.map((m) => m.atual).reduce(somar, ZERO);
     const anterior = porMaquina.map((m) => m.anterior).reduce(somar, ZERO);
     const maisParada = [...porMaquina].sort((a, b) => b.atual.paradoMin - a.atual.paradoMin)[0];

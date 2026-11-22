@@ -5,8 +5,6 @@ import { BarraAnimada, Surgir } from '@/shared/components/animacoes';
 import { horasMinutos, litros } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
 
-import { comparacao } from '../textos';
-
 const semTipo = (nome: string) => nome.replace(/^(Trator|Pulverizador|Colheitadeira)\s+/, '');
 const numero = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
 const reais = (valor: number, casas = 0) => `R$ ${numero(valor, casas)}`;
@@ -25,19 +23,16 @@ export function CartaoDiesel({ relatorio }: { relatorio: Relatorio }) {
   const temMarchaLenta = marchaLenta.litrosOciosos !== null && marchaLenta.litrosOciosos > 0;
   const { consumoLPorHa } = relatorio.indicadores;
   // Com o preço do diesel informado, o destaque é o custo em reais e a medida vai embaixo (pedido do Alisson). Sem
-  // preço, a caixa mostra só a medida. A comparação é a mesma dos cartões de cima: contra o dia, os 7 dias ou o mês
-  // anterior. O custo varia igual aos litros (o preço é um só), então a comparação dos litros vale para os dois.
-  const { periodo } = relatorio;
+  // preço, a caixa mostra só a medida. Sem comparação com o período anterior aqui (o Alisson pediu para tirar).
   const numeros = [
     ...(totalDeLitros.valor !== null
-      ? [{ rotulo: 'Diesel', ...(custo.diesel !== null ? { valor: reais(custo.diesel), unidade: litros(totalDeLitros.valor) } : { valor: litros(totalDeLitros.valor), unidade: 'no período' }), variacao: comparacao(totalDeLitros, periodo, true) }]
+      ? [{ rotulo: 'Diesel', ...(custo.diesel !== null ? { valor: reais(custo.diesel), unidade: litros(totalDeLitros.valor) } : { valor: litros(totalDeLitros.valor), unidade: 'no período' }) }]
       : []),
     ...(consumoLPorHa.valor !== null
-      ? [{ rotulo: 'Por hectare', ...(custo.porHectare !== null ? { valor: reais(custo.porHectare, 2), unidade: `${numero(consumoLPorHa.valor, 1)} L de diesel` } : { valor: `${numero(consumoLPorHa.valor, 1)} L`, unidade: 'de diesel' }), variacao: comparacao(consumoLPorHa, periodo, true) }]
+      ? [{ rotulo: 'Por hectare', ...(custo.porHectare !== null ? { valor: reais(custo.porHectare, 2), unidade: `${numero(consumoLPorHa.valor, 1)} L de diesel` } : { valor: `${numero(consumoLPorHa.valor, 1)} L`, unidade: 'de diesel' }) }]
       : []),
-    ...(rendimento.valor !== null ? [{ rotulo: 'Rendimento', valor: `${numero(rendimento.valor, 1)} ha`, unidade: 'por hora', variacao: comparacao(rendimento, periodo) }] : []),
+    ...(rendimento.valor !== null ? [{ rotulo: 'Rendimento', valor: `${numero(rendimento.valor, 1)} ha`, unidade: 'por hora' }] : []),
   ];
-  const paradaContra = comparacao({ valor: marchaLenta.litrosOciosos, anterior: marchaLenta.litrosOciososAnterior }, periodo, true);
   if (!temMarchaLenta && numeros.length === 0) return null;
   const maior = Math.max(1, ...paradas.map((m) => m.litrosOciosos ?? 0));
   const semPreco = relatorio.precoDoDiesel === null && (temMarchaLenta || totalDeLitros.valor !== null);
@@ -57,11 +52,6 @@ export function CartaoDiesel({ relatorio }: { relatorio: Relatorio }) {
                     {n.valor}
                   </Text>
                   <Text style={styles.unidade}>{n.unidade}</Text>
-                  {n.variacao ? (
-                    <Text style={[styles.variacao, { color: n.variacao.bom ? cores.sucesso : cores.perigoTexto }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-                      {n.variacao.texto}
-                    </Text>
-                  ) : null}
                 </View>
               ))}
             </View>
@@ -85,7 +75,6 @@ export function CartaoDiesel({ relatorio }: { relatorio: Relatorio }) {
             {marchaLenta.horasOciosas !== null ? `, em ${horasMinutos(marchaLenta.horasOciosas)}` : ''}.
             {marchaLenta.parteDoConsumoPct !== null ? ` É ${marchaLenta.parteDoConsumoPct}% do diesel.` : ''}
           </Text>
-          {paradaContra ? <Text style={[styles.variacao, { color: paradaContra.bom ? cores.sucesso : cores.perigoTexto }]}>{paradaContra.texto}</Text> : null}
           {visiveis.length > 1 ? (
             <View style={styles.bloco}>
               <Text style={styles.rotulo}>Quem mais gastou assim</Text>
@@ -117,7 +106,6 @@ const styles = StyleSheet.create({
   caixa: { flex: 1, backgroundColor: cores.fundo, borderRadius: 18, paddingVertical: 12, paddingHorizontal: 12, gap: 2 },
   rotulo: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 17, color: cores.textoSuave },
   numero: { fontFamily: fontes.titulo, fontSize: 22, lineHeight: 28, color: cores.texto },
-  variacao: { fontFamily: fontes.semi, fontSize: 12, lineHeight: 16, marginTop: 2 },
   unidade: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 16, color: cores.textoSuave },
   frase: { fontFamily: fontes.regular, fontSize: 16, lineHeight: 24, color: cores.texto },
   forte: { fontFamily: fontes.titulo, fontSize: 18, color: cores.texto },
