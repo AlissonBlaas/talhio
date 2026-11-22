@@ -136,6 +136,21 @@ export const escalas = pgTable(
 );
 
 /**
+ * Talhão importado de arquivo (KML, pasta do monitor) que foi criado também na John Deere: o id dele no Talhio e o id
+ * da cópia lá. Os talhões desenhados no app guardam isso na própria linha (`talhoes.deere_id`).
+ */
+export const talhoesDeArquivoNaDeere = pgTable(
+  'talhoes_de_arquivo_na_deere',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    talhaoId: text('talhao_id').notNull(),
+    deereId: text('deere_id').notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.talhaoId] })],
+);
+
+/**
  * O envio de um plano à John Deere, talhão a talhão (lá é um plano por talhão). `erid` é o id do plano no Work
  * Planner, criado ANTES do primeiro envio e reusado em toda nova tentativa: é o que impede plano em dobro.
  */

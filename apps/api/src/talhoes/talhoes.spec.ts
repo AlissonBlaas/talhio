@@ -49,6 +49,48 @@ describe('talhão desenhado no app e a John Deere', () => {
     expect((await talhoes.listar(ORG)).filter((t) => t.nome === 'Vai para a Deere').map((t) => t.id)).toEqual([talhao.id]);
   });
 
+  it('criar na John Deere depois: talhão do app que estava só no Talhio ganha a cópia, e repetir não cria outra', async () => {
+    const talhao = await talhoes.criar(ORG, NovoTalhaoSchema.parse({ nome: 'Depois', contorno: quadrado(30) }));
+    expect(await talhoes.idNaDeere(ORG, talhao.id)).toBeNull();
+    const antes = provedor.talhoesEnviados.length;
+    expect(await talhoes.criarNaDeere(ORG, talhao.id)).toMatchObject({ id: talhao.id, naDeere: true });
+    expect(provedor.talhoesEnviados).toHaveLength(antes + 1);
+    expect(await talhoes.idNaDeere(ORG, talhao.id)).toBe(provedor.talhoesEnviados.at(-1)!.id);
+    await talhoes.criarNaDeere(ORG, talhao.id);
+    expect(provedor.talhoesEnviados).toHaveLength(antes + 1);
+    await expect(talhoes.criarNaDeere(ORG, 'nao-existe')).rejects.toMatchObject({ status: 404 });
+    await expect(talhoes.criarNaDeere('outra-org', talhao.id)).rejects.toMatchObject({ status: 404 });
+    // Talhão que já veio da John Deere não é criado de novo.
+    const daDeere = (await talhoes.listar(ORG)).find((t) => !t.doApp && !t.deArquivo)!;
+    await expect(talhoes.criarNaDeere(ORG, daDeere.id)).rejects.toMatchObject({ status: 409, response: { codigo: 'TALHAO_JA_NA_DEERE' } });
+  });
+
+  it('talhão de arquivo: sem cópia não tem para onde mandar; criado lá, segue com o id do Talhio mesmo quando o provedor passa a entregar só o de lá', async () => {
+    const original = provedor.listarTalhoes.bind(provedor);
+    const doArquivo = { id: 'kml-varzea', nome: 'Várzea', areaHa: 4, cultura: null, contorno: quadrado(50).coordinates[0]!, deArquivo: true };
+    provedor.listarTalhoes = async () => [...(await original()), doArquivo];
+    expect((await talhoes.listar(ORG)).find((t) => t.id === 'kml-varzea')).toMatchObject({ deArquivo: true, naDeere: false });
+    expect(await talhoes.idNaDeere(ORG, 'kml-varzea')).toBeNull();
+
+    expect(await talhoes.criarNaDeere(ORG, 'kml-varzea')).toMatchObject({ id: 'kml-varzea', naDeere: true });
+    const deereId = provedor.talhoesEnviados.at(-1)!.id;
+    expect(await talhoes.idNaDeere(ORG, 'kml-varzea')).toBe(deereId);
+    // Enquanto o provedor entrega os dois (o do arquivo e a cópia de lá), a cópia fica escondida.
+    provedor.listarTalhoes = async () => [...(await original()), doArquivo, { ...doArquivo, id: deereId, deArquivo: undefined }];
+    let lista = await talhoes.listar(ORG);
+    expect(lista.filter((t) => t.nome === 'Várzea')).toMatchObject([{ id: 'kml-varzea', deArquivo: true, naDeere: true }]);
+    // Quando o de lá ganha contorno, o provedor entrega só ele (mesmo nome): continua aparecendo como o do Talhio.
+    provedor.listarTalhoes = async () => [...(await original()), { ...doArquivo, id: deereId, deArquivo: undefined }];
+    lista = await talhoes.listar(ORG);
+    expect(lista.filter((t) => t.nome === 'Várzea')).toMatchObject([{ id: 'kml-varzea', deArquivo: true, naDeere: true }]);
+    expect(await talhoes.idNaDeere(ORG, 'kml-varzea')).toBe(deereId);
+    // A linha AB desse talhão agora vai para o id de lá.
+    const linha = await linhas.criar(ORG, { nome: 'L-varzea', talhaoId: 'kml-varzea', a: { lat: 0, lng: 50 }, b: { lat: 100 * G, lng: 50 }, padraoDaFazenda: false });
+    expect(linha.envio).toBe('enviada');
+    expect(linhasEnviadas().at(-1)!.talhaoId).toBe(deereId);
+    provedor.listarTalhoes = original;
+  });
+
   it('se a John Deere recusa, o talhão continua salvo', async () => {
     provedor.enviarTalhao = async () => {
       throw new Error('403');

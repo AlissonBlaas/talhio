@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Inject, Param, Post } from '@nestjs/common';
-import { NovoPlanoSchema, type Plano } from '@talhio/shared';
+import { Body, Controller, Delete, Get, Inject, Param, Post, Query } from '@nestjs/common';
+import { NovoPlanoSchema, PedidoDeApagarPlanoSchema, type Plano, type PlanoApagado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -28,6 +28,13 @@ export class PlanosController {
   @Post(':id/envio')
   enviar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<Plano> {
     return this.planos.enviar(orgId, id);
+  }
+
+  /** Apaga o plano no Talhio e, com `?naDeere=1`, também os planos ainda não executados que o Talhio criou no Work Planner. */
+  @SoAdmin()
+  @Delete(':id')
+  apagar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Query(new ZodPipe(PedidoDeApagarPlanoSchema)) pedido: z.output<typeof PedidoDeApagarPlanoSchema>): Promise<PlanoApagado> {
+    return this.planos.apagar(orgId, id, pedido.naDeere === '1');
   }
 
   @SoAdmin()

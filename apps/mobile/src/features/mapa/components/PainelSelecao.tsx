@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { StatusPill } from '@/features/maquinas';
+import { CriarNaDeere } from '@/features/talhoes';
 import { Icone } from '@/shared/components/Icone';
 import { hectares, horaDoDia, horasMinutos, minusculaInicial, siglaTalhao } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -122,6 +123,7 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
               <Text style={styles.botaoTexto}>Planejar e enviar</Text>
             </Pressable>
           </View>
+          <CriarNaDeere talhao={selecao.talhao} />
           {selecao.talhao.doApp ? (
             <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
               <Text style={styles.editarTexto}>Editar ou apagar este talhão</Text>

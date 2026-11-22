@@ -411,6 +411,26 @@ describe('DeereProvedor: escrita', () => {
   }
   const linha = { id: 'l1', nome: 'Reta 1', talhaoId: 'T1', a: [-50, -20] as [number, number], b: [-50, -19.99] as [number, number], padrao: false };
 
+  it('talhão que já existe lá com o mesmo nome é reaproveitado; se está sem contorno, recebe o do Talhio', async () => {
+    const anel = quadrado(-31, -52).map((p: { lat: number; lon: number }) => [p.lon, p.lat] as [number, number]);
+    for (const [limites, esperado] of [[[], 1], [[{ active: true, multipolygons: [{ rings: [{ type: 'exterior', points: quadrado(-31, -52) }] }] }], 0]] as const) {
+      const envios: string[] = [];
+      const http = (async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          envios.push(url);
+          return new Response(null, { status: 201, headers: { Location: `${url}/novo` } });
+        }
+        if (url === `${BASE}/organizations/111/fields`) return new Response(JSON.stringify({ values: [{ id: 'F9', name: 'Sede' }] }), { status: 200 });
+        if (url === `${BASE}/organizations/111/fields/F9/boundaries`) return new Response(JSON.stringify({ values: limites }), { status: 200 });
+        return new Response('{}', { status: 404 });
+      }) as unknown as typeof fetch;
+      const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined });
+      expect(await provedor.enviarTalhao('org', { nome: ' sede ', contorno: anel })).toBe('F9');
+      // Nunca cria outro talhão; só grava o contorno quando o de lá não tem nenhum.
+      expect(envios).toEqual(esperado ? [`${BASE}/organizations/111/fields/F9/boundaries`] : []);
+    }
+  });
+
   describe('plano de trabalho (Work Plans)', () => {
     const EQUIP = 'https://equipmentapi.deere.com/isg';
     const plano = { talhaoId: 'T1', maquinaIds: ['900'], operacao: 'plantio' as const, cultura: 'Soja', variedade: 'X', ano: 2026, instrucoes: 'Plantio de soja. Variedade X', ordemDeServico: 'Talhio · Plantio de soja · 21/11/2026', linhaNome: 'Reta 1' };
@@ -418,11 +438,16 @@ describe('DeereProvedor: escrita', () => {
     /** `recusa`: o que a John Deere responde a cada POST de plano, na ordem (201 depois que a lista acaba). */
     function redeDePlanos(recusa: number[] = [], linhas: unknown[] = [{ id: 'G1', name: 'Reta 1' }]) {
       const envios: any[] = [];
+      const apagados: string[] = [];
       const http = (async (url: string, init?: RequestInit) => {
         if (init?.method === 'POST' && url === `${BASE}/organizations/111/workPlans`) {
           envios.push(JSON.parse(String(init.body)));
           const status = recusa.shift() ?? 201;
           return new Response(status === 201 ? null : '{"errors":[{"message":"invalid equipment"}]}', { status });
+        }
+        if (init?.method === 'DELETE') {
+          apagados.push(url);
+          return new Response(null, { status: url.endsWith(ERID) ? 204 : 404 });
         }
         if (url.startsWith(`${EQUIP}/equipment?`)) return new Response(JSON.stringify({ values: [{ id: 55, principalId: 900, name: '8R' }] }), { status: 200 });
         if (url === `${BASE}/organizations/111/fields/T1/guidanceLines`) return new Response(JSON.stringify({ values: linhas }), { status: 200 });
@@ -431,7 +456,7 @@ describe('DeereProvedor: escrita', () => {
       }) as unknown as typeof fetch;
       const registros: string[] = [];
       const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, registrar: (l) => registros.push(l) });
-      return { provedor, envios, registros };
+      return { provedor, envios, registros, apagados };
     }
 
     it('cria o plano com talhão, operação, ano, máquina (pelo id do equipamento), linha e instruções', async () => {
@@ -502,6 +527,13 @@ describe('DeereProvedor: escrita', () => {
       const { provedor } = redeDePlanos();
       expect(await provedor.situacaoDoPlano('org', 'T1', ERID)).toBe('IN_PROGRESS');
       expect(await provedor.situacaoDoPlano('org', 'T1', 'outro')).toBeNull();
+    });
+
+    it('apaga o plano pelo erid; plano que já não está lá não é erro', async () => {
+      const { provedor, apagados } = redeDePlanos();
+      await provedor.apagarPlano('org', 'T1', ERID);
+      await provedor.apagarPlano('org', 'T1', 'ja-apagado');
+      expect(apagados).toEqual([`${BASE}/organizations/111/workPlans/${ERID}`, `${BASE}/organizations/111/workPlans/ja-apagado`]);
     });
   });
 

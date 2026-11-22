@@ -22,7 +22,9 @@ export const TalhaoSchema = z.object({
   envioDeere: z.enum(['enviado', 'recusado', 'nao-pedido']).optional(),
   /** Talhão desenhado no Talhio: só esses podem ser editados e apagados pelo aplicativo. Ausente = veio da John Deere ou de arquivo. */
   doApp: z.boolean().optional(),
-  /** Talhão do aplicativo que tem cópia no Operations Center da fazenda. */
+  /** Talhão que veio de arquivo importado (KML ou pasta do monitor): existe só no Talhio até ser criado na John Deere. */
+  deArquivo: z.boolean().optional(),
+  /** Talhão do aplicativo ou de arquivo que tem cópia no Operations Center da fazenda. */
   naDeere: z.boolean().optional(),
 });
 export type Talhao = z.infer<typeof TalhaoSchema>;

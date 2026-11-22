@@ -14,6 +14,8 @@ export const talhoesApi = {
     });
   },
   criar: async (dados: NovoTalhao): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post('/talhoes', dados)),
+  /** Cria na John Deere um talhão que só existe no Talhio (do app ou de arquivo). */
+  criarNaDeere: async (id: string): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/deere`, {})),
   editar: async ({ id, ...dados }: EditarTalhao & { id: string }): Promise<Talhao> => TalhaoSchema.parse(await apiClient.put(`/talhoes/${encodeURIComponent(id)}`, dados)),
   apagar: async ({ id, naDeere }: { id: string; naDeere: boolean }): Promise<TalhaoApagado> =>
     TalhaoApagadoSchema.parse(await apiClient.apagar(`/talhoes/${encodeURIComponent(id)}${naDeere ? '?naDeere=1' : ''}`)),

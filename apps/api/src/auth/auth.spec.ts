@@ -75,7 +75,10 @@ describe('TokenService', () => {
     const { tokens } = await montar();
     const outro = (await montar({ ...CONFIG_TESTE, jwtSegredo: 'outro-segredo-tambem-com-mais-de-32-caracteres' })).tokens;
     const token = await tokens.assinar({ usuarioId: 'u1', orgId: 'org-a', papel: 'leitura' });
-    expect(await tokens.ler(token.slice(0, -2) + 'xx')).toBeNull();
+    // Troca um caractere do MEIO da assinatura. (Trocar os dois últimos por "xx" falhava de vez em quando: o último
+    // caractere do base64 carrega bits que não contam, e uma assinatura terminada em "xw".."xz" continuava a mesma.)
+    const meio = token.length - 20;
+    expect(await tokens.ler(token.slice(0, meio) + (token[meio] === 'A' ? 'B' : 'A') + token.slice(meio + 1))).toBeNull();
     expect(await outro.ler(token)).toBeNull();
     expect(await tokens.ler('nao.e.token')).toBeNull();
     // Trocar a organização no corpo do token quebra a assinatura.

@@ -49,6 +49,9 @@ export function NovoPlanoScreen() {
           <View style={styles.faixa}>
             <Text style={styles.faixaTexto}>Novo plano</Text>
           </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Ver os planos já feitos" onPress={() => router.navigate('/planos')} style={styles.feitos}>
+            <Text style={styles.feitosTexto}>Planos feitos</Text>
+          </Pressable>
         </View>
         <View style={styles.passos} accessibilityRole="progressbar" accessibilityLabel="Passo 1 de 4">
           {[true, false, false, false].map((feito, i) => (
@@ -125,6 +128,8 @@ const styles = StyleSheet.create({
   linhaDoTopo: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   voltar: { width: 44, height: 44, borderRadius: 22, backgroundColor: cores.cartao, alignItems: 'center', justifyContent: 'center' },
   faixa: { flex: 1, height: 44, borderRadius: 22, backgroundColor: cores.controleMapa, justifyContent: 'center', paddingHorizontal: 16 },
+  feitos: { height: 44, borderRadius: 22, backgroundColor: cores.cartao, justifyContent: 'center', paddingHorizontal: 16 },
+  feitosTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
   faixaTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.sobreEscuro },
   passos: { flexDirection: 'row', gap: 6, backgroundColor: cores.controleMapa, paddingVertical: 7, paddingHorizontal: 8, borderRadius: 8 },
   passo: { flex: 1, height: 4, borderRadius: 2, backgroundColor: cores.passoSobreMapa },

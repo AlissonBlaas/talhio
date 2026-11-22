@@ -758,7 +758,17 @@ export class DeereProvedor implements ProvedorMaquinas {
     const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
     const existentes = await this.cliente.listar<CampoDeere>(orgId, `/organizations/${org}/fields`);
     const igual = existentes.find((c) => !c.archived && (c.name ?? '').trim().toLowerCase() === talhao.nome.trim().toLowerCase());
-    if (igual) return String(igual.id);
+    if (igual) {
+      // Já existe lá um talhão com esse nome: é reaproveitado. Se está sem contorno desenhado (comum nos talhões reais
+      // das fazendas), recebe o do Talhio: sem contorno o monitor não avisa o operador ao chegar no talhão.
+      const id = String(igual.id);
+      const limites = await this.cliente.listar<LimiteDeere>(orgId, `/organizations/${org}/fields/${encodeURIComponent(id)}/boundaries`).catch(() => null);
+      if (limites && !limites.some((l) => contornoDe(l).length >= 4)) {
+        await this.cliente.criar(orgId, `/organizations/${org}/fields/${encodeURIComponent(id)}/boundaries`, contornoParaEnviar(talhao.nome, talhao.contorno));
+        this.talhoesMudaram(orgId);
+      }
+      return id;
+    }
     const cliente = await this.nomeDaFazenda(orgId).catch(() => 'Fazenda');
     const id = await this.cliente.criar(orgId, `/organizations/${org}/fields`, campoParaEnviar(talhao.nome, cliente));
     if (!id) throw new Error(`A John Deere não devolveu o id do talhão ${talhao.nome}.`);
@@ -1405,7 +1415,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       }
       // Talhões do arquivo importado entram junto. Se a Deere já desenha um com o mesmo nome, vale o dela.
       const nomes = new Set(todos.map((t) => t.nome.trim().toLowerCase()));
-      for (const t of importados) if (!nomes.has(t.nome.trim().toLowerCase())) todos.push(t);
+      for (const t of importados) if (!nomes.has(t.nome.trim().toLowerCase())) todos.push({ ...t, deArquivo: true });
       return todos;
     });
   }
@@ -1751,6 +1761,19 @@ export class DeereProvedor implements ProvedorMaquinas {
     }
     const fora = [maquinas.length > 0 ? 'a máquina' : null, linha ? 'a linha de guia' : null].filter(Boolean).join(' e ');
     return { id: chave, comMaquinas: false, comLinha: false, aviso: `A John Deere não aceitou ${fora} neste plano. Ele foi criado só com o talhão e a operação: complete no Work Planner do Operations Center.` };
+  }
+
+  /**
+   * Apaga do Work Planner um plano que o Talhio criou (`DELETE /organizations/{org}/workPlans/{erid}`). Quem chama só
+   * passa o `erid` de plano enviado pelo próprio Talhio e ainda não executado. Plano que já não está lá não é erro.
+   */
+  async apagarPlano(orgId: string, talhaoId: string, planoId: string): Promise<void> {
+    const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, talhaoId));
+    try {
+      await this.cliente.apagar(orgId, `/organizations/${org}/workPlans/${encodeURIComponent(planoId)}`);
+    } catch (erro) {
+      if (!(erro instanceof DeereErro && erro.status === 404)) throw erro;
+    }
   }
 
   /** Situação do plano no Work Planner. Nulo = a John Deere não o encontrou (foi apagado lá). */

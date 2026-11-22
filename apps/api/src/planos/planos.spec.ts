@@ -161,5 +161,40 @@ describe('PlanosService', () => {
       expect(apagado.maquinas[0]!.envio).toBe('aguardando-liberacao');
       provedor.situacaoDoPlano = original;
     });
+
+    it('apagar: sai do Talhio; na John Deere só sai o que o Talhio criou e ainda está planejado, e só quando pedido', async () => {
+      const novo = async (dia: string) => {
+        const plano = await service.criar(ORG, plantio({ talhaoIds: [talhaoIds[0], talhaoIds[1]], dataInicio: dia, maquinaIds: ['m-7r330'] }), AGORA);
+        return service.enviar(ORG, plano.id);
+      };
+      // Sem pedir: os planos ficam no Work Planner.
+      const mantido = await novo('2026-11-18');
+      const antes = provedor.planosEnviados.size;
+      expect(await service.apagar(ORG, mantido.id, false)).toEqual({ naDeere: 'mantido' });
+      expect(provedor.planosEnviados.size).toBe(antes);
+      await expect(service.buscar(ORG, mantido.id)).rejects.toMatchObject({ status: 404 });
+
+      // Pedindo: os dois planejados saem de lá.
+      const apagado = await novo('2026-11-19');
+      expect(provedor.planosEnviados.size).toBe(antes + 2);
+      expect(await service.apagar(ORG, apagado.id, true)).toEqual({ naDeere: 'apagado' });
+      expect(provedor.planosEnviados.size).toBe(antes);
+
+      // Um dos talhões já está em execução: esse fica lá (é histórico); o outro sai.
+      const emUso = await novo('2026-11-20');
+      const original = provedor.situacaoDoPlano.bind(provedor);
+      const eridEmExecucao = [...provedor.planosEnviados.keys()].at(-1)!;
+      provedor.situacaoDoPlano = async (_o, _t, erid) => (erid === eridEmExecucao ? 'IN_PROGRESS' : 'PLANNED');
+      expect(await service.apagar(ORG, emUso.id, true)).toEqual({ naDeere: 'parcial' });
+      provedor.situacaoDoPlano = original;
+      expect(provedor.planosEnviados.has(eridEmExecucao)).toBe(true);
+      expect(provedor.planosEnviados.size).toBe(antes + 1);
+
+      // Plano nunca enviado, e plano de outra fazenda.
+      const soAqui = await service.criar(ORG, plantio({ dataInicio: '2026-11-21', maquinaIds: ['m-7r330'] }), AGORA);
+      await expect(service.apagar('outra-org', soAqui.id, true)).rejects.toMatchObject({ status: 404 });
+      expect(await service.apagar(ORG, soAqui.id, true)).toEqual({ naDeere: 'nao-tinha' });
+      expect((await service.listar(ORG)).some((p) => p.id === soAqui.id)).toBe(false);
+    });
   });
 });

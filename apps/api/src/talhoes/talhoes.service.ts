@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { ProvedorMaquinas, ResumoFazendaExterno } from '@talhio/deere';
 import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type Poligono, type Talhao, type TalhaoApagado } from '@talhio/shared';
 import type { z } from 'zod';
@@ -30,11 +30,36 @@ export class TalhoesService {
     // Talhão desenhado no app e criado também na John Deere volta de lá como outro talhão: fica só o do app, que é
     // o id que as linhas e os planos conhecem.
     const copias = new Set(naDeere.values());
+    const talhioDaCopia = new Map([...naDeere].map(([talhaoId, deereId]) => [deereId, talhaoId]));
+    const idsDeFora = new Set(externos.map((e) => e.id));
     const importados = externos
+      // Talhão de ARQUIVO criado também na John Deere: quando o de lá passa a ter contorno, o provedor entrega só o
+      // de lá (mesmo nome). Ele segue aparecendo com o id do Talhio, que as linhas, os planos e a escala conhecem.
+      .map((externo) => {
+        const idNoTalhio = talhioDaCopia.get(externo.id);
+        return idNoTalhio && !idsDeFora.has(idNoTalhio) && !idNoTalhio.startsWith('t-') ? { ...externo, id: idNoTalhio, deArquivo: true } : externo;
+      })
       // Só sai o que o contrato aceita: um talhão sem área ou com contorno incompleto não pode derrubar a lista no app.
       .filter((externo) => !copias.has(externo.id) && externo.areaHa > 0 && externo.contorno.length >= 4 && externo.nome.trim().length > 0)
-      .map((externo) => paraTalhao(externo, resumo.operacoesPorTalhao[externo.id] ?? null, resumo.percentualPorTalhao[externo.id] ?? 0));
+      .map((externo) => ({ ...paraTalhao(externo, resumo.operacoesPorTalhao[externo.id] ?? null, resumo.percentualPorTalhao[externo.id] ?? 0), ...(externo.deArquivo ? { naDeere: naDeere.has(externo.id) } : {}) }));
     return [...importados, ...(await this.repositorio.listar(orgId))];
+  }
+
+  /**
+   * Cria na John Deere um talhão que só existe no Talhio (desenhado no app sem cópia, ou vindo de arquivo), para a
+   * linha AB e o plano terem para onde ir. É escrita na conta do cliente: o aplicativo só chama com o "sim" do
+   * administrador. Se lá já existe um talhão com o mesmo nome, ele é reaproveitado (e recebe o contorno, se não tiver).
+   */
+  async criarNaDeere(orgId: string, id: string): Promise<Talhao> {
+    const talhao = (await this.listar(orgId)).find((t) => t.id === id);
+    if (!talhao) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Talhão não encontrado.' });
+    if (talhao.naDeere) return talhao;
+    if (!talhao.doApp && !talhao.deArquivo) throw new ConflictException({ codigo: 'TALHAO_JA_NA_DEERE', mensagem: 'Este talhão já veio da John Deere.' });
+    if (!this.provedor.enviarTalhao) throw new ServiceUnavailableException({ codigo: 'DEERE_NAO_LIGADA', mensagem: 'Este servidor não está ligado à John Deere.' });
+    const deereId = await this.provedor.enviarTalhao(orgId, { nome: talhao.nome, contorno: (talhao.contorno.coordinates[0] ?? []) as [number, number][] });
+    if (talhao.doApp) await this.repositorio.ligarADeere(orgId, id, deereId);
+    else await this.repositorio.ligarArquivoADeere(orgId, id, deereId);
+    return { ...talhao, naDeere: true };
   }
 
   async criar(orgId: string, dados: z.output<typeof NovoTalhaoSchema>): Promise<Talhao> {
@@ -161,6 +186,8 @@ export class TalhoesService {
   async idNaDeere(orgId: string, talhaoId: string): Promise<string | null> {
     const copia = (await this.repositorio.naDeere(orgId)).get(talhaoId);
     if (copia) return copia;
-    return (await this.repositorio.ids(orgId)).has(talhaoId) ? null : talhaoId;
+    if ((await this.repositorio.ids(orgId)).has(talhaoId)) return null;
+    // Talhão de arquivo sem cópia também não tem para onde mandar.
+    return (await this.provedor.listarTalhoes(orgId).catch(() => [])).some((t) => t.id === talhaoId && t.deArquivo) ? null : talhaoId;
   }
 }

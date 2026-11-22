@@ -105,6 +105,11 @@ export class ClienteDeere {
     await this.pedir<Response>(orgId, `${this.cfg.baseUrl}${caminho}`, { method: 'PUT', corpo }, true);
   }
 
+  /** DELETE. O que não existe mais (404) sobe como `DEERE_NAO_ENCONTRADO`: quem chama decide se isso é erro. */
+  async apagar(orgId: string, caminho: string): Promise<void> {
+    await this.pedir<Response>(orgId, `${this.cfg.baseUrl}${caminho}`, { method: 'DELETE', corpo: undefined }, true);
+  }
+
   /** GET que devolve o corpo como texto (a API ISO 15143-3 responde em XML). */
   async texto(orgId: string, url: string, aceita: string): Promise<string> {
     return (await this.pedir<Response>(orgId, url, undefined, true, aceita)).text();

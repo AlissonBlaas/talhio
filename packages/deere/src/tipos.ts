@@ -55,6 +55,8 @@ export interface TalhaoExterno {
   cultura: string | null;
   /** Anel externo: [lng, lat][] */
   contorno: [number, number][];
+  /** Veio de arquivo importado (KML, pasta do monitor): só existe no Talhio, não na conta do fornecedor. */
+  deArquivo?: boolean;
 }
 
 export interface PlanoExterno {

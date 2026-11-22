@@ -11,6 +11,7 @@ import { Icone } from '@/shared/components/Icone';
 import { Opcoes } from '@/shared/components/Opcoes';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
+import { useApagarPlano } from '../hooks/useApagarPlano';
 import { useEscalaDoPlano } from '../hooks/useEscalaDoPlano';
 import { EnvioAoMonitor } from '../components/EnvioAoMonitor';
 import { usePlano } from '../hooks/usePlano';
@@ -28,6 +29,7 @@ export function EscalaDoPlanoScreen() {
 function Escala({ plano }: { plano: Plano }) {
   const { bottom } = useSafeAreaInsets();
   const escala = useEscalaDoPlano(plano);
+  const remocao = useApagarPlano(plano, () => router.back());
   const talhao = plano.talhoes[0];
 
   return (
@@ -140,6 +142,16 @@ function Escala({ plano }: { plano: Plano }) {
             ) : null}
           </>
         )}
+        {remocao.pode ? (
+          <Pressable accessibilityRole="button" disabled={remocao.apagando} onPress={remocao.apagar} style={styles.apagar}>
+            <Text style={styles.apagarTexto}>{remocao.apagando ? 'Apagando…' : 'Apagar este plano'}</Text>
+          </Pressable>
+        ) : null}
+        {remocao.erro ? (
+          <Text accessibilityRole="alert" style={styles.apagarErro}>
+            {remocao.erro.message}
+          </Text>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -148,6 +160,9 @@ function Escala({ plano }: { plano: Plano }) {
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   espera: { flex: 1, backgroundColor: cores.fundo, justifyContent: 'center' },
+  apagar: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  apagarTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.perigo },
+  apagarErro: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.perigoTexto, textAlign: 'center' },
   esperaCurta: { minHeight: 240, justifyContent: 'center' },
   conteudo: { paddingHorizontal: MARGEM_TELA, gap: 16 },
   cabecalho: { flexDirection: 'row', alignItems: 'center', gap: 12 },

@@ -21,5 +21,6 @@ export function paraTalhao(externo: TalhaoExterno, operacao: Operacao | null = n
     contorno: { type: 'Polygon', coordinates: [externo.contorno] },
     operacao,
     percentualFeito: operacao ? percentualFeito : null,
+    ...(externo.deArquivo ? { deArquivo: true, naDeere: false } : {}),
   };
 }

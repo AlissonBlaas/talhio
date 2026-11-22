@@ -40,6 +40,14 @@ export class PlanosRepository {
       .limit(60);
   }
 
+  /** Apaga o plano e o registro dos envios dele, de uma vez. */
+  async apagar(orgId: string, id: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.delete(planosEnvios).where(and(eq(planosEnvios.orgId, orgId), eq(planosEnvios.planoId, id)));
+      await tx.delete(planos).where(and(eq(planos.orgId, orgId), eq(planos.id, id)));
+    });
+  }
+
   /** Os envios à John Deere dos planos indicados, talhão a talhão. */
   async envios(orgId: string, planoIds: string[]): Promise<EnvioGravado[]> {
     if (planoIds.length === 0) return [];

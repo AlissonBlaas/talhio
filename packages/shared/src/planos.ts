@@ -79,3 +79,14 @@ export const PlanoSchema = z.object({
 });
 export type Plano = z.infer<typeof PlanoSchema>;
 export const ListaPlanosSchema = z.array(PlanoSchema);
+
+/** `?naDeere=1` ao apagar: apaga também, do Work Planner, os planos que o Talhio criou lá e que ainda não foram executados. */
+export const PedidoDeApagarPlanoSchema = z.object({ naDeere: z.enum(['0', '1']).default('0') });
+
+/**
+ * O plano saiu do Talhio. Na John Deere: `apagado` (tudo que estava lá e ainda não tinha sido executado), `parcial`
+ * (algum ficou: já estava em execução ou concluído, ou a John Deere recusou), `mantido` (ninguém pediu para apagar
+ * lá) ou `nao-tinha` (o plano nunca foi enviado).
+ */
+export const PlanoApagadoSchema = z.object({ naDeere: z.enum(['apagado', 'parcial', 'mantido', 'nao-tinha']) });
+export type PlanoApagado = z.infer<typeof PlanoApagadoSchema>;

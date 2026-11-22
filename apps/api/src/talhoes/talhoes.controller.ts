@@ -22,6 +22,13 @@ export class TalhoesController {
     return this.talhoes.criar(orgId, dados);
   }
 
+  /** Cria na John Deere um talhão que só existe no Talhio (do app ou de arquivo). Só com a confirmação do administrador no aplicativo. */
+  @SoAdmin()
+  @Post(':id/deere')
+  criarNaDeere(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<Talhao> {
+    return this.talhoes.criarNaDeere(orgId, id);
+  }
+
   @SoAdmin()
   @Put(':id')
   editar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Body(new ZodPipe(EditarTalhaoSchema)) dados: z.output<typeof EditarTalhaoSchema>): Promise<Talhao> {

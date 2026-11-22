@@ -268,6 +268,10 @@ export class FakeProvedor implements ProvedorMaquinas {
     return { id: chaveIdempotencia, comMaquinas: true, comLinha: !!plano.linhaNome, aviso: null };
   }
 
+  async apagarPlano(_orgId: string, _talhaoId: string, planoId: string): Promise<void> {
+    this.planosEnviados.delete(planoId);
+  }
+
   async situacaoDoPlano(_orgId: string, _talhaoId: string, planoId: string): Promise<SituacaoDoPlano | null> {
     return this.planosEnviados.has(planoId) ? 'PLANNED' : null;
   }

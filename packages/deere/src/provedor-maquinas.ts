@@ -88,6 +88,8 @@ export interface ProvedorMaquinas {
    * repetir a mesma chave não cria um segundo plano. `plano.talhaoId` é o id do talhão NO FORNECEDOR.
    */
   enviarPlano(orgId: string, plano: PlanoExterno, chaveIdempotencia: string): Promise<PlanoEnviado>;
+  /** Apaga no fornecedor um plano que o Talhio criou lá. Plano que já não existe lá não é erro. */
+  apagarPlano?(orgId: string, talhaoId: string, planoId: string): Promise<void>;
   /** Em que pé está um plano já enviado. Nulo = o fornecedor não o encontrou mais (apagado lá). */
   situacaoDoPlano?(orgId: string, talhaoId: string, planoId: string): Promise<SituacaoDoPlano | null>;
 }

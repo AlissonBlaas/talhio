@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DeereErro, type ProvedorMaquinas } from '@talhio/deere';
-import type { Maquina, Operacao, Plano, Talhao } from '@talhio/shared';
+import type { Maquina, Operacao, Plano, PlanoApagado, Talhao } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -94,7 +94,7 @@ export class PlanosService {
       const base = { planoId: id, talhaoId, erid, situacao: null, enviadoEm: null };
       const naDeere = await this.talhoes.idNaDeere(orgId, talhaoId);
       if (!naDeere) {
-        await this.planos.gravarEnvio(orgId, { ...base, estado: 'sem-talhao-na-deere', aviso: 'Este talhão só existe no Talhio. Edite o talhão e crie-o também na John Deere para o plano poder ir.' });
+        await this.planos.gravarEnvio(orgId, { ...base, estado: 'sem-talhao-na-deere', aviso: 'Este talhão só existe no Talhio. Abra o talhão no mapa, toque em "Criar na John Deere" e envie o plano de novo.' });
         continue;
       }
       // Guarda o erid ANTES de enviar: se a resposta se perder, a nova tentativa usa o mesmo e não cria outro plano.
@@ -124,6 +124,30 @@ export class PlanosService {
       }
     }
     return this.montar(gravado, maquinas, talhoes, await this.planos.envios(orgId, [id]));
+  }
+
+  /**
+   * Apaga o plano do Talhio. Com `naDeere`, apaga também do Work Planner os planos que o próprio Talhio criou lá (o
+   * `erid` de cada um está guardado) e que ainda estão só PLANEJADOS: o que já está em execução ou concluído fica,
+   * porque é histórico da fazenda. A escala já montada com a tarefa do plano não é mexida.
+   */
+  async apagar(orgId: string, id: string, naDeere: boolean): Promise<PlanoApagado> {
+    if (!(await this.planos.buscar(orgId, id))) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Plano não encontrado' });
+    const enviados = (await this.conferirSituacao(orgId, await this.planos.envios(orgId, [id]))).filter((e) => e.estado === 'enviado' && e.situacao !== null);
+    let ficaram = 0;
+    if (naDeere) {
+      for (const envio of enviados) {
+        try {
+          if (envio.situacao !== 'PLANNED' || !this.provedor.apagarPlano) throw new Error(`situação ${envio.situacao}`);
+          await this.provedor.apagarPlano(orgId, (await this.talhoes.idNaDeere(orgId, envio.talhaoId)) ?? envio.talhaoId, envio.erid);
+        } catch (erro) {
+          ficaram++;
+          this.log.warn(`plano ${id}, talhão ${envio.talhaoId}: ficou no Work Planner (${erro instanceof Error ? erro.message : 'erro'})`);
+        }
+      }
+    }
+    await this.planos.apagar(orgId, id);
+    return { naDeere: enviados.length === 0 ? 'nao-tinha' : !naDeere ? 'mantido' : ficaram > 0 ? 'parcial' : 'apagado' };
   }
 
   /** Relê do Work Planner a situação dos talhões já enviados (planejado, em execução, concluído) e guarda o que mudou. */

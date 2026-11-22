@@ -3,7 +3,7 @@ import type { Talhao } from '@talhio/shared';
 import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import { BANCO } from '../banco/banco.module.js';
 import type { Banco } from '../banco/banco.js';
-import { linhas, talhoes } from '../banco/schema.js';
+import { linhas, talhoes, talhoesDeArquivoNaDeere } from '../banco/schema.js';
 
 /** Talhões criados no app. Sempre filtrados pela organização. */
 @Injectable()
@@ -40,8 +40,16 @@ export class TalhoesRepository {
 
   /** Talhões do app que também existem na John Deere: id no Talhio -> id lá. */
   async naDeere(orgId: string): Promise<Map<string, string>> {
-    const gravados = await this.db.select({ id: talhoes.id, deereId: talhoes.deereId }).from(talhoes).where(and(eq(talhoes.orgId, orgId), isNotNull(talhoes.deereId)));
-    return new Map(gravados.flatMap((l) => (l.deereId ? [[l.id, l.deereId] as const] : [])));
+    const [gravados, deArquivo] = await Promise.all([
+      this.db.select({ id: talhoes.id, deereId: talhoes.deereId }).from(talhoes).where(and(eq(talhoes.orgId, orgId), isNotNull(talhoes.deereId))),
+      this.db.select({ id: talhoesDeArquivoNaDeere.talhaoId, deereId: talhoesDeArquivoNaDeere.deereId }).from(talhoesDeArquivoNaDeere).where(eq(talhoesDeArquivoNaDeere.orgId, orgId)),
+    ]);
+    return new Map([...gravados, ...deArquivo].flatMap((l) => (l.deereId ? [[l.id, l.deereId] as const] : [])));
+  }
+
+  /** Anota a cópia na John Deere de um talhão que veio de arquivo (os do app usam `ligarADeere`). */
+  async ligarArquivoADeere(orgId: string, talhaoId: string, deereId: string): Promise<void> {
+    await this.db.insert(talhoesDeArquivoNaDeere).values({ orgId, talhaoId, deereId }).onConflictDoUpdate({ target: [talhoesDeArquivoNaDeere.orgId, talhoesDeArquivoNaDeere.talhaoId], set: { deereId } });
   }
 
   async ligarADeere(orgId: string, id: string, deereId: string): Promise<void> {

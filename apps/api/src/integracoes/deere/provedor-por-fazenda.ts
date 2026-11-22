@@ -57,6 +57,12 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
     return this.de(orgId).enviarPlano(orgId, plano, chaveIdempotencia);
   }
 
+  async apagarPlano(orgId: string, talhaoId: string, planoId: string) {
+    const provedor = this.de(orgId);
+    if (!provedor.apagarPlano) throw new Error('este servidor não apaga planos');
+    return provedor.apagarPlano(orgId, talhaoId, planoId);
+  }
+
   async situacaoDoPlano(orgId: string, talhaoId: string, planoId: string) {
     const provedor = this.de(orgId);
     if (!provedor.situacaoDoPlano) throw new Error('este servidor não lê a situação do plano');
