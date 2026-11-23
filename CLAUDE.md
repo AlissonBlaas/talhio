@@ -518,6 +518,15 @@ Backend (`apps/api/src`)
   ficam). NADA é criado no cadastro da fazenda (a escrita de Produtos está liberada, mas criar exige confirmação no
   app e o formato do POST não foi conferido). NÃO conferido contra a Deere real: forma das listas (`name`, `id`/`erid`,
   `links.self`), nome do operador (`name` ou `firstName`/`lastName`). `/cropTypes` não veio na lista liberada.
+- IA envia o relatório ao WhatsApp (23/11, pedido do granjeiro: "envie o relatório de hoje do trator 24", ou perguntar
+  do dia e depois "envia isso no WhatsApp"): ferramenta `enviar_relatorio_ao_grupo` (`periodo`, `data?`, `maquinas?`),
+  a ÚNICA ação da IA. `AssistenteService.envioDa` chama `RelatoriosEnvioService.enviarAoGrupo` (o mesmo PDF + resumo do
+  botão; o texto escrito pela IA nunca vai ao grupo). Travas no servidor: só `papel: 'admin'` (`Dono.papel`, vindo do
+  token pelo `@PapelAtual()` e pelo canal ao vivo); a PERGUNTA desta vez tem que pedir o envio (`PEDE_ENVIO`: enviar,
+  mandar, compartilhar, encaminhar, disparar); o mesmo relatório sai uma vez por resposta (a segunda rodada da
+  conferência não reenvia); dia futuro vale hoje. Erro do WhatsApp (não conectado, sem grupo) volta ao modelo com a
+  mensagem das telas + "Nada foi enviado". `RelatoriosModule` exporta `RelatoriosEnvioService`; no `AssistenteService`
+  ele é `@Optional()`. NÃO testado com o modelo de verdade (só com IA de teste).
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

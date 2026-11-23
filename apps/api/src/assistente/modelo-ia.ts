@@ -28,6 +28,8 @@ export interface Ferramentas {
   consultarAnaliseDaMaquina?(pedido: unknown): Promise<unknown>;
   /** Faz uma conta (+ - * /) com números que já vieram dos dados ou da pergunta. Devolve o resultado ou `{ erro }`. */
   calcular?(pedido: unknown): Promise<unknown>;
+  /** ENVIA o PDF de um relatório ao grupo do WhatsApp da fazenda. É a única ferramenta que age; só existe quando quem pergunta pode enviar. Devolve `{ enviado, grupo }` ou `{ erro }`. */
+  enviarRelatorioAoGrupo?(pedido: unknown): Promise<unknown>;
 }
 
 export interface ModeloIa {
@@ -95,14 +97,30 @@ const FERRAMENTA_CALCULAR = {
   },
 };
 
+const FERRAMENTA_ENVIAR = {
+  name: 'enviar_relatorio_ao_grupo',
+  description:
+    'ENVIA o relatório em PDF, com o resumo, ao grupo do WhatsApp da fazenda. Use SÓ quando a pessoa pedir, nesta pergunta, para enviar, mandar ou compartilhar o relatório no WhatsApp ou no grupo. Nunca envie por conta própria nem para "adiantar". Uma chamada por relatório. Devolve { enviado: true, grupo } ou { erro } com o motivo (WhatsApp não conectado, grupo não escolhido, só o administrador envia).',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      periodo: { type: 'string', enum: ['dia', 'semana', 'mes'], description: 'dia = um dia; semana = os 7 dias que terminam em `data`; mes = o mês de calendário que contém `data`. Sem a pessoa dizer, é o dia.' },
+      data: { type: 'string', description: 'Dia de referência no formato AAAA-MM-DD. Sem ela vale hoje.' },
+      maquinas: { type: 'array', items: { type: 'string' }, description: 'Opcional: ids das máquinas, se a pessoa pediu o relatório só de algumas. Sem ele, a fazenda inteira.' },
+    },
+    required: ['periodo'],
+  },
+};
+
 /** As ferramentas que o servidor oferece nesta resposta e quem atende cada uma. */
 function ferramentasOferecidas(ferramentas: Ferramentas) {
-  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_CALCULAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
+  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
     { definicao: FERRAMENTA_RELATORIO, atender: (p) => ferramentas.consultarRelatorio(p) },
   ];
   if (ferramentas.consultarHistoricoMensal) lista.push({ definicao: FERRAMENTA_HISTORICO, atender: (p) => ferramentas.consultarHistoricoMensal!(p) });
   if (ferramentas.consultarAnaliseDaMaquina) lista.push({ definicao: FERRAMENTA_ANALISE, atender: (p) => ferramentas.consultarAnaliseDaMaquina!(p) });
   if (ferramentas.calcular) lista.push({ definicao: FERRAMENTA_CALCULAR, atender: (p) => ferramentas.calcular!(p) });
+  if (ferramentas.enviarRelatorioAoGrupo) lista.push({ definicao: FERRAMENTA_ENVIAR, atender: (p) => ferramentas.enviarRelatorioAoGrupo!(p) });
   return lista;
 }
 

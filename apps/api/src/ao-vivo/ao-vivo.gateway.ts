@@ -139,7 +139,7 @@ export class AoVivoGateway implements OnApplicationBootstrap, OnApplicationShutd
     const inicioDaPergunta = Date.now();
     this.log.log(`Chat: pergunta recebida (${pergunta.texto.length} caracteres)`);
     try {
-      const resposta = await this.assistente.responderEmFluxo({ orgId: dados.orgId, usuarioId: dados.usuarioId }, pergunta.conversaId, pergunta.texto, (texto) =>
+      const resposta = await this.assistente.responderEmFluxo({ orgId: dados.orgId, usuarioId: dados.usuarioId, papel: dados.papel }, pergunta.conversaId, pergunta.texto, (texto) =>
         this.enviar(cliente, { tipo: 'chat.trecho', id, texto }),
       );
       this.enviar(cliente, { tipo: 'chat.fim', id, resposta });

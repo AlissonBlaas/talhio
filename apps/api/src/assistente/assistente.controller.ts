@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query } f
 import { Throttle } from '@nestjs/throttler';
 import { PedidoDeConversasSchema, PedidoDeMensagensSchema, PerguntaSchema, type Conversa, type PaginaDeConversas, type Resposta } from '@talhio/shared';
 import type { z } from 'zod';
-import { OrgAtual, UsuarioAtual } from '../auth/auth.decorators.js';
+import { OrgAtual, PapelAtual, UsuarioAtual } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { AssistenteService } from './assistente.service.js';
 
@@ -14,8 +14,8 @@ export class AssistenteController {
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @Post('mensagens')
   @HttpCode(200)
-  responder(@OrgAtual() orgId: string, @UsuarioAtual() usuarioId: string, @Body(new ZodPipe(PerguntaSchema)) pergunta: z.output<typeof PerguntaSchema>): Promise<Resposta> {
-    return this.assistente.responder({ orgId, usuarioId }, pergunta.conversaId, pergunta.texto);
+  responder(@OrgAtual() orgId: string, @UsuarioAtual() usuarioId: string, @PapelAtual() papel: 'admin' | 'leitura', @Body(new ZodPipe(PerguntaSchema)) pergunta: z.output<typeof PerguntaSchema>): Promise<Resposta> {
+    return this.assistente.responder({ orgId, usuarioId, papel }, pergunta.conversaId, pergunta.texto);
   }
 
   /** O histórico de quem está logado, em páginas: `?pular=20` pede a seguinte. */

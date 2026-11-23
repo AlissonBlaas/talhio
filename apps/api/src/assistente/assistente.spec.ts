@@ -1,3 +1,4 @@
+import { UnprocessableEntityException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PlanosRepository } from '../planos/planos.repository.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
@@ -12,6 +13,7 @@ import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repos
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { PainelService } from '../painel/painel.service.js';
+import { RelatoriosEnvioService } from '../relatorios/relatorios-envio.service.js';
 import { RelatoriosService } from '../relatorios/relatorios.service.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
 import { EscalaService } from '../escala/escala.service.js';
@@ -26,7 +28,7 @@ const AGORA = new Date('2026-11-10T15:00:00.000Z');
 const ANA = { orgId: 'org-demo', usuarioId: 'u-ana' };
 const BETO = { orgId: 'org-demo', usuarioId: 'u-beto' };
 
-async function montar(ia: ModeloIa, preparar?: (banco: Banco) => Promise<void>) {
+async function montar(ia: ModeloIa, preparar?: (banco: Banco) => Promise<void>, envio?: Pick<RelatoriosEnvioService, 'enviarAoGrupo'>) {
   const banco: Banco = await criarBancoDeTeste();
   await preparar?.(banco);
   const senhaHash = await gerarHash('qualquer-senha');
@@ -40,6 +42,7 @@ async function montar(ia: ModeloIa, preparar?: (banco: Banco) => Promise<void>) 
       { provide: BANCO, useValue: banco },
       { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor(() => AGORA) },
       { provide: MODELO_IA, useValue: ia },
+      ...(envio ? [{ provide: RelatoriosEnvioService, useValue: envio }] : []),
     ],
   }).compile();
   return modulo.get(AssistenteService);
@@ -56,6 +59,60 @@ function iaDeTeste() {
   };
   return { ia, visto };
 }
+
+describe('enviar o relatório ao grupo do WhatsApp pela conversa', () => {
+  const ADMIN = { ...ANA, papel: 'admin' as const };
+  /** IA que pede o envio duas vezes na mesma resposta e repete o que a ferramenta devolveu. */
+  const iaQueEnvia = (pedido: unknown, devolvidos: unknown[] = []): ModeloIa => ({
+    responder: async (_instrucoes, _conversa, ferramentas) => {
+      if (!ferramentas?.enviarRelatorioAoGrupo) return 'Sem a ferramenta de envio.';
+      devolvidos.push(await ferramentas.enviarRelatorioAoGrupo(pedido), await ferramentas.enviarRelatorioAoGrupo(pedido));
+      const r = devolvidos[0] as { enviado?: boolean; grupo?: string; erro?: string };
+      return r.enviado ? `Enviei o relatório para o grupo ${r.grupo}.` : `Não foi enviado: ${r.erro}`;
+    },
+  });
+  const envioDeTeste = () => {
+    const enviar = vi.fn(async () => ({ grupoNome: 'Equipe Mangueira' }));
+    return { enviar, envio: { enviarAoGrupo: enviar } };
+  };
+
+  it('administrador pede e a IA envia UMA vez, mesmo chamando duas; dia futuro vale hoje', async () => {
+    const { enviar, envio } = envioDeTeste();
+    const devolvidos: unknown[] = [];
+    const service = await montar(iaQueEnvia({ periodo: 'dia', data: '2030-01-01' }, devolvidos), undefined, envio);
+    const resposta = await service.responder(ADMIN, null, 'Manda o relatório de hoje no WhatsApp', AGORA);
+    expect(resposta.texto).toBe('Enviei o relatório para o grupo Equipe Mangueira.');
+    expect(enviar).toHaveBeenCalledTimes(1);
+    expect(enviar).toHaveBeenCalledWith('org-demo', 'dia', undefined, undefined);
+    expect(devolvidos[1]).toEqual(devolvidos[0]);
+    expect(devolvidos[0]).toMatchObject({ enviado: true, grupo: 'Equipe Mangueira', periodo: 'dia' });
+
+    // "Envie o relatório de hoje do trator 24": vai só a máquina pedida. E a continuação "envia isso no grupo" também vale.
+    const soUma = await montar(iaQueEnvia({ periodo: 'dia', maquinas: ['m-7r330'] }), undefined, envio);
+    const primeira = await soUma.responder(ADMIN, null, 'Envie o relatório de hoje do trator 24', AGORA);
+    expect(enviar).toHaveBeenLastCalledWith('org-demo', 'dia', undefined, ['m-7r330']);
+    await soUma.responder(ADMIN, primeira.conversaId, 'envia isso no grupo de novo', AGORA);
+    expect(enviar).toHaveBeenCalledTimes(3);
+  }, 30_000);
+
+  it('não envia: quem só consulta, pergunta que não pede envio, e servidor sem o envio ligado', async () => {
+    const { enviar, envio } = envioDeTeste();
+    const leitura = await (await montar(iaQueEnvia({ periodo: 'dia' }), undefined, envio)).responder({ ...ANA, papel: 'leitura' }, null, 'Envia o relatório no grupo', AGORA);
+    expect(leitura.texto).toContain('Só o administrador');
+    const semPedir = await (await montar(iaQueEnvia({ periodo: 'semana' }), undefined, envio)).responder(ADMIN, null, 'Como foi a semana?', AGORA);
+    expect(semPedir.texto).toContain('não pediu');
+    const semPapel = await (await montar(iaQueEnvia({ periodo: 'dia' }), undefined, envio)).responder(ANA, null, 'Envia o relatório no grupo', AGORA);
+    expect(semPapel.texto).toContain('Só o administrador');
+    expect(enviar).not.toHaveBeenCalled();
+    expect((await (await montar(iaQueEnvia({ periodo: 'dia' }))).responder(ADMIN, null, 'Envia o relatório', AGORA)).texto).toBe('Sem a ferramenta de envio.');
+  }, 30_000);
+
+  it('WhatsApp sem grupo: a IA recebe o motivo que a tela mostraria e diz que nada foi enviado', async () => {
+    const envio = { enviarAoGrupo: vi.fn(async () => { throw new UnprocessableEntityException({ codigo: 'WHATSAPP_SEM_GRUPO', mensagem: 'Escolha o grupo que recebe as notificações em Configurações.' }); }) };
+    const resposta = await (await montar(iaQueEnvia({ periodo: 'mes' }), undefined, envio)).responder(ADMIN, null, 'compartilha o relatório do mês no grupo', AGORA);
+    expect(resposta.texto).toBe('Não foi enviado: Escolha o grupo que recebe as notificações em Configurações. Nada foi enviado.');
+  });
+});
 
 describe('ferramenta de relatório', () => {
   it('o modelo consulta outro período e recebe os números do servidor, só da própria organização', async () => {

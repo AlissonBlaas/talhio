@@ -10,6 +10,8 @@ import { conversas, mensagens } from '../banco/schema.js';
 export interface Dono {
   orgId: string;
   usuarioId: string;
+  /** Papel de quem pergunta. Só o administrador faz a IA ENVIAR algo (relatório ao grupo); ausente = só consulta. */
+  papel?: 'admin' | 'leitura';
 }
 
 export const CONVERSAS_POR_PAGINA = 20;

@@ -8,5 +8,5 @@ import { RelatoriosEnvioService } from './relatorios-envio.service.js';
 import { RelatoriosController } from './relatorios.controller.js';
 import { RelatoriosService } from './relatorios.service.js';
 
-@Module({ imports: [MaquinasModule, WhatsappModule, AjustesModule], controllers: [RelatoriosController], providers: [RelatoriosService, RelatoriosEnvioService, PlanosRepository, EscalaRepository], exports: [RelatoriosService] })
+@Module({ imports: [MaquinasModule, WhatsappModule, AjustesModule], controllers: [RelatoriosController], providers: [RelatoriosService, RelatoriosEnvioService, PlanosRepository, EscalaRepository], exports: [RelatoriosService, RelatoriosEnvioService] })
 export class RelatoriosModule {}

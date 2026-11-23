@@ -1,10 +1,11 @@
 import { appendFile, mkdir } from 'node:fs/promises';
-import { BadGatewayException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, HttpException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { DiaSchema, PeriodoSchema, type Conversa, type PaginaDeConversas, type Mensagem, type Resposta } from '@talhio/shared';
 import { z } from 'zod';
 import { ConsumoDeereRepository, type ConsumoDoMes } from '../integracoes/deere/consumo-deere.repository.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { PainelService } from '../painel/painel.service.js';
+import { RelatoriosEnvioService } from '../relatorios/relatorios-envio.service.js';
 import { RelatoriosService } from '../relatorios/relatorios.service.js';
 import { diaLocal } from '../shared/dia.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
@@ -107,6 +108,9 @@ class PortaDeLinhas {
   }
 }
 
+/** A pergunta pede para ENVIAR (enviar, mandar, compartilhar, encaminhar, disparar)? Sem isso a IA não envia nada. */
+export const PEDE_ENVIO = /\b(envi|mand|compartilh|encaminh|dispar)[a-zçãáéêíóõú]*/i;
+
 const naoEncontrada = () => new NotFoundException({ codigo: 'CONVERSA_NAO_ENCONTRADA', mensagem: 'Essa conversa não existe mais.' });
 
 @Injectable()
@@ -120,6 +124,8 @@ export class AssistenteService {
     @Inject(RelatoriosService) private readonly relatorios: RelatoriosService,
     @Inject(ConsumoDeereRepository) private readonly consumo: ConsumoDeereRepository,
     @Inject(EscalaService) private readonly escala: EscalaService,
+    // Opcional: sem ele (módulos de teste), a IA só consulta.
+    @Optional() @Inject(RelatoriosEnvioService) private readonly envio?: RelatoriosEnvioService,
   ) {}
 
   /**
@@ -170,7 +176,7 @@ export class AssistenteService {
           return { erro: e instanceof ContaInvalida ? e.message : 'Não consegui fazer essa conta.' };
         }
       };
-      const ferramentas = this.ferramentasDa(dono.orgId, agora, (resultado) => consultas.push(resultado), fazerConta);
+      const ferramentas: Ferramentas = { ...this.ferramentasDa(dono.orgId, agora, (resultado) => consultas.push(resultado), fazerConta), ...this.envioDa(dono, texto, agora, (resultado) => consultas.push(resultado)) };
       // As regras (sem os DADOS) e o que a pessoa escreveu: ali basta o número existir. Nos dados, ele tem que estar no lugar certo.
       const regras = instrucoes.slice(0, instrucoes.indexOf(MARCA_DOS_DADOS));
       // Pergunta de continuação não repete a máquina nem o dia: o que a conversa vinha dizendo serve de contexto.
@@ -225,6 +231,47 @@ export class AssistenteService {
     return { conversaId: id, texto: resposta.texto, sugestoes: resposta.sugestoes, atalhos };
   }
 
+  /**
+   * A única AÇÃO da IA: enviar o PDF de um relatório ao grupo do WhatsApp da fazenda (pedido do granjeiro, 23/11).
+   * Travas, todas no servidor: (1) só existe o envio configurado; (2) só o administrador envia; (3) a PERGUNTA desta
+   * vez tem que pedir o envio (o modelo não envia por conta própria nem por causa de fala antiga da conversa);
+   * (4) o mesmo relatório sai uma vez só por resposta, mesmo que o modelo responda de novo depois da conferência.
+   */
+  private envioDa(dono: Dono, pergunta: string, agora: Date, anotar: (resultado: unknown) => void): Pick<Ferramentas, 'enviarRelatorioAoGrupo'> {
+    const envio = this.envio;
+    if (!envio) return {};
+    const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
+    const enviados = new Map<string, Promise<unknown>>();
+    return {
+      enviarRelatorioAoGrupo: async (pedido) => {
+        const lido = Pedido.safeParse(pedido);
+        if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana ou mes) e, se quiser, data no formato AAAA-MM-DD e maquinas (lista de ids).' };
+        if (dono.papel !== 'admin') return { erro: 'Só o administrador da fazenda envia relatório ao grupo. Nada foi enviado.' };
+        if (!PEDE_ENVIO.test(pergunta)) return { erro: 'A pessoa não pediu, nesta pergunta, para enviar. Nada foi enviado. Pergunte se ela quer que você envie.' };
+        const { periodo, maquinas } = lido.data;
+        // Dia futuro vale hoje, como na consulta: o relatório enviado é o mesmo que a tela mostraria.
+        const data = lido.data.data && lido.data.data <= diaLocal(agora) ? lido.data.data : undefined;
+        const chave = `${periodo}/${data ?? 'hoje'}/${[...(maquinas ?? [])].sort().join(',')}`;
+        let feito = enviados.get(chave);
+        if (!feito) {
+          feito = envio
+            .enviarAoGrupo(dono.orgId, periodo, data, maquinas)
+            .then((r) => ({ enviado: true, grupo: r.grupoNome, periodo, data: data ?? diaLocal(agora) }))
+            .catch((e: unknown) => {
+              // O motivo que as telas mostram (WhatsApp não conectado, sem grupo, envio falhou), para a IA repetir.
+              const corpo = e instanceof HttpException ? e.getResponse() : null;
+              const mensagem = corpo && typeof corpo === 'object' && typeof (corpo as { mensagem?: unknown }).mensagem === 'string' ? (corpo as { mensagem: string }).mensagem : 'Não consegui enviar o relatório ao grupo agora.';
+              return { erro: `${mensagem} Nada foi enviado.` };
+            });
+          enviados.set(chave, feito);
+        }
+        const resultado = await feito;
+        anotar(resultado);
+        return resultado;
+      },
+    };
+  }
+
   /** O que o modelo pode buscar sozinho. Sempre da organização de quem perguntou, nunca de outra. */
   private ferramentasDa(orgId: string, agora: Date, anotar: (resultado: unknown) => void = () => undefined, fazerConta?: (pedido: unknown) => unknown): Ferramentas {
     const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
@@ -236,7 +283,7 @@ export class AssistenteService {
       anotar(pronto);
       return pronto;
     };
-    const consultas: Required<Omit<Ferramentas, 'calcular'>> = {
+    const consultas: Required<Omit<Ferramentas, 'calcular' | 'enviarRelatorioAoGrupo'>> = {
       consultarRelatorio: async (pedido) => {
         const lido = Pedido.safeParse(pedido);
         if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana ou mes) e, se quiser, data no formato AAAA-MM-DD e maquinas (lista de ids).' };

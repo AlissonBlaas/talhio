@@ -24,3 +24,5 @@ const usuarioDa = (contexto: ExecutionContext): DadosDoToken => {
 export const OrgAtual = createParamDecorator((_dado: unknown, contexto: ExecutionContext): string => usuarioDa(contexto).orgId);
 /** Id do usuário logado. */
 export const UsuarioAtual = createParamDecorator((_dado: unknown, contexto: ExecutionContext): string => usuarioDa(contexto).usuarioId);
+/** Papel do usuário logado: `admin` pode mudar e enviar; `leitura` só consulta. */
+export const PapelAtual = createParamDecorator((_dado: unknown, contexto: ExecutionContext): 'admin' | 'leitura' => usuarioDa(contexto).papel);
