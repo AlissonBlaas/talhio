@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View, type RefreshControlProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { escalaKeys } from '@/features/escala';
@@ -68,8 +68,12 @@ export function InicioScreen() {
   );
 }
 
-/** Puxar para atualizar: refaz o painel, o relatório de hoje e a escala. Estado só dele. */
-function Atualizador() {
+/**
+ * Puxar para atualizar: refaz o painel, o relatório de hoje e a escala. Estado só dele.
+ * No Android a lista vem DENTRO do controle (o ScrollView entrega o conteúdo e o estilo por props): sem repassar
+ * `resto`, a tela abria em branco.
+ */
+function Atualizador(resto: Partial<RefreshControlProps>) {
   const queryClient = useQueryClient();
   const { top } = useSafeAreaInsets();
   const [atualizando, setAtualizando] = useState(false);
@@ -78,7 +82,7 @@ function Atualizador() {
     await Promise.all([inicioKeys.todas, relatoriosKeys.todos, escalaKeys.todas].map((queryKey) => queryClient.refetchQueries({ queryKey })));
     setAtualizando(false);
   };
-  return <RefreshControl refreshing={atualizando} onRefresh={() => void aoAtualizar()} tintColor={cores.milho} progressViewOffset={top} />;
+  return <RefreshControl {...resto} refreshing={atualizando} onRefresh={() => void aoAtualizar()} tintColor={cores.milho} progressViewOffset={top} />;
 }
 
 const styles = StyleSheet.create({
