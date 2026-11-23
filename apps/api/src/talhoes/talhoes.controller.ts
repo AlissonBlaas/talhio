@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Inject, Param, Post, Put, Query } from '@nestjs/common';
-import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type Talhao, type TalhaoApagado } from '@talhio/shared';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type EnvioDosTalhoes, type Talhao, type TalhaoApagado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -20,6 +20,20 @@ export class TalhoesController {
   @Post()
   criar(@OrgAtual() orgId: string, @Body(new ZodPipe(NovoTalhaoSchema)) dados: z.output<typeof NovoTalhaoSchema>): Promise<Talhao> {
     return this.talhoes.criar(orgId, dados);
+  }
+
+  /** Quantos talhões só existem no Talhio e como anda o envio em lote deles para a John Deere. */
+  @Get('deere')
+  situacaoNaDeere(@OrgAtual() orgId: string): Promise<EnvioDosTalhoes> {
+    return this.talhoes.situacaoNaDeere(orgId);
+  }
+
+  /** Cria na John Deere, por trás, todos os talhões que só existem no Talhio. Responde na hora com quantos são. */
+  @SoAdmin()
+  @Post('deere')
+  @HttpCode(202)
+  criarOsQueFaltamNaDeere(@OrgAtual() orgId: string): Promise<EnvioDosTalhoes> {
+    return this.talhoes.criarOsQueFaltamNaDeere(orgId);
   }
 
   /** Cria na John Deere um talhão que só existe no Talhio (do app ou de arquivo). Só com a confirmação do administrador no aplicativo. */

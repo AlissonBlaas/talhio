@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { EnviarTalhoesParaDeere } from '@/features/talhoes';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
 import { hectares } from '@/shared/lib/format';
@@ -63,6 +64,9 @@ export function ImportarScreen() {
             ))}
           </View>
         )}
+
+        {/* Importou: os talhões novos já seguem para a John Deere. Sem importar agora, vira um botão para os que faltam. */}
+        <EnviarTalhoesParaDeere aoImportar={resultado} />
 
         {erro ? (
           <View style={styles.erro}>

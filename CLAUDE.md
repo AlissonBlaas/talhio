@@ -538,7 +538,18 @@ Backend (`apps/api/src`)
   só o que o Talhio criou). Recusa da Deere continua avisando "Salvo só no Talhio"/"Apagado só do Talhio". O botão
   `CriarNaDeere` do mapa ficou para o talhão de arquivo e para o que a Deere recusou, e tocar nele já cria (sem alerta).
   Isto ABRE EXCEÇÃO à regra de confirmar toda escrita na conta do cliente, só para talhões; plano continua com o botão
-  "Enviar ao monitor". Importação de arquivo NÃO grava na Deere sozinha (seria escrita em massa).
+  "Enviar ao monitor". Importação de arquivo: ver o envio em lote, abaixo.
+- Talhões de arquivo para a John Deere em lote (23/11, o Alisson: os talhões da Mangueira NÃO estão na conta dela, só
+  no arquivo): `POST /v1/talhoes/deere` (@SoAdmin, 202) começa a criar lá, UM POR VEZ e por trás, todo talhão que só
+  existe no Talhio (`TalhoesService.criarOsQueFaltamNaDeere`, reaproveitando `criarNaDeere`; um recusado não para os
+  outros; não roda dois por fazenda; o estado fica na memória desta cópia da API) e `GET /v1/talhoes/deere` devolve
+  `EnvioDosTalhoes` (`faltam`, `emAndamento`, `criados`, `recusados`). No app, `EnviarTalhoesParaDeere`
+  (`features/talhoes`, usado na tela Importar): depois de cada importação o envio começa SOZINHO (`aoImportar` = o
+  resultado) e também UMA VEZ a cada abertura do app, pelo Início (`AO_ABRIR_O_APP`: o Alisson achou confuso ter
+  talhão "fora da John Deere"); mostra "N de M" consultando a cada 3 s e, no fim, quantos entraram e quantos a Deere recusou, com
+  "Tentar de novo"; sem importação nova, é um botão "Enviar N talhões para a John Deere". Risco assumido: nome de
+  talhão no arquivo diferente do nome na conta cria talhão repetido lá (o de mesmo nome é reaproveitado e só ganha o
+  contorno). NÃO conferido contra a Deere real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

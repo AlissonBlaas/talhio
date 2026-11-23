@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { escalaKeys } from '@/features/escala';
 import { relatoriosKeys } from '@/features/relatorios';
+import { EnviarTalhoesParaDeere } from '@/features/talhoes';
 import { AlertaWhatsapp } from '@/features/whatsapp';
 import { Surgir } from '@/shared/components/animacoes';
 import { useAlturaDaBarra } from '@/shared/components/BarraDeAbas';
@@ -22,6 +23,9 @@ import { ProgressoOperacao } from '../components/ProgressoOperacao';
 import { RelatorioDeHoje } from '../components/RelatorioDeHoje';
 import { usePainelEstado } from '../hooks/usePainel';
 import { inicioKeys } from '../inicio.keys';
+
+/** Marca desta abertura do app: o envio automático dos talhões à John Deere roda uma vez por abertura, não a cada visita ao Início. */
+const AO_ABRIR_O_APP = {};
 
 /**
  * Só monta a tela: cada bloco busca e decide o que mostra por conta própria, sem receber props.
@@ -48,6 +52,8 @@ export function InicioScreen() {
         <CabecalhoInicio />
         <View style={styles.corpo}>
           <AlertaWhatsapp />
+          {/* Talhão que só existe no Talhio segue para a John Deere sozinho, uma vez a cada abertura do app. O bloco só aparece enquanto envia ou se sobrou algum. */}
+          <EnviarTalhoesParaDeere aoImportar={AO_ABRIR_O_APP} discreto />
           <Surgir ordem={1} modo="leve">
             <MiniMapa />
           </Surgir>

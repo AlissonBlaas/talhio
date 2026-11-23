@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { ProvedorMaquinas, ResumoFazendaExterno } from '@talhio/deere';
-import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type Poligono, type Talhao, type TalhaoApagado } from '@talhio/shared';
+import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado } from '@talhio/shared';
 import type { z } from 'zod';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { paraTalhao } from '../integracoes/deere/mapeadores.js';
@@ -13,6 +13,8 @@ const AREA_MINIMA_HA = 0.1;
 @Injectable()
 export class TalhoesService {
   private readonly log = new Logger('Talhoes');
+  /** O envio em lote de cada fazenda (o que está rodando ou o último que rodou). Fica na memória desta cópia da API. */
+  private readonly envios = new Map<string, { emAndamento: boolean; criados: number; recusados: number }>();
 
   constructor(
     @Inject(PROVEDOR_MAQUINAS) private readonly provedor: ProvedorMaquinas,
@@ -60,6 +62,45 @@ export class TalhoesService {
     if (talhao.doApp) await this.repositorio.ligarADeere(orgId, id, deereId);
     else await this.repositorio.ligarArquivoADeere(orgId, id, deereId);
     return { ...talhao, naDeere: true };
+  }
+
+  /** Os talhões que só existem no Talhio e podem ser criados na John Deere. */
+  private async soNoTalhio(orgId: string): Promise<Talhao[]> {
+    return (await this.listar(orgId)).filter((t) => (t.doApp || t.deArquivo) && !t.naDeere);
+  }
+
+  /** Quantos talhões ainda não estão na John Deere e como anda (ou como terminou) o envio em lote. */
+  async situacaoNaDeere(orgId: string): Promise<EnvioDosTalhoes> {
+    const envio = this.envios.get(orgId) ?? { emAndamento: false, criados: 0, recusados: 0 };
+    return { faltam: (await this.soNoTalhio(orgId)).length, ...envio };
+  }
+
+  /**
+   * Cria na John Deere, UM POR VEZ, todos os talhões que só existem no Talhio (os de arquivo, principalmente: a
+   * fazenda importa dezenas de uma vez). Responde na hora e segue por trás; o aplicativo acompanha por
+   * `situacaoNaDeere`. Um talhão recusado não para os outros. Pedir de novo com um envio rodando não começa outro.
+   * É escrita em lote na conta do cliente: só o administrador chama, pelo botão ou logo depois de importar.
+   */
+  async criarOsQueFaltamNaDeere(orgId: string): Promise<EnvioDosTalhoes> {
+    if (this.envios.get(orgId)?.emAndamento) return this.situacaoNaDeere(orgId);
+    if (!this.provedor.enviarTalhao) throw new ServiceUnavailableException({ codigo: 'DEERE_NAO_LIGADA', mensagem: 'Este servidor não está ligado à John Deere.' });
+    const pendentes = await this.soNoTalhio(orgId);
+    const envio = { emAndamento: pendentes.length > 0, criados: 0, recusados: 0 };
+    this.envios.set(orgId, envio);
+    void (async () => {
+      for (const talhao of pendentes) {
+        try {
+          await this.criarNaDeere(orgId, talhao.id);
+          envio.criados++;
+        } catch (erro) {
+          envio.recusados++;
+          this.log.warn(`envio em lote: talhão ${talhao.id} (${talhao.nome}) não foi criado na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
+        }
+      }
+      envio.emAndamento = false;
+      if (pendentes.length > 0) this.log.log(`envio em lote da fazenda ${orgId}: ${envio.criados} talhão(ões) criado(s) na John Deere, ${envio.recusados} recusado(s)`);
+    })();
+    return { faltam: pendentes.length, ...envio };
   }
 
   async criar(orgId: string, dados: z.output<typeof NovoTalhaoSchema>): Promise<Talhao> {

@@ -91,6 +91,32 @@ describe('talhão desenhado no app e a John Deere', () => {
     provedor.listarTalhoes = original;
   });
 
+  it('envio em lote: cria na John Deere todos os que só existem no Talhio, um recusado não para os outros, e não roda dois ao mesmo tempo', async () => {
+    const original = provedor.listarTalhoes.bind(provedor);
+    const doArquivo = (id: string, nome: string, x: number) => ({ id, nome, areaHa: 4, cultura: null, contorno: quadrado(x).coordinates[0]!, deArquivo: true });
+    provedor.listarTalhoes = async () => [...(await original()), doArquivo('kml-a', 'Lote A', 200), doArquivo('kml-b', 'Lote B', 300), doArquivo('kml-c', 'Lote C', 400)];
+    const enviar = provedor.enviarTalhao!.bind(provedor);
+    provedor.enviarTalhao = async (org, t) => {
+      if (t.nome === 'Lote B') throw new Error('400');
+      return enviar(org, t);
+    };
+    const antes = await talhoes.situacaoNaDeere(ORG);
+    expect(antes).toMatchObject({ emAndamento: false, criados: 0, recusados: 0 });
+    expect(antes.faltam).toBeGreaterThanOrEqual(3);
+
+    const comeco = await talhoes.criarOsQueFaltamNaDeere(ORG);
+    expect(comeco).toMatchObject({ faltam: antes.faltam, emAndamento: true });
+    // Pedir de novo com o envio rodando não começa outro.
+    await talhoes.criarOsQueFaltamNaDeere(ORG);
+    await vi.waitFor(async () => expect((await talhoes.situacaoNaDeere(ORG)).emAndamento).toBe(false));
+    const fim = await talhoes.situacaoNaDeere(ORG);
+    expect(fim).toMatchObject({ faltam: 1, recusados: 1, criados: antes.faltam - 1 });
+    expect(await talhoes.idNaDeere(ORG, 'kml-a')).not.toBeNull();
+    expect(await talhoes.idNaDeere(ORG, 'kml-b')).toBeNull();
+    provedor.enviarTalhao = enviar;
+    provedor.listarTalhoes = original;
+  });
+
   it('se a John Deere recusa, o talhão continua salvo', async () => {
     provedor.enviarTalhao = async () => {
       throw new Error('403');

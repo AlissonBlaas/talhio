@@ -67,3 +67,11 @@ export const PedidoDeApagarTalhaoSchema = z.object({ naDeere: z.enum(['0', '1'])
  */
 export const TalhaoApagadoSchema = z.object({ naDeere: z.enum(['arquivado', 'recusado', 'mantido', 'nao-tinha']) });
 export type TalhaoApagado = z.infer<typeof TalhaoApagadoSchema>;
+
+/**
+ * Envio em lote, para a John Deere, dos talhões que só existem no Talhio (de arquivo ou desenhados no app sem cópia
+ * lá). `faltam` = quantos ainda não estão lá; `emAndamento` = o servidor está criando agora; `criados` e `recusados`
+ * contam o último envio (zerados enquanto nenhum rodou).
+ */
+export const EnvioDosTalhoesSchema = z.object({ faltam: z.number().int().min(0), emAndamento: z.boolean(), criados: z.number().int().min(0), recusados: z.number().int().min(0) });
+export type EnvioDosTalhoes = z.infer<typeof EnvioDosTalhoesSchema>;
