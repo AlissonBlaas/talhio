@@ -574,6 +574,21 @@ Backend (`apps/api/src`)
   No app, `ApagarTalhao` (`features/talhoes`) no painel do talhão no mapa, só para administrador, com a confirmação
   dizendo de onde ele sai. É a escrita mais séria do app: apaga da conta do cliente um talhão que ele já tinha, sem
   volta, e a documentação não diz o que acontece com as operações registradas nele. NÃO testado na conta real.
+- Arquivar no mapa, apagar só pela tela de arquivados (23/11, decisão do Alisson: "o modal vai para arquivados, e lá em
+  arquivados ele consegue deletar"). Tabela `talhoes_arquivados` (migração 0036: id, nome, área, `origem` app | arquivo
+  | deere, `deere_id`). `POST /v1/talhoes/:id/arquivar` (@SoAdmin; qualquer origem): anota, e `TalhoesService.listar`
+  passa a esconder o talhão (`todos()` é a lista sem esse filtro, para uso interno); o que existe na John Deere (a
+  cópia, ou ele mesmo) é arquivado lá (`provedor.arquivarTalhao(org, id, true)`, PUT `archived`); recusa de lá não
+  desfaz. `GET /v1/talhoes/arquivados`. `POST /v1/talhoes/:id/restaurar`: desarquiva lá e tira a anotação; talhão de
+  origem `deere` só volta se ela desarquivar (502 `TALHAO_NAO_RESTAURADO`). `DELETE /v1/talhoes/:id?naDeere=1` continua
+  sendo o apagar de vez e agora também limpa a anotação e apaga talhão da Deere que já está arquivado (ela não o
+  devolve mais na lista). No provedor os nomes ficaram certos: `apagarTalhao` = DELETE, `arquivarTalhao(org, id,
+  arquivado)` = PUT. Resposta de arquivar e restaurar: `ArquivamentoDoTalhao { naDeere: feito | recusado | nao-tinha }`.
+  App: `ArquivarTalhao` no painel do talhão no mapa (todos os tipos) e "Arquivar talhão" na edição; saiu todo botão
+  de apagar dessas telas. Tela `/talhoes-arquivados` (`TalhoesArquivadosScreen`, aberta pela Config): Restaurar e
+  "Apagar de vez" (só admin). Linhas AB, planos e escalas do talhão arquivado NÃO são mexidos; plano antigo mostra o
+  talhão arquivado como ausente (a lista de talhões não o traz). NÃO testado na conta real (PUT de arquivar e
+  desarquivar, e DELETE de talhão arquivado).
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

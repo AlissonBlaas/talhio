@@ -1,4 +1,18 @@
-import { EnvioDosTalhoesSchema, ListaTalhoesSchema, TalhaoApagadoSchema, TalhaoSchema, type EditarTalhao, type EnvioDosTalhoes, type NovoTalhao, type Talhao, type TalhaoApagado } from '@talhio/shared';
+import {
+  ArquivamentoDoTalhaoSchema,
+  EnvioDosTalhoesSchema,
+  ListaDeTalhoesArquivadosSchema,
+  ListaTalhoesSchema,
+  TalhaoApagadoSchema,
+  TalhaoSchema,
+  type ArquivamentoDoTalhao,
+  type EditarTalhao,
+  type EnvioDosTalhoes,
+  type NovoTalhao,
+  type Talhao,
+  type TalhaoApagado,
+  type TalhaoArquivado,
+} from '@talhio/shared';
 
 import { apiClient } from '@/shared/lib/apiClient';
 
@@ -20,6 +34,9 @@ export const talhoesApi = {
   envioParaDeere: async (): Promise<EnvioDosTalhoes> => EnvioDosTalhoesSchema.parse(await apiClient.get('/talhoes/deere')),
   /** Começa a criar na John Deere todos os que faltam. O servidor responde na hora e segue por trás. */
   enviarTodosParaDeere: async (): Promise<EnvioDosTalhoes> => EnvioDosTalhoesSchema.parse(await apiClient.post('/talhoes/deere', {})),
+  arquivados: async (): Promise<TalhaoArquivado[]> => ListaDeTalhoesArquivadosSchema.parse(await apiClient.get('/talhoes/arquivados')),
+  arquivar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/arquivar`, {})),
+  restaurar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/restaurar`, {})),
   editar: async ({ id, ...dados }: EditarTalhao & { id: string }): Promise<Talhao> => TalhaoSchema.parse(await apiClient.put(`/talhoes/${encodeURIComponent(id)}`, dados)),
   apagar: async ({ id, naDeere }: { id: string; naDeere: boolean }): Promise<TalhaoApagado> =>
     TalhaoApagadoSchema.parse(await apiClient.apagar(`/talhoes/${encodeURIComponent(id)}${naDeere ? '?naDeere=1' : ''}`)),

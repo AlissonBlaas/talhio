@@ -65,6 +65,7 @@ export default function RootLayout() {
           <Stack.Screen name="planejar" />
           <Stack.Screen name="escala-do-plano" />
           <Stack.Screen name="planos" />
+          <Stack.Screen name="talhoes-arquivados" />
           <Stack.Screen name="ao-vivo" />
           <Stack.Screen name="maquina/[id]" />
           <Stack.Screen name="importar" />

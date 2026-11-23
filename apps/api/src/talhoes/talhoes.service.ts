@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type { ProvedorMaquinas, ResumoFazendaExterno } from '@talhio/deere';
-import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado } from '@talhio/shared';
+import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type ArquivamentoDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { ImportacoesRepository } from '../importacoes/importacoes.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
@@ -24,8 +24,16 @@ export class TalhoesService {
     @Optional() @Inject(ImportacoesRepository) private readonly importadas?: ImportacoesRepository,
   ) {}
 
-  /** Talhões importados do provedor mais os criados no app. */
+  /** Os talhões que valem: os do provedor mais os criados no app, SEM os arquivados. */
   async listar(orgId: string): Promise<Talhao[]> {
+    const [todos, arquivados] = await Promise.all([this.todos(orgId), this.repositorio.arquivados(orgId)]);
+    if (arquivados.length === 0) return todos;
+    const fora = new Set(arquivados.map((a) => a.id));
+    return todos.filter((t) => !fora.has(t.id));
+  }
+
+  /** Talhões importados do provedor mais os criados no app, inclusive os arquivados no Talhio. */
+  private async todos(orgId: string): Promise<Talhao[]> {
     const [externos, resumo, naDeere] = await Promise.all([
       this.provedor.listarTalhoes(orgId),
       // O andamento é um extra: se a Deere falhar nele, os talhões ainda aparecem.
@@ -206,19 +214,26 @@ export class TalhoesService {
   /**
    * Apaga um talhão desenhado no app, com as linhas AB dele. Planos e escalas antigos que o citam continuam
    * gravados e passam a mostrar o talhão como ausente. A cópia na John Deere só é mexida se `naDeere` for pedido, e
-   * só a que o Talhio mesmo criou lá: é APAGADA (`provedor.arquivarTalhao`, que hoje apaga; não arquiva mais). Se a
+   * só a que o Talhio mesmo criou lá: é APAGADA (`provedor.apagarTalhao`, que hoje apaga; não arquiva mais). Se a
    * John Deere recusa, a resposta é `recusado` e a cópia continua lá. `arquivado` na resposta quer dizer "saiu de
    * lá": o valor ficou porque as versões antigas do app só conhecem esse.
    */
   async apagar(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
+    const resultado = await this.apagarDeVez(orgId, id, naDeere);
+    // Saiu de vez: não fica mais na tela de arquivados.
+    await this.repositorio.desarquivar(orgId, id);
+    return resultado;
+  }
+
+  private async apagarDeVez(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
     if (!(await this.repositorio.buscar(orgId, id))) return this.apagarDeFora(orgId, id, naDeere);
     const { deereId } = await this.doApp(orgId, id);
     await this.repositorio.apagar(orgId, id);
     if (!deereId) return { naDeere: 'nao-tinha' };
     if (!naDeere) return { naDeere: 'mantido' };
     try {
-      if (!this.provedor.arquivarTalhao) throw new Error('este servidor não está ligado à John Deere');
-      await this.provedor.arquivarTalhao(orgId, deereId);
+      if (!this.provedor.apagarTalhao) throw new Error('este servidor não está ligado à John Deere');
+      await this.provedor.apagarTalhao(orgId, deereId);
       return { naDeere: 'arquivado' };
     } catch (erro) {
       this.log.warn(`talhão ${id} apagado, mas a cópia ${deereId} não foi apagada na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
@@ -237,8 +252,23 @@ export class TalhoesService {
    * chama, depois de confirmar na tela.
    */
   private async apagarDeFora(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
-    const talhao = (await this.listar(orgId)).find((t) => t.id === id);
-    if (!talhao) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Talhão não encontrado.' });
+    const naoApagou = () => new BadGatewayException({ codigo: 'TALHAO_NAO_APAGADO', mensagem: 'A John Deere não apagou este talhão. Ele continua na conta da fazenda.' });
+    const talhao = (await this.todos(orgId)).find((t) => t.id === id);
+    if (!talhao) {
+      // Talhão da John Deere arquivado: ela não o devolve mais na lista, mas ele continua lá e pode ser apagado.
+      const arquivado = (await this.repositorio.arquivados(orgId)).find((a) => a.id === id && a.origem === 'deere');
+      if (!arquivado) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Talhão não encontrado.' });
+      if (!naDeere) throw new ConflictException({ codigo: 'TALHAO_DE_FORA', mensagem: 'Este talhão está na conta John Deere da fazenda. Para apagar, confirme que ele sai de lá também.' });
+      try {
+        if (!this.provedor.apagarTalhao) throw new Error('este servidor não está ligado à John Deere');
+        await this.provedor.apagarTalhao(orgId, id);
+      } catch (erro) {
+        this.log.warn(`talhão arquivado ${id} da conta John Deere não foi apagado: ${erro instanceof Error ? erro.message : String(erro)}`);
+        throw naoApagou();
+      }
+      this.log.log(`talhão ${id} (${arquivado.nome}), arquivado, foi apagado da conta John Deere da fazenda ${orgId} a pedido do administrador`);
+      return { naDeere: 'arquivado' };
+    }
 
     if (talhao.deArquivo) {
       const copia = (await this.repositorio.naDeere(orgId)).get(id) ?? null;
@@ -252,8 +282,8 @@ export class TalhoesService {
       if (!copia) return { naDeere: 'nao-tinha' };
       if (!naDeere) return { naDeere: 'mantido' };
       try {
-        if (!this.provedor.arquivarTalhao) throw new Error('este servidor não está ligado à John Deere');
-        await this.provedor.arquivarTalhao(orgId, copia);
+        if (!this.provedor.apagarTalhao) throw new Error('este servidor não está ligado à John Deere');
+        await this.provedor.apagarTalhao(orgId, copia);
         return { naDeere: 'arquivado' };
       } catch (erro) {
         this.log.warn(`talhão de arquivo ${id} apagado, mas a cópia ${copia} não foi apagada na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
@@ -262,10 +292,9 @@ export class TalhoesService {
     }
 
     if (!naDeere) throw new ConflictException({ codigo: 'TALHAO_DE_FORA', mensagem: 'Este talhão está na conta John Deere da fazenda. Para apagar, confirme que ele sai de lá também.' });
-    if (!this.provedor.arquivarTalhao) throw new ServiceUnavailableException({ codigo: 'DEERE_NAO_LIGADA', mensagem: 'Este servidor não está ligado à John Deere.' });
-    const naoApagou = () => new BadGatewayException({ codigo: 'TALHAO_NAO_APAGADO', mensagem: 'A John Deere não apagou este talhão. Ele continua na conta da fazenda.' });
+    if (!this.provedor.apagarTalhao) throw new ServiceUnavailableException({ codigo: 'DEERE_NAO_LIGADA', mensagem: 'Este servidor não está ligado à John Deere.' });
     try {
-      await this.provedor.arquivarTalhao(orgId, id);
+      await this.provedor.apagarTalhao(orgId, id);
     } catch (erro) {
       this.log.warn(`talhão ${id} da conta John Deere não foi apagado: ${erro instanceof Error ? erro.message : String(erro)}`);
       throw naoApagou();
@@ -275,6 +304,53 @@ export class TalhoesService {
     await this.repositorio.apagarDeArquivo(orgId, id);
     this.log.log(`talhão ${id} (${talhao.nome}) da conta John Deere da fazenda ${orgId} foi apagado a pedido do administrador`);
     return { naDeere: 'arquivado' };
+  }
+
+  /**
+   * Arquiva um talhão de qualquer origem (decisão do Alisson em 23/11: no mapa só se ARQUIVA; apagar de vez é pela
+   * tela de arquivados). Ele some do mapa, das listas e do envio em lote, e fica anotado em `talhoes_arquivados`. Se
+   * existe na John Deere (a cópia que o Talhio criou, ou ele mesmo), é arquivado lá também; recusa de lá não desfaz:
+   * no Talhio ele continua arquivado. Linhas AB, planos e escalas não são mexidos.
+   */
+  async arquivar(orgId: string, id: string): Promise<ArquivamentoDoTalhao> {
+    const talhao = (await this.todos(orgId)).find((t) => t.id === id);
+    if (!talhao) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Talhão não encontrado.' });
+    const origem = talhao.doApp ? ('app' as const) : talhao.deArquivo ? ('arquivo' as const) : ('deere' as const);
+    const deereId = origem === 'deere' ? id : ((await this.repositorio.naDeere(orgId)).get(id) ?? null);
+    await this.repositorio.arquivar(orgId, { id, nome: talhao.nome, areaHa: talhao.areaHa, origem, deereId });
+    return { naDeere: await this.arquivarNaDeere(orgId, deereId, true) };
+  }
+
+  /** Os talhões arquivados da fazenda, do mais recente ao mais antigo. */
+  async arquivados(orgId: string): Promise<TalhaoArquivado[]> {
+    return (await this.repositorio.arquivados(orgId)).map((a) => ({ id: a.id, nome: a.nome, areaHa: a.areaHa, origem: a.origem, naDeere: a.deereId !== null, arquivadoEm: a.arquivadoEm.toISOString() }));
+  }
+
+  /**
+   * Traz um talhão arquivado de volta. O que veio da John Deere só volta se ela desarquivar (ele vem da lista dela):
+   * se ela recusa, o pedido falha e o talhão continua arquivado. Os outros voltam no Talhio de qualquer jeito.
+   */
+  async restaurar(orgId: string, id: string): Promise<ArquivamentoDoTalhao> {
+    const arquivado = (await this.repositorio.arquivados(orgId)).find((a) => a.id === id);
+    if (!arquivado) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Esse talhão não está arquivado.' });
+    const naDeere = await this.arquivarNaDeere(orgId, arquivado.deereId, false);
+    if (arquivado.origem === 'deere' && naDeere !== 'feito') {
+      throw new BadGatewayException({ codigo: 'TALHAO_NAO_RESTAURADO', mensagem: 'A John Deere não desarquivou este talhão. Tente de novo ou desarquive no Operations Center.' });
+    }
+    await this.repositorio.desarquivar(orgId, id);
+    return { naDeere };
+  }
+
+  private async arquivarNaDeere(orgId: string, deereId: string | null, arquivado: boolean): Promise<ArquivamentoDoTalhao['naDeere']> {
+    if (!deereId) return 'nao-tinha';
+    try {
+      if (!this.provedor.arquivarTalhao) throw new Error('este servidor não está ligado à John Deere');
+      await this.provedor.arquivarTalhao(orgId, deereId, arquivado);
+      return 'feito';
+    } catch (erro) {
+      this.log.warn(`talhão ${deereId} não foi ${arquivado ? 'arquivado' : 'desarquivado'} na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
+      return 'recusado';
+    }
   }
 
   /**

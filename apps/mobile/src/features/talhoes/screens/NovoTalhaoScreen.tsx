@@ -11,12 +11,14 @@ import { cantosDaImagemDemo } from '@/shared/lib/fazendaDemo';
 import { hectares } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
 
+import { avisoDeArquivar } from '../components/ArquivarTalhao';
 import { PainelDesenho } from '../components/PainelDesenho';
 import { LADO_DA_ALCA, useArrastarCanto } from '../hooks/useArrastarCanto';
 import { useCriarTalhao } from '../hooks/useCriarTalhao';
 import { useDesenhoTalhao, type Canto } from '../hooks/useDesenhoTalhao';
 import { useMudarTalhao } from '../hooks/useMudarTalhao';
 import { useTalhoes } from '../hooks/useTalhoes';
+import { useArquivarTalhao } from '../hooks/useTalhoesArquivados';
 import { limitesDosTalhoes } from '../limites';
 
 const DICAS = ['Toque no primeiro canto do talhão', 'Agora toque no próximo canto', 'Mais um canto para fechar a área', 'Toque num canto para mover. Toque no ponto branco de um lado para criar um canto ali.'];
@@ -37,7 +39,7 @@ function arredores(limites: [number, number, number, number] | null, fator = 1.2
 
 /**
  * Desenhar um talhão novo ou, com `?id=`, redesenhar um que já existe (só os desenhados no app: os que vêm da John
- * Deere ou de arquivo são alterados na origem). Na edição o desenho começa pelo contorno atual e a tela oferece apagar.
+ * Deere ou de arquivo são alterados na origem). Na edição o desenho começa pelo contorno atual e a tela oferece arquivar.
  */
 export function NovoTalhaoScreen() {
   const router = useRouter();
@@ -49,12 +51,13 @@ export function NovoTalhaoScreen() {
   const comDeere = conexao?.modo === 'deere' && conexao.estado === 'pronto';
   const criacao = useCriarTalhao();
   const mudanca = useMudarTalhao();
+  const arquivamento = useArquivarTalhao();
   const { salvando, salvo, erro: erroSalvar, limparErro } = id ? mudanca : criacao;
   const [nome, setNome] = useState('');
   const [tentouSalvar, setTentouSalvar] = useState(false);
   const controle = useRef<MapaControle>(null);
-  const travado = !!salvo || salvando || mudanca.apagando;
-  // O talhão que está sendo editado. Depois de apagado ele some da lista: o que a tela precisa já foi carregado.
+  const travado = !!salvo || salvando || arquivamento.arquivando;
+  // O talhão que está sendo editado. Depois de arquivado ele some da lista: o que a tela precisa já foi carregado.
   const editado = id ? talhoes.find((t) => t.id === id) : undefined;
   const [carregado, setCarregado] = useState<{ id: string; naDeere: boolean; limites: [number, number, number, number] | null } | null>(null);
   useEffect(() => {
@@ -159,30 +162,22 @@ export function NovoTalhaoScreen() {
     ]);
   };
 
-  const apagar = () => {
-    if (!carregado) return;
-    const executar = (naDeere: boolean) =>
-      mudanca.apagar(
-        { id: carregado.id, naDeere },
-        {
-          onSuccess: (resultado) => {
-            router.back();
-            if (resultado.naDeere === 'mantido' || resultado.naDeere === 'recusado') {
-              Alert.alert(
-                resultado.naDeere === 'recusado' ? 'Apagado só do Talhio' : 'Talhão apagado',
-                `${resultado.naDeere === 'recusado' ? 'A John Deere não aceitou apagar a cópia dela. ' : ''}A cópia continua no Operations Center e volta a aparecer no mapa como talhão da John Deere. Para tirar, apague o talhão lá.`,
-              );
-            }
-          },
-          onError: (falha) => Alert.alert('Não consegui apagar', falha.message),
-        },
-      );
-    // Uma confirmação só. O que o Talhio criou na John Deere é APAGADO de lá junto (não arquivado).
-    const vaiNaDeere = carregado.naDeere && comDeere;
-    const aviso = `O talhão "${nome.trim() || editado?.nome || ''}" e as linhas AB dele saem do Talhio${vaiNaDeere ? ' e da John Deere' : ''}. Não dá para desfazer.`;
-    Alert.alert('Apagar este talhão?', aviso, [
+  // Na edição só se ARQUIVA (tem volta). Apagar de vez é pela tela de arquivados, em Config.
+  const arquivar = () => {
+    if (!carregado || !editado) return;
+    Alert.alert('Arquivar este talhão?', avisoDeArquivar({ ...editado, nome: nome.trim() || editado.nome }), [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Apagar', style: 'destructive', onPress: () => executar(vaiNaDeere) },
+      {
+        text: 'Arquivar',
+        onPress: () =>
+          arquivamento.arquivar(carregado.id, {
+            onSuccess: (resultado) => {
+              router.back();
+              if (resultado.naDeere === 'recusado') Alert.alert('Arquivado só no Talhio', 'A John Deere não aceitou arquivar o talhão dela. No Operations Center ele continua como estava.');
+            },
+            onError: (falha) => Alert.alert('Não consegui arquivar', falha.message),
+          }),
+      },
     ]);
   };
 
@@ -243,7 +238,7 @@ export function NovoTalhaoScreen() {
               ? `Alterações salvas: ${salvo.nome} · ${hectares(salvo.areaHa)}.${salvo.envioDeere === 'enviado' ? ' A John Deere recebeu o talhão como ficou.' : ''}`
               : `Talhão salvo: ${salvo.nome} · ${hectares(salvo.areaHa)}. Já aparece no mapa e pode receber planos.`
         }
-        edicao={carregado ? { aoApagar: apagar, apagando: mudanca.apagando } : undefined}
+        edicao={carregado ? { aoArquivar: arquivar, arquivando: arquivamento.arquivando } : undefined}
         cantoSelecionado={desenho.selecionado !== null}
         aoRemover={desenho.remover}
         aoLimpar={() => {

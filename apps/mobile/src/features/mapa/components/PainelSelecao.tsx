@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { StatusPill } from '@/features/maquinas';
-import { ApagarTalhao, CriarNaDeere } from '@/features/talhoes';
+import { ArquivarTalhao, CriarNaDeere } from '@/features/talhoes';
 import { Icone } from '@/shared/components/Icone';
 import { hectares, horaDoDia, horasMinutos, minusculaInicial, siglaTalhao } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -24,7 +24,7 @@ type Props = {
   aoVerMaquina: (maquinaId: string) => void;
   aoPlanejar: (talhaoId: string) => void;
   aoLinhaAb: (talhaoId: string) => void;
-  /** Editar ou apagar o talhão: só aparece nos desenhados no app. */
+  /** Editar o talhão: só aparece nos desenhados no app. */
   aoEditarTalhao: (talhaoId: string) => void;
 };
 
@@ -126,12 +126,11 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
           <CriarNaDeere talhao={selecao.talhao} />
           {selecao.talhao.doApp ? (
             <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
-              <Text style={styles.editarTexto}>Editar ou apagar este talhão</Text>
+              <Text style={styles.editarTexto}>Editar este talhão</Text>
             </Pressable>
-          ) : (
-            // O que veio de arquivo ou da John Deere não é editado aqui, mas pode ser apagado.
-            <ApagarTalhao talhao={selecao.talhao} aoApagar={aoFechar} />
-          )}
+          ) : null}
+          {/* Qualquer talhão pode ser arquivado; apagar de vez é pela tela de arquivados (Config). */}
+          <ArquivarTalhao talhao={selecao.talhao} aoArquivar={aoFechar} />
         </View>
       )}
     </View>

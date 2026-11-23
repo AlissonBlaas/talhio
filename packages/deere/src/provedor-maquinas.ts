@@ -64,10 +64,15 @@ export interface ProvedorMaquinas {
    */
   atualizarTalhao?(orgId: string, deereId: string, talhao: { nome: string; contorno: [number, number][] }): Promise<void>;
   /**
-   * Arquiva na conta um talhão que o Talhio criou lá. Não apaga: dá para desarquivar no Operations Center.
-   * ESCREVE na conta do cliente: só a pedido explícito, e nunca num talhão que não foi o Talhio que criou.
+   * APAGA de vez um talhão da conta (o que o Talhio criou lá, ou um talhão da conta que o administrador mandou
+   * apagar pela tela de arquivados). Não tem volta. ESCREVE na conta do cliente: só a pedido explícito.
    */
-  arquivarTalhao?(orgId: string, deereId: string): Promise<void>;
+  apagarTalhao?(orgId: string, deereId: string): Promise<void>;
+  /**
+   * Arquiva (ou, com `arquivado: false`, desarquiva) um talhão na conta. Arquivado some do mapa e das listas e pode
+   * voltar. ESCREVE na conta do cliente: só a pedido explícito.
+   */
+  arquivarTalhao?(orgId: string, deereId: string, arquivado?: boolean): Promise<void>;
   /**
    * Recebe talhões e linhas lidos de arquivo (ver `lerArquivosGen4`).
    * No provedor real: cria talhões, contornos e linhas de guia no Operations Center.

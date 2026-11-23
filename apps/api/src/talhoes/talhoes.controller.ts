@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
-import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type EnvioDosTalhoes, type Talhao, type TalhaoApagado } from '@talhio/shared';
+import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type ArquivamentoDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -20,6 +20,28 @@ export class TalhoesController {
   @Post()
   criar(@OrgAtual() orgId: string, @Body(new ZodPipe(NovoTalhaoSchema)) dados: z.output<typeof NovoTalhaoSchema>): Promise<Talhao> {
     return this.talhoes.criar(orgId, dados);
+  }
+
+  /** Os talhões arquivados, para a tela de onde eles são restaurados ou apagados de vez. */
+  @Get('arquivados')
+  arquivados(@OrgAtual() orgId: string): Promise<TalhaoArquivado[]> {
+    return this.talhoes.arquivados(orgId);
+  }
+
+  /** Arquiva o talhão: some do mapa e das listas, e pode voltar. */
+  @SoAdmin()
+  @Post(':id/arquivar')
+  @HttpCode(200)
+  arquivar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<ArquivamentoDoTalhao> {
+    return this.talhoes.arquivar(orgId, id);
+  }
+
+  /** Traz de volta um talhão arquivado. */
+  @SoAdmin()
+  @Post(':id/restaurar')
+  @HttpCode(200)
+  restaurar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<ArquivamentoDoTalhao> {
+    return this.talhoes.restaurar(orgId, id);
   }
 
   /** Quantos talhões só existem no Talhio e como anda o envio em lote deles para a John Deere. */

@@ -21,7 +21,7 @@ type Props = {
   aoConcluir: () => void;
   aoDefinirLinha: () => void;
   /** Editando um talhão que já existe: muda os textos e oferece apagar. Ausente = talhão novo. */
-  edicao?: { aoApagar: () => void; apagando: boolean };
+  edicao?: { aoArquivar: () => void; arquivando: boolean };
 };
 
 // Área pequena aparece com duas casas: ao desenhar de perto, "0,0 ha" parece erro e a pessoa não vê a área crescer.
@@ -102,11 +102,11 @@ export function PainelDesenho(props: Props) {
       {props.edicao && !salvo ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: salvando || props.edicao.apagando }}
-          disabled={salvando || props.edicao.apagando}
-          onPress={props.edicao.aoApagar}
+          accessibilityState={{ disabled: salvando || props.edicao.arquivando }}
+          disabled={salvando || props.edicao.arquivando}
+          onPress={props.edicao.aoArquivar}
           style={styles.apagar}>
-          <Text style={styles.apagarTexto}>{props.edicao.apagando ? 'Apagando…' : 'Apagar talhão'}</Text>
+          <Text style={styles.apagarTexto}>{props.edicao.arquivando ? 'Arquivando…' : 'Arquivar talhão'}</Text>
         </Pressable>
       ) : null}
     </View>

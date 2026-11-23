@@ -136,6 +136,26 @@ export const escalas = pgTable(
 );
 
 /**
+ * Talhões arquivados pelo aplicativo: somem do mapa e das listas, e ficam na tela "Talhões arquivados", de onde
+ * voltam (restaurar) ou saem de vez (apagar). Vale para os três tipos (`origem`): desenhado no app, de arquivo e da
+ * conta John Deere. O nome e a área ficam aqui porque o talhão arquivado na John Deere não volta mais na lista dela.
+ */
+export const talhoesArquivados = pgTable(
+  'talhoes_arquivados',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    talhaoId: text('talhao_id').notNull(),
+    nome: text('nome').notNull(),
+    areaHa: doublePrecision('area_ha').notNull(),
+    origem: text('origem').$type<'app' | 'arquivo' | 'deere'>().notNull(),
+    /** O id do talhão na John Deere (a cópia, ou ele mesmo se veio de lá). Nulo = só existe no Talhio. */
+    deereId: text('deere_id'),
+    arquivadoEm: timestamp('arquivado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.talhaoId] })],
+);
+
+/**
  * Talhão importado de arquivo (KML, pasta do monitor) que foi criado também na John Deere: o id dele no Talhio e o id
  * da cópia lá. Os talhões desenhados no app guardam isso na própria linha (`talhoes.deere_id`).
  */

@@ -117,10 +117,15 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
     if (!p.atualizarTalhao) throw new Error('esta fonte de dados não altera talhões');
     return p.atualizarTalhao(orgId, deereId, talhao);
   }
-  async arquivarTalhao(orgId: string, deereId: string) {
+  async apagarTalhao(orgId: string, deereId: string) {
+    const p = this.de(orgId);
+    if (!p.apagarTalhao) throw new Error('esta fonte de dados não apaga talhões');
+    return p.apagarTalhao(orgId, deereId);
+  }
+  async arquivarTalhao(orgId: string, deereId: string, arquivado?: boolean) {
     const p = this.de(orgId);
     if (!p.arquivarTalhao) throw new Error('esta fonte de dados não arquiva talhões');
-    return p.arquivarTalhao(orgId, deereId);
+    return p.arquivarTalhao(orgId, deereId, arquivado);
   }
   async sincronizar(orgId: string) {
     const p = this.de(orgId);

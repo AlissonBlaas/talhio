@@ -75,3 +75,26 @@ export type TalhaoApagado = z.infer<typeof TalhaoApagadoSchema>;
  */
 export const EnvioDosTalhoesSchema = z.object({ faltam: z.number().int().min(0), emAndamento: z.boolean(), criados: z.number().int().min(0), recusados: z.number().int().min(0) });
 export type EnvioDosTalhoes = z.infer<typeof EnvioDosTalhoesSchema>;
+
+/**
+ * Talhão arquivado pelo aplicativo: saiu do mapa e das listas e fica na tela "Talhões arquivados", de onde volta
+ * (restaurar) ou sai de vez (apagar). `origem`: desenhado no app, vindo de arquivo ou da conta John Deere.
+ */
+export const TalhaoArquivadoSchema = z.object({
+  id: z.string(),
+  nome: z.string(),
+  areaHa: z.number(),
+  origem: z.enum(['app', 'arquivo', 'deere']),
+  /** Existe (ou existia) também na conta John Deere da fazenda. */
+  naDeere: z.boolean(),
+  arquivadoEm: z.string(),
+});
+export type TalhaoArquivado = z.infer<typeof TalhaoArquivadoSchema>;
+export const ListaDeTalhoesArquivadosSchema = z.array(TalhaoArquivadoSchema);
+
+/**
+ * O que aconteceu na John Deere ao arquivar ou restaurar um talhão: `feito` (arquivado ou desarquivado lá também),
+ * `recusado` (a John Deere não aceitou: lá ele ficou como estava) ou `nao-tinha` (o talhão só existe no Talhio).
+ */
+export const ArquivamentoDoTalhaoSchema = z.object({ naDeere: z.enum(['feito', 'recusado', 'nao-tinha']) });
+export type ArquivamentoDoTalhao = z.infer<typeof ArquivamentoDoTalhaoSchema>;

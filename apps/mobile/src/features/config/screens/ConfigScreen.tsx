@@ -71,6 +71,11 @@ export function ConfigScreen() {
             </Pressable>
           ) : null}
 
+          <Pressable accessibilityRole="button" onPress={() => router.push('/talhoes-arquivados')} style={styles.passos}>
+            <Text style={styles.passosTexto}>Talhões arquivados</Text>
+            <Text style={styles.passosApoio}>Restaurar um talhão ou apagar de vez</Text>
+          </Pressable>
+
           <Pressable accessibilityRole="button" onPress={confirmarSaida} style={styles.sair}>
             <Icone nome="sair" cor={cores.mata} tamanho={20} />
             <Text style={styles.sairTexto}>Sair da conta</Text>

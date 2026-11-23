@@ -245,14 +245,21 @@ export class FakeProvedor implements ProvedorMaquinas {
     this.talhoesAtualizados.push({ id: deereId, nome: talhao.nome, cantos: talhao.contorno.length });
   }
 
-  /** Talhões arquivados na conta. */
-  readonly talhoesArquivados: string[] = [];
+  /** Talhões apagados da conta. */
+  readonly talhoesApagados: string[] = [];
 
-  async arquivarTalhao(_orgId: string, deereId: string): Promise<void> {
+  async apagarTalhao(_orgId: string, deereId: string): Promise<void> {
     const i = this.talhoesEnviados.findIndex((t) => t.id === deereId);
     if (i < 0) throw new Error(`talhão ${deereId} não existe na conta`);
     this.talhoesEnviados.splice(i, 1);
-    this.talhoesArquivados.push(deereId);
+    this.talhoesApagados.push(deereId);
+  }
+
+  /** O que foi arquivado (true) ou desarquivado (false) na conta, na ordem, para os testes conferirem. */
+  readonly talhoesArquivados: { id: string; arquivado: boolean }[] = [];
+
+  async arquivarTalhao(_orgId: string, deereId: string, arquivado = true): Promise<void> {
+    this.talhoesArquivados.push({ id: deereId, arquivado });
   }
 
   async importarFazenda(_orgId: string, fazenda: FazendaImportada): Promise<void> {

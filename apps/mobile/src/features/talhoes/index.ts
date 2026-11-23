@@ -5,4 +5,5 @@ export { talhoesKeys } from './talhoes.keys';
 export { MapaDoTalhao } from './components/MapaDoTalhao';
 export { CriarNaDeere } from './components/CriarNaDeere';
 export { EnviarTalhoesParaDeere } from './components/EnviarTalhoesParaDeere';
-export { ApagarTalhao } from './components/ApagarTalhao';
+export { ArquivarTalhao } from './components/ArquivarTalhao';
+export { TalhoesArquivadosScreen } from './screens/TalhoesArquivadosScreen';

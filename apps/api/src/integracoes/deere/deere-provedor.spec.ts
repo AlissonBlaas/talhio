@@ -445,12 +445,12 @@ describe('DeereProvedor: escrita', () => {
     };
     for (const status of [204, 404]) {
       const ok = montar(status);
-      await ok.provedor.arquivarTalhao('org', 'F7');
+      await ok.provedor.apagarTalhao('org', 'F7');
       expect(ok.escritas).toEqual([`DELETE ${BASE}/organizations/111/fields/F7`]);
     }
     for (const status of [400, 403, 409, 500]) {
       const recusou = montar(status);
-      await expect(recusou.provedor.arquivarTalhao('org', 'F7')).rejects.toBeInstanceOf(DeereErro);
+      await expect(recusou.provedor.apagarTalhao('org', 'F7')).rejects.toBeInstanceOf(DeereErro);
       // Só tentativas de apagar: nada de PUT para arquivar.
       expect(recusou.escritas.every((e) => e.startsWith('DELETE '))).toBe(true);
     }

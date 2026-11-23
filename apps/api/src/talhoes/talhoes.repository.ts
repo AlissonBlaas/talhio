@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Talhao } from '@talhio/shared';
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { BANCO } from '../banco/banco.module.js';
 import type { Banco } from '../banco/banco.js';
-import { linhas, talhoes, talhoesDeArquivoNaDeere } from '../banco/schema.js';
+import { linhas, talhoes, talhoesArquivados, talhoesDeArquivoNaDeere } from '../banco/schema.js';
 
 /** Talhões criados no app. Sempre filtrados pela organização. */
 @Injectable()
@@ -44,6 +44,28 @@ export class TalhoesRepository {
       await tx.delete(linhas).where(and(eq(linhas.orgId, orgId), eq(linhas.talhaoId, talhaoId)));
       await tx.delete(talhoesDeArquivoNaDeere).where(and(eq(talhoesDeArquivoNaDeere.orgId, orgId), eq(talhoesDeArquivoNaDeere.talhaoId, talhaoId)));
     });
+  }
+
+  /** Marca o talhão como arquivado. Arquivar de novo não muda nada (fica a primeira anotação). */
+  async arquivar(orgId: string, talhao: { id: string; nome: string; areaHa: number; origem: 'app' | 'arquivo' | 'deere'; deereId: string | null }): Promise<void> {
+    await this.db
+      .insert(talhoesArquivados)
+      .values({ orgId, talhaoId: talhao.id, nome: talhao.nome, areaHa: talhao.areaHa, origem: talhao.origem, deereId: talhao.deereId })
+      .onConflictDoNothing();
+  }
+
+  /** Os arquivados da fazenda, do mais recente ao mais antigo. */
+  async arquivados(orgId: string) {
+    return this.db
+      .select({ id: talhoesArquivados.talhaoId, nome: talhoesArquivados.nome, areaHa: talhoesArquivados.areaHa, origem: talhoesArquivados.origem, deereId: talhoesArquivados.deereId, arquivadoEm: talhoesArquivados.arquivadoEm })
+      .from(talhoesArquivados)
+      .where(eq(talhoesArquivados.orgId, orgId))
+      .orderBy(desc(talhoesArquivados.arquivadoEm));
+  }
+
+  /** Tira a marca de arquivado (o talhão foi restaurado ou apagado de vez). */
+  async desarquivar(orgId: string, talhaoId: string): Promise<void> {
+    await this.db.delete(talhoesArquivados).where(and(eq(talhoesArquivados.orgId, orgId), eq(talhoesArquivados.talhaoId, talhaoId)));
   }
 
   /** Talhões do app que também existem na John Deere: id no Talhio -> id lá. */

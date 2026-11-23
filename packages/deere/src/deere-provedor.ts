@@ -824,12 +824,11 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
-   * APAGA da conta um talhão que o Talhio criou lá (`DELETE fields/{id}`, 204). Não arquiva: decisão do Alisson em
-   * 23/11 ("a gente não quer arquivar, a gente quer apagar"). 404 = já não existe lá, conta como feito. Qualquer
-   * outra recusa sobe o erro, e quem chamou avisa que a cópia continua na John Deere. O nome do método ficou do
-   * tempo em que arquivava. Conferido com a documentação de Fields; NÃO testado na conta real.
+   * APAGA da conta um talhão (`DELETE fields/{id}`, 204). Não tem volta. 404 = já não existe lá, conta como feito.
+   * Qualquer outra recusa sobe o erro, e quem chamou avisa que o talhão continua na John Deere. Conferido com a
+   * documentação de Fields; NÃO testado na conta real.
    */
-  async arquivarTalhao(orgId: string, deereId: string): Promise<void> {
+  async apagarTalhao(orgId: string, deereId: string): Promise<void> {
     const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
     try {
       await this.cliente.apagar(orgId, `/organizations/${org}/fields/${encodeURIComponent(deereId)}`);
@@ -837,6 +836,21 @@ export class DeereProvedor implements ProvedorMaquinas {
     } catch (erro) {
       if (!(erro instanceof DeereErro) || erro.status !== 404) throw erro;
     }
+    this.talhoesMudaram(orgId);
+  }
+
+  /**
+   * Arquiva ou desarquiva um talhão da conta (`PUT fields/{id}` com `archived`; o nome e a fazenda vão junto porque o
+   * PUT pede o corpo inteiro). Arquivado some do mapa e das listas, e volta ao ser desarquivado, aqui ou no Operations
+   * Center. NÃO testado na conta real.
+   */
+  async arquivarTalhao(orgId: string, deereId: string, arquivado = true): Promise<void> {
+    const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
+    const campo = `/organizations/${org}/fields/${encodeURIComponent(deereId)}`;
+    const atual = await this.cliente.obter<CampoDeere>(orgId, campo);
+    const cliente = await this.nomeDaFazenda(orgId).catch(() => 'Fazenda');
+    await this.cliente.atualizar(orgId, campo, campoParaEnviar(atual.name?.trim() || `Talhão ${deereId}`, cliente, arquivado));
+    this.config.registrar?.(`talhão ${deereId}: ${arquivado ? 'arquivado' : 'desarquivado'} na conta`);
     this.talhoesMudaram(orgId);
   }
 
