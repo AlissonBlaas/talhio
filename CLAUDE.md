@@ -550,6 +550,15 @@ Backend (`apps/api/src`)
   "Tentar de novo"; sem importação nova, é um botão "Enviar N talhões para a John Deere". Risco assumido: nome de
   talhão no arquivo diferente do nome na conta cria talhão repetido lá (o de mesmo nome é reaproveitado e só ganha o
   contorno). NÃO conferido contra a Deere real.
+- Apagar talhão de verdade e aviso antes de criar (23/11, o Alisson: "para não ficar criando de testes" e "um modal
+  antes de aprovar a criação dizendo que ele será enviado para a conta John Deere"): `DeereProvedor.arquivarTalhao`
+  (o nome ficou) agora tenta `DELETE fields/{id}` e só ARQUIVA se a Deere recusar com 4xx (404 = já não existe, conta
+  como feito; 401 e 5xx sobem o erro). Continua valendo só para a cópia que o Talhio criou. `TalhaoApagado.naDeere`
+  segue devolvendo `arquivado` para os dois casos (app antigo valida com lista fechada). `NovoTalhaoScreen`: ao CRIAR
+  com a Deere conectada aparece UM alerta ("também será criado na conta John Deere da fazenda", Cancelar / Criar
+  talhão), sem a opção "só no Talhio"; editar segue direto. Isso repõe o aviso antes de escrever na conta do cliente.
+  O envio automático dos que ficaram para trás (Início e importação) continua sem alerta. NÃO conferido contra a
+  Deere real (se o DELETE de talhão com operação documentada é recusado, e com que código).
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

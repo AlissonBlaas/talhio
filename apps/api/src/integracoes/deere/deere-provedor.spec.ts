@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { DeereProvedor, coberturaDoCaminho, somarCoberturas, usoPorTurno, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe } from '@talhio/deere';
+import { DeereProvedor, coberturaDoCaminho, somarCoberturas, usoPorTurno, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe, DeereErro } from '@talhio/deere';
 
 /**
  * ATENÇÃO: as respostas abaixo seguem a documentação da John Deere, não o sandbox real.
@@ -429,6 +429,41 @@ describe('DeereProvedor: escrita', () => {
       // Nunca cria outro talhão; só grava o contorno quando o de lá não tem nenhum.
       expect(envios).toEqual(esperado ? [`${BASE}/organizations/111/fields/F9/boundaries`] : []);
     }
+  });
+
+  it('tirar um talhão da conta: apaga de vez; se a John Deere não deixa, arquiva; já apagado conta como feito; fora do ar sobe o erro', async () => {
+    const montar = (statusAoApagar: number) => {
+      const pedidos: { metodo: string; url: string; corpo?: any }[] = [];
+      const http = (async (url: string, init?: RequestInit) => {
+        const metodo = init?.method ?? 'GET';
+        pedidos.push({ metodo, url, corpo: init?.body ? JSON.parse(String(init.body)) : undefined });
+        if (metodo === 'DELETE') return new Response(statusAoApagar === 204 ? null : '{}', { status: statusAoApagar });
+        if (metodo === 'PUT') return new Response(null, { status: 204 });
+        if (url === `${BASE}/organizations/111/fields/F7`) return new Response(JSON.stringify({ id: 'F7', name: 'Teste 7' }), { status: 200 });
+        return new Response(JSON.stringify({ values: [] }), { status: 200 });
+      }) as unknown as typeof fetch;
+      const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined });
+      return { provedor, escritas: () => pedidos.filter((p) => p.metodo !== 'GET') };
+    };
+    const apagou = montar(204);
+    await apagou.provedor.arquivarTalhao('org', 'F7');
+    expect(apagou.escritas().map((p) => `${p.metodo} ${p.url}`)).toEqual([`DELETE ${BASE}/organizations/111/fields/F7`]);
+
+    // 400, 403, 409: a John Deere não deixa apagar (talhão com operação, permissão). Fica arquivado, com o nome que tinha.
+    for (const status of [400, 403, 409]) {
+      const recusou = montar(status);
+      await recusou.provedor.arquivarTalhao('org', 'F7');
+      expect(recusou.escritas().map((p) => p.metodo)).toEqual(['DELETE', 'PUT']);
+      expect(recusou.escritas()[1]!.corpo).toMatchObject({ name: 'Teste 7', archived: true });
+    }
+
+    const jaFoi = montar(404);
+    await jaFoi.provedor.arquivarTalhao('org', 'F7');
+    expect(jaFoi.escritas().map((p) => p.metodo)).toEqual(['DELETE']);
+
+    const foraDoAr = montar(500);
+    await expect(foraDoAr.provedor.arquivarTalhao('org', 'F7')).rejects.toBeInstanceOf(DeereErro);
+    expect(foraDoAr.escritas().every((p) => p.metodo === 'DELETE')).toBe(true);
   });
 
   describe('plano de trabalho (Work Plans)', () => {

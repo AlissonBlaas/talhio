@@ -824,15 +824,26 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
-   * Arquiva na conta um talhão que o Talhio criou lá (o Talhio não tem permissão de apagar na John Deere, e arquivar
-   * tem volta). Talhão arquivado não aparece mais no mapa. NÃO conferido contra a Deere real.
+   * Tira da conta um talhão que o Talhio criou lá. Primeiro tenta APAGAR de vez (`DELETE fields`, liberado em
+   * 21/11: é o que não deixa talhão de teste acumulando na conta). Se a John Deere não deixa (talhão com operação
+   * documentada, permissão, regra dela), ARQUIVA, que tem volta e também tira o talhão do mapa. O nome do método
+   * ficou do tempo em que só arquivava. NÃO conferido contra a Deere real.
    */
   async arquivarTalhao(orgId: string, deereId: string): Promise<void> {
     const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
     const campo = `/organizations/${org}/fields/${encodeURIComponent(deereId)}`;
-    const atual = await this.cliente.obter<CampoDeere>(orgId, campo);
-    const cliente = await this.nomeDaFazenda(orgId).catch(() => 'Fazenda');
-    await this.cliente.atualizar(orgId, campo, campoParaEnviar(atual.name?.trim() || `Talhão ${deereId}`, cliente, true));
+    try {
+      await this.cliente.apagar(orgId, campo);
+      this.config.registrar?.(`talhão ${deereId}: apagado da conta`);
+    } catch (erro) {
+      // Já não existe lá: está feito. Fora do ar ou sem resposta: sobe o erro (arquivar também falharia).
+      if (erro instanceof DeereErro && erro.status === 404) return this.talhoesMudaram(orgId);
+      if (!(erro instanceof DeereErro) || erro.status >= 500 || erro.status === 401) throw erro;
+      this.config.registrar?.(`talhão ${deereId}: a John Deere não deixou apagar (HTTP ${erro.status}); arquivando`);
+      const atual = await this.cliente.obter<CampoDeere>(orgId, campo);
+      const cliente = await this.nomeDaFazenda(orgId).catch(() => 'Fazenda');
+      await this.cliente.atualizar(orgId, campo, campoParaEnviar(atual.name?.trim() || `Talhão ${deereId}`, cliente, true));
+    }
     this.talhoesMudaram(orgId);
   }
 

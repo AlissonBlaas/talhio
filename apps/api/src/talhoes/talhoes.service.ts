@@ -203,7 +203,9 @@ export class TalhoesService {
   /**
    * Apaga um talhão desenhado no app, com as linhas AB dele. Planos e escalas antigos que o citam continuam
    * gravados e passam a mostrar o talhão como ausente. A cópia na John Deere só é mexida se `naDeere` for pedido, e
-   * mesmo assim é ARQUIVADA, nunca apagada; o Talhio só arquiva talhão que ele mesmo criou lá.
+   * só a que o Talhio mesmo criou lá: é apagada ou, se a John Deere não deixar, arquivada (`provedor.arquivarTalhao`
+   * faz as duas tentativas). `arquivado` na resposta quer dizer "saiu de lá", dos dois jeitos: o valor ficou porque
+   * as versões antigas do app só conhecem esse.
    */
   async apagar(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
     const { deereId } = await this.doApp(orgId, id);

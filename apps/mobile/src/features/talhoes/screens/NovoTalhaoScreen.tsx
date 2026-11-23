@@ -150,9 +150,13 @@ export function NovoTalhaoScreen() {
     };
     const gravar = (enviarParaDeere: boolean) =>
       carregado ? mudanca.editar({ id: carregado.id, nome: nome.trim(), contorno, enviarParaDeere }, aoSalvar) : criacao.criar({ nome: nome.trim(), contorno, enviarParaDeere }, aoSalvar);
-    // Com a John Deere conectada, o talhão vai para lá junto, sem perguntar (decisão do Alisson, 23/11: a pergunta
-    // confundia; quem cria o talhão quer que ele chegue ao trator). Se ela recusar, o aviso acima diz que ficou só no Talhio.
-    gravar(comDeere);
+    // Com a John Deere conectada, o talhão vai para lá junto. Não há a opção "só no Talhio" (confundia: decisão do
+    // Alisson, 23/11), mas quem CRIA é avisado antes e pode desistir: é escrita na conta da fazenda. Editar segue direto.
+    if (!comDeere || carregado) return gravar(comDeere);
+    Alert.alert('Criar este talhão?', `"${nome.trim()}" também será criado na conta John Deere da fazenda, para a linha AB e o plano chegarem ao monitor do trator.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Criar talhão', onPress: () => gravar(true) },
+    ]);
   };
 
   const apagar = () => {
@@ -166,16 +170,16 @@ export function NovoTalhaoScreen() {
             if (resultado.naDeere === 'mantido' || resultado.naDeere === 'recusado') {
               Alert.alert(
                 resultado.naDeere === 'recusado' ? 'Apagado só do Talhio' : 'Talhão apagado',
-                `${resultado.naDeere === 'recusado' ? 'A John Deere não aceitou arquivar a cópia dela. ' : ''}A cópia continua no Operations Center e volta a aparecer no mapa como talhão da John Deere. Para tirar, arquive o talhão lá.`,
+                `${resultado.naDeere === 'recusado' ? 'A John Deere não aceitou tirar a cópia dela. ' : ''}A cópia continua no Operations Center e volta a aparecer no mapa como talhão da John Deere. Para tirar, arquive o talhão lá.`,
               );
             }
           },
           onError: (falha) => Alert.alert('Não consegui apagar', falha.message),
         },
       );
-    // Uma confirmação só. O que o Talhio criou na John Deere sai de lá junto (arquivado, dá para desarquivar).
+    // Uma confirmação só. O que o Talhio criou na John Deere sai de lá junto: apagado ou, se ela não deixar, arquivado.
     const vaiNaDeere = carregado.naDeere && comDeere;
-    const aviso = `O talhão "${nome.trim() || editado?.nome || ''}" e as linhas AB dele saem do Talhio${vaiNaDeere ? ' e da John Deere' : ''}. Não dá para desfazer aqui.${vaiNaDeere ? ' No Operations Center ele fica arquivado.' : ''}`;
+    const aviso = `O talhão "${nome.trim() || editado?.nome || ''}" e as linhas AB dele saem do Talhio${vaiNaDeere ? ' e da John Deere' : ''}. Não dá para desfazer aqui.${vaiNaDeere ? ' Se a John Deere não deixar apagar (talhão que já tem operação registrada), ele fica arquivado lá.' : ''}`;
     Alert.alert('Apagar este talhão?', aviso, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Apagar', style: 'destructive', onPress: () => executar(vaiNaDeere) },
