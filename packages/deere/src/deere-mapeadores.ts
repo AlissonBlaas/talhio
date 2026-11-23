@@ -72,6 +72,8 @@ export interface CampoDeere {
 }
 
 export interface LimiteDeere {
+  id?: string | number;
+  name?: string;
   links?: { rel?: string; uri?: string }[];
   active?: boolean;
   archived?: boolean;

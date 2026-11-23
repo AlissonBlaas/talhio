@@ -589,6 +589,13 @@ Backend (`apps/api/src`)
   "Apagar de vez" (só admin). Linhas AB, planos e escalas do talhão arquivado NÃO são mexidos; plano antigo mostra o
   talhão arquivado como ausente (a lista de talhões não o traz). NÃO testado na conta real (PUT de arquivar e
   desarquivar, e DELETE de talhão arquivado).
+- Editar talhão na John Deere voltou a funcionar (23/11, log real da organização 599909: `POST .../fields/{id}/boundaries
+  -> 400 "Boundary name must be unique within the field."`): `atualizarTalhao` criava a cada edição um contorno novo
+  com o nome do talhão, que é o nome do contorno que já estava lá. Agora troca o contorno ATIVO no lugar (`PUT
+  fields/{id}/boundaries/{contorno}`, rota liberada, mantendo o nome dele); se a John Deere recusa o PUT (4xx) ou o
+  contorno vem sem identificador, cria um novo com nome único (`<talhão> AAAA-MM-DD HH:MM`); talhão sem contorno recebe
+  o primeiro. O PUT do talhão (`fields/{id}`) só muda nome, arquivado e fazenda/cliente, conferido na documentação: o
+  desenho é sempre pela API de contornos. O PUT do contorno NÃO foi testado na conta real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

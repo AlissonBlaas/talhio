@@ -807,9 +807,12 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
-   * Talhão que o Talhio criou na conta, depois de editado no aplicativo: troca o nome (se mudou) e grava o contorno
-   * novo como o ativo. O contorno antigo fica guardado na conta, inativo. ESCREVE na conta da John Deere.
-   * NÃO conferido contra a Deere real (PUT do talhão e segundo contorno ativo).
+   * Talhão que o Talhio criou na conta, depois de editado no aplicativo: troca o nome (se mudou) e o desenho do
+   * contorno. O contorno ATIVO do talhão é trocado no lugar (`PUT fields/{id}/boundaries/{contorno}`): a John Deere
+   * recusa um segundo contorno com o mesmo nome no mesmo talhão ("Boundary name must be unique within the field",
+   * visto na conta real em 23/11). Se trocar não der (recusa, ou o contorno não traz identificador), cria um
+   * contorno novo com nome único, que passa a ser o ativo. Talhão sem contorno nenhum recebe um novo.
+   * ESCREVE na conta da John Deere. O PUT do contorno NÃO foi conferido contra a Deere real.
    */
   async atualizarTalhao(orgId: string, deereId: string, talhao: { nome: string; contorno: [number, number][] }): Promise<void> {
     const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
@@ -819,7 +822,26 @@ export class DeereProvedor implements ProvedorMaquinas {
       const cliente = await this.nomeDaFazenda(orgId).catch(() => 'Fazenda');
       await this.cliente.atualizar(orgId, campo, campoParaEnviar(talhao.nome, cliente));
     }
-    await this.cliente.criar(orgId, `${campo}/boundaries`, contornoParaEnviar(talhao.nome, talhao.contorno));
+    const contornos = await this.cliente.listar<LimiteDeere>(orgId, `${campo}/boundaries`).catch(() => [] as LimiteDeere[]);
+    const vivos = contornos.filter((c) => c.archived !== true);
+    const ativo = vivos.find((c) => c.active === true) ?? vivos[0];
+    const idDoAtivo = ativo ? (ativo.id ?? ativo.links?.find((l) => l.rel === 'self')?.uri?.split('/').filter(Boolean).pop()) : undefined;
+    let trocado = false;
+    if (ativo && idDoAtivo !== undefined) {
+      try {
+        // Mantém o nome que o contorno já tem lá: é o nome que a John Deere exige único dentro do talhão.
+        await this.cliente.atualizar(orgId, `${campo}/boundaries/${encodeURIComponent(String(idDoAtivo))}`, contornoParaEnviar(ativo.name?.trim() || talhao.nome, talhao.contorno));
+        trocado = true;
+      } catch (erro) {
+        if (!(erro instanceof DeereErro) || erro.status >= 500 || erro.status === 401) throw erro;
+        this.config.registrar?.(`talhão ${deereId}: a John Deere não deixou trocar o contorno (HTTP ${erro.status}); criando um novo`);
+      }
+    }
+    if (!trocado) {
+      // Nome único: o do talhão, mais a data e a hora quando já existe contorno lá.
+      const agora = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      await this.cliente.criar(orgId, `${campo}/boundaries`, contornoParaEnviar(vivos.length > 0 ? `${talhao.nome} ${agora}` : talhao.nome, talhao.contorno));
+    }
     this.talhoesMudaram(orgId);
   }
 

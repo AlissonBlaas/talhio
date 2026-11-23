@@ -431,6 +431,44 @@ describe('DeereProvedor: escrita', () => {
     }
   });
 
+  it('editar talhão na conta: troca o contorno ativo no lugar; se a John Deere não deixa, cria outro com nome único; sem contorno, cria o primeiro', async () => {
+    const anel: [number, number][] = [[-53, -30], [-53, -30.01], [-52.99, -30.01], [-52.99, -30], [-53, -30]];
+    const montar = (contornos: unknown[], statusDoPut = 204) => {
+      const escritas: { metodo: string; url: string; corpo: any }[] = [];
+      const http = (async (url: string, init?: RequestInit) => {
+        const metodo = init?.method ?? 'GET';
+        if (metodo !== 'GET') escritas.push({ metodo, url, corpo: init?.body ? JSON.parse(String(init.body)) : null });
+        if (metodo === 'PUT') return new Response(statusDoPut === 204 ? null : '{"errors":[{"message":"nope"}]}', { status: url.includes('/boundaries/') ? statusDoPut : 204 });
+        if (metodo === 'POST') return new Response(null, { status: 201, headers: { Location: `${url}/novo` } });
+        if (url.startsWith(`${BASE}/organizations/111/fields/F7/boundaries`)) return new Response(JSON.stringify({ values: contornos }), { status: 200 });
+        if (url === `${BASE}/organizations/111/fields/F7`) return new Response(JSON.stringify({ id: 'F7', name: 'Várzea' }), { status: 200 });
+        return new Response(JSON.stringify({ values: [] }), { status: 200 });
+      }) as unknown as typeof fetch;
+      const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined });
+      return { provedor, escritas };
+    };
+    const existentes = [{ id: 'B0', name: 'Velho', active: false }, { id: 'B1', name: 'Várzea', active: true }];
+
+    // O ativo é trocado no lugar, com o nome que ele já tinha: não nasce um segundo contorno com o mesmo nome.
+    const troca = montar(existentes);
+    await troca.provedor.atualizarTalhao('org', 'F7', { nome: 'Várzea', contorno: anel });
+    expect(troca.escritas.map((e) => `${e.metodo} ${e.url}`)).toEqual([`PUT ${BASE}/organizations/111/fields/F7/boundaries/B1`]);
+    expect(troca.escritas[0]!.corpo).toMatchObject({ name: 'Várzea', active: true });
+
+    // A John Deere não deixa trocar: cria outro, com nome único (o do talhão não pode repetir).
+    const recusa = montar(existentes, 400);
+    await recusa.provedor.atualizarTalhao('org', 'F7', { nome: 'Várzea', contorno: anel });
+    expect(recusa.escritas.map((e) => e.metodo)).toEqual(['PUT', 'POST']);
+    expect(recusa.escritas[1]!.url).toBe(`${BASE}/organizations/111/fields/F7/boundaries`);
+    expect(recusa.escritas[1]!.corpo.name).toMatch(/^Várzea \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+    // Talhão sem contorno: o primeiro leva o nome do talhão. E nome novo vai no PUT do talhão.
+    const vazio = montar([]);
+    await vazio.provedor.atualizarTalhao('org', 'F7', { nome: 'Várzea Nova', contorno: anel });
+    expect(vazio.escritas.map((e) => `${e.metodo} ${e.url}`)).toEqual([`PUT ${BASE}/organizations/111/fields/F7`, `POST ${BASE}/organizations/111/fields/F7/boundaries`]);
+    expect(vazio.escritas[1]!.corpo.name).toBe('Várzea Nova');
+  });
+
   it('apagar um talhão da conta: DELETE e nada mais; já apagado conta como feito; recusa sobe o erro, sem arquivar', async () => {
     const montar = (statusAoApagar: number) => {
       const escritas: string[] = [];
