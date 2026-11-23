@@ -564,6 +564,16 @@ Backend (`apps/api/src`)
   recusa sobe o erro e o app avisa que a cópia continua no Operations Center. Saiu o recuo para arquivar do item
   acima. Conferido com a documentação de Fields (204, `ag3`; ela não cita condição para apagar nem diz o que acontece
   com contorno e operações do talhão). NÃO testado na conta real.
+- Apagar qualquer talhão (23/11, o Alisson: "o que já existe também pode ser deletado; se o cara importa e quer
+  deletar, ele pode"): `TalhoesService.apagar` deixou de recusar o que não é do app (`apagarDeFora`). Talhão de ARQUIVO:
+  sai da fazenda importada (`ImportacoesRepository`, que entrou nos providers do `TalhoesModule`; `@Optional()` no
+  service) com as linhas dele, a ligação em `talhoes_de_arquivo_na_deere` é apagada e a cópia que o Talhio criou na
+  John Deere é apagada junto. Talhão que veio da JOHN DEERE: `DELETE` na conta da fazenda, só com `?naDeere=1` (sem ele
+  continua 409 `TALHAO_DE_FORA`); depois a lista é relida e, se o talhão continua lá (recusa, outra organização da
+  conta), responde 502 `TALHAO_NAO_APAGADO` em vez de dizer que apagou. EDITAR o que não é do app continua recusado.
+  No app, `ApagarTalhao` (`features/talhoes`) no painel do talhão no mapa, só para administrador, com a confirmação
+  dizendo de onde ele sai. É a escrita mais séria do app: apaga da conta do cliente um talhão que ele já tinha, sem
+  volta, e a documentação não diz o que acontece com as operações registradas nele. NÃO testado na conta real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

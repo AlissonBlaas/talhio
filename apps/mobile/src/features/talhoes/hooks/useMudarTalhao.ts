@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { talhoesApi } from '../api/talhoesApi';
 
-/** Editar e apagar um talhão desenhado no app. Como criar, mexe em quase tudo que está na tela: todas as consultas vencem. */
+/** Editar um talhão desenhado no app e apagar qualquer talhão. Como criar, mexe em quase tudo que está na tela: todas as consultas vencem. */
 export function useMudarTalhao() {
   const queryClient = useQueryClient();
   const aoMudar = () => queryClient.invalidateQueries();

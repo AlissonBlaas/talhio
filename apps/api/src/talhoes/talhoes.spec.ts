@@ -6,6 +6,7 @@ import { criarBancoDeTeste } from '../banco/banco-de-teste.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { LinhasService } from '../linhas/linhas.service.js';
+import { ImportacoesRepository } from '../importacoes/importacoes.repository.js';
 import { TalhoesRepository } from './talhoes.repository.js';
 import { TalhoesService } from './talhoes.service.js';
 
@@ -17,15 +18,17 @@ describe('talhão desenhado no app e a John Deere', () => {
   let talhoes: TalhoesService;
   let linhas: LinhasService;
   let provedor: FakeProvedor;
+  let importadas: ImportacoesRepository;
   const linhasEnviadas = () => [...(provedor as unknown as { linhasEnviadas: Map<string, { talhaoId: string | null }> }).linhasEnviadas.values()];
 
   beforeAll(async () => {
     provedor = new FakeProvedor();
     const modulo = await Test.createTestingModule({
-      providers: [TalhoesService, TalhoesRepository, LinhasService, LinhasRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+      providers: [TalhoesService, TalhoesRepository, ImportacoesRepository, LinhasService, LinhasRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
     }).compile();
     talhoes = modulo.get(TalhoesService);
     linhas = modulo.get(LinhasService);
+    importadas = modulo.get(ImportacoesRepository);
   });
 
   it('sem pedir, o talhão fica só no Talhio e a linha dele não é enviada', async () => {
@@ -114,6 +117,54 @@ describe('talhão desenhado no app e a John Deere', () => {
     expect(await talhoes.idNaDeere(ORG, 'kml-a')).not.toBeNull();
     expect(await talhoes.idNaDeere(ORG, 'kml-b')).toBeNull();
     provedor.enviarTalhao = enviar;
+    provedor.listarTalhoes = original;
+  });
+
+  it('apagar talhão de ARQUIVO: sai da fazenda importada com as linhas dele, e a cópia criada na John Deere é apagada junto', async () => {
+    const original = provedor.listarTalhoes.bind(provedor);
+    const importar = provedor.importarFazenda.bind(provedor);
+    const doArquivo = (id: string, nome: string, x: number) => ({ id, nome, areaHa: 4, cultura: null, contorno: quadrado(x).coordinates[0]! });
+    let fazenda = { cliente: 'Granja', talhoes: [doArquivo('kml-x', 'Apagar X', 500), doArquivo('kml-y', 'Fica Y', 600)], linhas: [] as never[] };
+    await importadas.salvar(ORG, fazenda);
+    provedor.listarTalhoes = async () => [...(await original()), ...fazenda.talhoes.map((t) => ({ ...t, deArquivo: true }))];
+    provedor.importarFazenda = async (_org, nova) => {
+      fazenda = nova as typeof fazenda;
+    };
+    await talhoes.criarNaDeere(ORG, 'kml-x');
+    const copia = (await talhoes.idNaDeere(ORG, 'kml-x'))!;
+    await linhas.criar(ORG, { nome: 'L-x', talhaoId: 'kml-x', a: { lat: 0, lng: 500 }, b: { lat: 100 * G, lng: 500 }, padraoDaFazenda: false });
+
+    expect(await talhoes.apagar(ORG, 'kml-x', true)).toEqual({ naDeere: 'arquivado' });
+    expect(provedor.talhoesArquivados).toContain(copia);
+    expect((await talhoes.listar(ORG)).map((t) => t.id)).not.toContain('kml-x');
+    expect((await importadas.buscar(ORG))!.talhoes.map((t) => t.id)).toEqual(['kml-y']);
+    expect((await linhas.listar(ORG)).some((l) => l.talhaoId === 'kml-x')).toBe(false);
+    // Sem cópia na John Deere: só sai do Talhio.
+    expect(await talhoes.apagar(ORG, 'kml-y', true)).toEqual({ naDeere: 'nao-tinha' });
+    expect((await importadas.buscar(ORG))!.talhoes).toEqual([]);
+    provedor.listarTalhoes = original;
+    provedor.importarFazenda = importar;
+  });
+
+  it('apagar talhão que veio da JOHN DEERE: só confirmando que sai de lá; apaga na conta e confere que saiu', async () => {
+    const original = provedor.listarTalhoes.bind(provedor);
+    const arquivar = provedor.arquivarTalhao!.bind(provedor);
+    const apagados = new Set<string>();
+    provedor.listarTalhoes = async () => (await original()).filter((t) => !apagados.has(t.id));
+    const daDeere = (await talhoes.listar(ORG)).find((t) => !t.doApp && !t.deArquivo)!;
+    await expect(talhoes.apagar(ORG, daDeere.id, false)).rejects.toMatchObject({ status: 409, response: { codigo: 'TALHAO_DE_FORA' } });
+    // A John Deere "apagou" mas o talhão continua na lista (outra organização da conta, recusa calada): o pedido falha.
+    provedor.arquivarTalhao = async () => undefined;
+    await expect(talhoes.apagar(ORG, daDeere.id, true)).rejects.toMatchObject({ status: 502, response: { codigo: 'TALHAO_NAO_APAGADO' } });
+    expect((await talhoes.listar(ORG)).map((t) => t.id)).toContain(daDeere.id);
+
+    provedor.arquivarTalhao = async (_org, id) => {
+      apagados.add(id);
+    };
+    expect(await talhoes.apagar(ORG, daDeere.id, true)).toEqual({ naDeere: 'arquivado' });
+    expect((await talhoes.listar(ORG)).map((t) => t.id)).not.toContain(daDeere.id);
+    await expect(talhoes.apagar(ORG, 'nao-existe', true)).rejects.toMatchObject({ status: 404 });
+    provedor.arquivarTalhao = arquivar;
     provedor.listarTalhoes = original;
   });
 
@@ -241,11 +292,14 @@ describe('editar e apagar talhão desenhado no app', () => {
     expect((await talhoes.listar(ORG)).map((t) => t.id)).not.toContain(talhao.id);
   });
 
-  it('talhão que veio do provedor não é editado nem apagado pelo app', async () => {
+  it('talhão que veio do provedor não é editado pelo app; apagar exige confirmar que sai da John Deere, e recusa dela não apaga nada', async () => {
     const [externo] = await provedor.listarTalhoes();
     await expect(editar(externo!.id, { nome: 'Outro' })).rejects.toMatchObject({ response: { codigo: 'TALHAO_DE_FORA' } });
-    await expect(talhoes.apagar(ORG, externo!.id, true)).rejects.toMatchObject({ response: { codigo: 'TALHAO_DE_FORA' } });
+    await expect(talhoes.apagar(ORG, externo!.id, false)).rejects.toMatchObject({ response: { codigo: 'TALHAO_DE_FORA' } });
+    // O provedor de teste não conhece esse talhão na conta: é como a John Deere recusar.
+    await expect(talhoes.apagar(ORG, externo!.id, true)).rejects.toMatchObject({ status: 502, response: { codigo: 'TALHAO_NAO_APAGADO' } });
     expect(provedor.talhoesArquivados).toEqual([]);
+    expect((await talhoes.listar(ORG)).map((t) => t.id)).toContain(externo!.id);
   });
 
   it('talhão de outra fazenda não é achado', async () => {

@@ -38,6 +38,14 @@ export class TalhoesRepository {
     });
   }
 
+  /** Esquece a cópia na John Deere de um talhão de arquivo (ele foi apagado) e apaga as linhas AB feitas para ele. */
+  async apagarDeArquivo(orgId: string, talhaoId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.delete(linhas).where(and(eq(linhas.orgId, orgId), eq(linhas.talhaoId, talhaoId)));
+      await tx.delete(talhoesDeArquivoNaDeere).where(and(eq(talhoesDeArquivoNaDeere.orgId, orgId), eq(talhoesDeArquivoNaDeere.talhaoId, talhaoId)));
+    });
+  }
+
   /** Talhões do app que também existem na John Deere: id no Talhio -> id lá. */
   async naDeere(orgId: string): Promise<Map<string, string>> {
     const [gravados, deArquivo] = await Promise.all([

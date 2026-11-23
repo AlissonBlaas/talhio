@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { StatusPill } from '@/features/maquinas';
-import { CriarNaDeere } from '@/features/talhoes';
+import { ApagarTalhao, CriarNaDeere } from '@/features/talhoes';
 import { Icone } from '@/shared/components/Icone';
 import { hectares, horaDoDia, horasMinutos, minusculaInicial, siglaTalhao } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -128,7 +128,10 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
             <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
               <Text style={styles.editarTexto}>Editar ou apagar este talhão</Text>
             </Pressable>
-          ) : null}
+          ) : (
+            // O que veio de arquivo ou da John Deere não é editado aqui, mas pode ser apagado.
+            <ApagarTalhao talhao={selecao.talhao} aoApagar={aoFechar} />
+          )}
         </View>
       )}
     </View>

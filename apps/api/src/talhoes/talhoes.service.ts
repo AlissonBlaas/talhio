@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type { ProvedorMaquinas, ResumoFazendaExterno } from '@talhio/deere';
 import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado } from '@talhio/shared';
 import type { z } from 'zod';
+import { ImportacoesRepository } from '../importacoes/importacoes.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { paraTalhao } from '../integracoes/deere/mapeadores.js';
 import { TalhoesRepository } from './talhoes.repository.js';
@@ -19,6 +20,8 @@ export class TalhoesService {
   constructor(
     @Inject(PROVEDOR_MAQUINAS) private readonly provedor: ProvedorMaquinas,
     @Inject(TalhoesRepository) private readonly repositorio: TalhoesRepository,
+    // A fazenda importada de arquivo, para tirar dela um talhão apagado. Opcional: módulos de teste que não importam nada.
+    @Optional() @Inject(ImportacoesRepository) private readonly importadas?: ImportacoesRepository,
   ) {}
 
   /** Talhões importados do provedor mais os criados no app. */
@@ -208,6 +211,7 @@ export class TalhoesService {
    * lá": o valor ficou porque as versões antigas do app só conhecem esse.
    */
   async apagar(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
+    if (!(await this.repositorio.buscar(orgId, id))) return this.apagarDeFora(orgId, id, naDeere);
     const { deereId } = await this.doApp(orgId, id);
     await this.repositorio.apagar(orgId, id);
     if (!deereId) return { naDeere: 'nao-tinha' };
@@ -220,6 +224,57 @@ export class TalhoesService {
       this.log.warn(`talhão ${id} apagado, mas a cópia ${deereId} não foi apagada na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
       return { naDeere: 'recusado' };
     }
+  }
+
+  /**
+   * Apagar um talhão que NÃO foi desenhado no app (decisão do Alisson em 23/11: "o que já existe também pode ser
+   * deletado"). Dois casos:
+   * - veio de ARQUIVO: sai da fazenda importada (com as linhas dele) e, se o Talhio o criou na John Deere, a cópia de
+   *   lá é apagada junto;
+   * - veio da própria JOHN DEERE: é apagado da conta da fazenda. Só com `naDeere` (sem isso ele voltaria na próxima
+   *   leitura), e a lista é conferida depois: se o talhão continua lá, o pedido falha em vez de dizer que apagou.
+   * É a escrita mais séria do aplicativo: apaga, sem volta, um talhão que a fazenda já tinha. Só o administrador
+   * chama, depois de confirmar na tela.
+   */
+  private async apagarDeFora(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
+    const talhao = (await this.listar(orgId)).find((t) => t.id === id);
+    if (!talhao) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Talhão não encontrado.' });
+
+    if (talhao.deArquivo) {
+      const copia = (await this.repositorio.naDeere(orgId)).get(id) ?? null;
+      const fazenda = await this.importadas?.buscar(orgId);
+      if (fazenda && this.importadas) {
+        const semEle = { ...fazenda, talhoes: fazenda.talhoes.filter((t) => t.id !== id), linhas: fazenda.linhas.filter((l) => l.talhaoId !== id) };
+        await this.provedor.importarFazenda(orgId, semEle);
+        await this.importadas.salvar(orgId, semEle);
+      }
+      await this.repositorio.apagarDeArquivo(orgId, id);
+      if (!copia) return { naDeere: 'nao-tinha' };
+      if (!naDeere) return { naDeere: 'mantido' };
+      try {
+        if (!this.provedor.arquivarTalhao) throw new Error('este servidor não está ligado à John Deere');
+        await this.provedor.arquivarTalhao(orgId, copia);
+        return { naDeere: 'arquivado' };
+      } catch (erro) {
+        this.log.warn(`talhão de arquivo ${id} apagado, mas a cópia ${copia} não foi apagada na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
+        return { naDeere: 'recusado' };
+      }
+    }
+
+    if (!naDeere) throw new ConflictException({ codigo: 'TALHAO_DE_FORA', mensagem: 'Este talhão está na conta John Deere da fazenda. Para apagar, confirme que ele sai de lá também.' });
+    if (!this.provedor.arquivarTalhao) throw new ServiceUnavailableException({ codigo: 'DEERE_NAO_LIGADA', mensagem: 'Este servidor não está ligado à John Deere.' });
+    const naoApagou = () => new BadGatewayException({ codigo: 'TALHAO_NAO_APAGADO', mensagem: 'A John Deere não apagou este talhão. Ele continua na conta da fazenda.' });
+    try {
+      await this.provedor.arquivarTalhao(orgId, id);
+    } catch (erro) {
+      this.log.warn(`talhão ${id} da conta John Deere não foi apagado: ${erro instanceof Error ? erro.message : String(erro)}`);
+      throw naoApagou();
+    }
+    // Confere em vez de confiar: talhão de outra organização da conta, ou que a John Deere não apagou, continua na lista.
+    if ((await this.provedor.listarTalhoes(orgId)).some((t) => t.id === id)) throw naoApagou();
+    await this.repositorio.apagarDeArquivo(orgId, id);
+    this.log.log(`talhão ${id} (${talhao.nome}) da conta John Deere da fazenda ${orgId} foi apagado a pedido do administrador`);
+    return { naDeere: 'arquivado' };
   }
 
   /**
