@@ -223,7 +223,7 @@ describe('editar e apagar talhão desenhado no app', () => {
     await expect(talhoes.apagar(ORG, teste.id, false)).rejects.toMatchObject({ response: { codigo: 'TALHAO_NAO_ENCONTRADO' } });
   });
 
-  it('apagar só arquiva na John Deere quando pedido', async () => {
+  it('apagar só tira da John Deere quando pedido', async () => {
     const um = await talhoes.criar(ORG, NovoTalhaoSchema.parse({ nome: 'Um', contorno: quadrado(10), enviarParaDeere: true }));
     const dois = await talhoes.criar(ORG, NovoTalhaoSchema.parse({ nome: 'Dois', contorno: quadrado(20), enviarParaDeere: true }));
     expect(await talhoes.apagar(ORG, um.id, false)).toEqual({ naDeere: 'mantido' });
@@ -232,7 +232,7 @@ describe('editar e apagar talhão desenhado no app', () => {
     expect(provedor.talhoesArquivados).toEqual(['campo-2']);
   });
 
-  it('a John Deere recusar o arquivamento não traz o talhão de volta', async () => {
+  it('a John Deere recusar apagar não traz o talhão de volta', async () => {
     const talhao = await talhoes.criar(ORG, NovoTalhaoSchema.parse({ nome: 'Um', contorno: quadrado(10), enviarParaDeere: true }));
     provedor.arquivarTalhao = async () => {
       throw new Error('403');

@@ -431,39 +431,29 @@ describe('DeereProvedor: escrita', () => {
     }
   });
 
-  it('tirar um talhão da conta: apaga de vez; se a John Deere não deixa, arquiva; já apagado conta como feito; fora do ar sobe o erro', async () => {
+  it('apagar um talhão da conta: DELETE e nada mais; já apagado conta como feito; recusa sobe o erro, sem arquivar', async () => {
     const montar = (statusAoApagar: number) => {
-      const pedidos: { metodo: string; url: string; corpo?: any }[] = [];
+      const escritas: string[] = [];
       const http = (async (url: string, init?: RequestInit) => {
         const metodo = init?.method ?? 'GET';
-        pedidos.push({ metodo, url, corpo: init?.body ? JSON.parse(String(init.body)) : undefined });
+        if (metodo !== 'GET') escritas.push(`${metodo} ${url}`);
         if (metodo === 'DELETE') return new Response(statusAoApagar === 204 ? null : '{}', { status: statusAoApagar });
-        if (metodo === 'PUT') return new Response(null, { status: 204 });
-        if (url === `${BASE}/organizations/111/fields/F7`) return new Response(JSON.stringify({ id: 'F7', name: 'Teste 7' }), { status: 200 });
         return new Response(JSON.stringify({ values: [] }), { status: 200 });
       }) as unknown as typeof fetch;
       const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined });
-      return { provedor, escritas: () => pedidos.filter((p) => p.metodo !== 'GET') };
+      return { provedor, escritas };
     };
-    const apagou = montar(204);
-    await apagou.provedor.arquivarTalhao('org', 'F7');
-    expect(apagou.escritas().map((p) => `${p.metodo} ${p.url}`)).toEqual([`DELETE ${BASE}/organizations/111/fields/F7`]);
-
-    // 400, 403, 409: a John Deere não deixa apagar (talhão com operação, permissão). Fica arquivado, com o nome que tinha.
-    for (const status of [400, 403, 409]) {
-      const recusou = montar(status);
-      await recusou.provedor.arquivarTalhao('org', 'F7');
-      expect(recusou.escritas().map((p) => p.metodo)).toEqual(['DELETE', 'PUT']);
-      expect(recusou.escritas()[1]!.corpo).toMatchObject({ name: 'Teste 7', archived: true });
+    for (const status of [204, 404]) {
+      const ok = montar(status);
+      await ok.provedor.arquivarTalhao('org', 'F7');
+      expect(ok.escritas).toEqual([`DELETE ${BASE}/organizations/111/fields/F7`]);
     }
-
-    const jaFoi = montar(404);
-    await jaFoi.provedor.arquivarTalhao('org', 'F7');
-    expect(jaFoi.escritas().map((p) => p.metodo)).toEqual(['DELETE']);
-
-    const foraDoAr = montar(500);
-    await expect(foraDoAr.provedor.arquivarTalhao('org', 'F7')).rejects.toBeInstanceOf(DeereErro);
-    expect(foraDoAr.escritas().every((p) => p.metodo === 'DELETE')).toBe(true);
+    for (const status of [400, 403, 409, 500]) {
+      const recusou = montar(status);
+      await expect(recusou.provedor.arquivarTalhao('org', 'F7')).rejects.toBeInstanceOf(DeereErro);
+      // Só tentativas de apagar: nada de PUT para arquivar.
+      expect(recusou.escritas.every((e) => e.startsWith('DELETE '))).toBe(true);
+    }
   });
 
   describe('plano de trabalho (Work Plans)', () => {

@@ -824,25 +824,18 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
-   * Tira da conta um talhão que o Talhio criou lá. Primeiro tenta APAGAR de vez (`DELETE fields`, liberado em
-   * 21/11: é o que não deixa talhão de teste acumulando na conta). Se a John Deere não deixa (talhão com operação
-   * documentada, permissão, regra dela), ARQUIVA, que tem volta e também tira o talhão do mapa. O nome do método
-   * ficou do tempo em que só arquivava. NÃO conferido contra a Deere real.
+   * APAGA da conta um talhão que o Talhio criou lá (`DELETE fields/{id}`, 204). Não arquiva: decisão do Alisson em
+   * 23/11 ("a gente não quer arquivar, a gente quer apagar"). 404 = já não existe lá, conta como feito. Qualquer
+   * outra recusa sobe o erro, e quem chamou avisa que a cópia continua na John Deere. O nome do método ficou do
+   * tempo em que arquivava. Conferido com a documentação de Fields; NÃO testado na conta real.
    */
   async arquivarTalhao(orgId: string, deereId: string): Promise<void> {
     const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
-    const campo = `/organizations/${org}/fields/${encodeURIComponent(deereId)}`;
     try {
-      await this.cliente.apagar(orgId, campo);
+      await this.cliente.apagar(orgId, `/organizations/${org}/fields/${encodeURIComponent(deereId)}`);
       this.config.registrar?.(`talhão ${deereId}: apagado da conta`);
     } catch (erro) {
-      // Já não existe lá: está feito. Fora do ar ou sem resposta: sobe o erro (arquivar também falharia).
-      if (erro instanceof DeereErro && erro.status === 404) return this.talhoesMudaram(orgId);
-      if (!(erro instanceof DeereErro) || erro.status >= 500 || erro.status === 401) throw erro;
-      this.config.registrar?.(`talhão ${deereId}: a John Deere não deixou apagar (HTTP ${erro.status}); arquivando`);
-      const atual = await this.cliente.obter<CampoDeere>(orgId, campo);
-      const cliente = await this.nomeDaFazenda(orgId).catch(() => 'Fazenda');
-      await this.cliente.atualizar(orgId, campo, campoParaEnviar(atual.name?.trim() || `Talhão ${deereId}`, cliente, true));
+      if (!(erro instanceof DeereErro) || erro.status !== 404) throw erro;
     }
     this.talhoesMudaram(orgId);
   }

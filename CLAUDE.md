@@ -559,6 +559,11 @@ Backend (`apps/api/src`)
   talhão), sem a opção "só no Talhio"; editar segue direto. Isso repõe o aviso antes de escrever na conta do cliente.
   O envio automático dos que ficaram para trás (Início e importação) continua sem alerta. NÃO conferido contra a
   Deere real (se o DELETE de talhão com operação documentada é recusado, e com que código).
+- Talhão é APAGADO na John Deere, nunca arquivado (23/11, o Alisson: "a gente não quer arquivar, a gente quer apagar"):
+  `DeereProvedor.arquivarTalhao` (o nome ficou) faz só `DELETE fields/{id}`; 404 conta como feito; qualquer outra
+  recusa sobe o erro e o app avisa que a cópia continua no Operations Center. Saiu o recuo para arquivar do item
+  acima. Conferido com a documentação de Fields (204, `ag3`; ela não cita condição para apagar nem diz o que acontece
+  com contorno e operações do talhão). NÃO testado na conta real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

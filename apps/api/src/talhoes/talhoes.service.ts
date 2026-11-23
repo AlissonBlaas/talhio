@@ -203,9 +203,9 @@ export class TalhoesService {
   /**
    * Apaga um talhão desenhado no app, com as linhas AB dele. Planos e escalas antigos que o citam continuam
    * gravados e passam a mostrar o talhão como ausente. A cópia na John Deere só é mexida se `naDeere` for pedido, e
-   * só a que o Talhio mesmo criou lá: é apagada ou, se a John Deere não deixar, arquivada (`provedor.arquivarTalhao`
-   * faz as duas tentativas). `arquivado` na resposta quer dizer "saiu de lá", dos dois jeitos: o valor ficou porque
-   * as versões antigas do app só conhecem esse.
+   * só a que o Talhio mesmo criou lá: é APAGADA (`provedor.arquivarTalhao`, que hoje apaga; não arquiva mais). Se a
+   * John Deere recusa, a resposta é `recusado` e a cópia continua lá. `arquivado` na resposta quer dizer "saiu de
+   * lá": o valor ficou porque as versões antigas do app só conhecem esse.
    */
   async apagar(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
     const { deereId } = await this.doApp(orgId, id);
@@ -217,7 +217,7 @@ export class TalhoesService {
       await this.provedor.arquivarTalhao(orgId, deereId);
       return { naDeere: 'arquivado' };
     } catch (erro) {
-      this.log.warn(`talhão ${id} apagado, mas a cópia ${deereId} não foi arquivada na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
+      this.log.warn(`talhão ${id} apagado, mas a cópia ${deereId} não foi apagada na John Deere: ${erro instanceof Error ? erro.message : String(erro)}`);
       return { naDeere: 'recusado' };
     }
   }
