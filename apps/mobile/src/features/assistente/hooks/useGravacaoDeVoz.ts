@@ -15,6 +15,10 @@ function carregarModulo(): Modulo['ExpoSpeechRecognitionModule'] | null {
   }
 }
 
+/** Dica de como usar o microfone (toque curto): não é erro, e some sozinha. */
+const DICA = 'Segure o microfone para falar e solte para enviar.';
+const DICA_DURA_MS = 4000;
+
 const AVISOS: Record<string, string> = {
   'not-allowed': 'Permita o microfone e o reconhecimento de fala para o Talhio nos Ajustes do aparelho.',
   'no-speech': 'Não ouvi nada. Segure o microfone, fale e solte para enviar.',
@@ -142,7 +146,7 @@ export function useGravacaoDeVoz(aoEnviar: (texto: string) => void) {
       return;
     }
     if (!segurando.current) {
-      setAviso('Segure o microfone para falar e solte para enviar.');
+      setAviso(DICA);
       return;
     }
     modulo.start({ lang: 'pt-BR', interimResults: true, continuous: true, addsPunctuation: true });
@@ -156,7 +160,7 @@ export function useGravacaoDeVoz(aoEnviar: (texto: string) => void) {
     if (Date.now() - comecouEm.current < TOQUE_CURTO_MS) {
       destino.current = 'descartar';
       modulo.abort();
-      setAviso('Segure o microfone para falar e solte para enviar.');
+      setAviso(DICA);
       return;
     }
     destino.current = 'enviar';
@@ -177,5 +181,12 @@ export function useGravacaoDeVoz(aoEnviar: (texto: string) => void) {
     setParcial('');
   };
 
-  return { gravando, segundos, parcial, aviso, limparAviso: () => setAviso(null), comecar: () => void comecar(), soltar, cancelar };
+  // A dica sai sozinha depois de alguns segundos; aviso de erro fica até a pessoa agir.
+  useEffect(() => {
+    if (aviso !== DICA) return;
+    const relogio = setTimeout(() => setAviso((atual) => (atual === DICA ? null : atual)), DICA_DURA_MS);
+    return () => clearTimeout(relogio);
+  }, [aviso]);
+
+  return { gravando, segundos, parcial, aviso, avisoEhDica: aviso === DICA, limparAviso: () => setAviso(null), comecar: () => void comecar(), soltar, cancelar };
 }

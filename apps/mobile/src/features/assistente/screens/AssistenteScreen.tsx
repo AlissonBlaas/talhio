@@ -14,12 +14,15 @@ import { CampoDePergunta } from '../components/CampoDePergunta';
 import { Inicio } from '../components/Inicio';
 import { useConversa } from '../hooks/useConversa';
 import { useGravacaoDeVoz } from '../hooks/useGravacaoDeVoz';
+import { useTecladoAberto } from '../hooks/useTecladoAberto';
 import { useHistorico } from '../hooks/useHistorico';
 
 type Fala = { chave: string; mensagem: Mensagem };
 
 export function AssistenteScreen() {
   const alturaBarra = useAlturaDaBarra();
+  // Com o teclado aberto, a barra de abas fica atrás dele: o campo encosta no teclado, sem o espaço da barra.
+  const tecladoAberto = useTecladoAberto();
   const conversa = useConversa();
   const [rascunho, setRascunho] = useState('');
   const [verHistorico, setVerHistorico] = useState(false);
@@ -141,8 +144,8 @@ export function AssistenteScreen() {
         />
       )}
 
-      <View style={[styles.rodape, { paddingBottom: alturaBarra + 10 }]}>
-        {voz.aviso ? <Text style={styles.aviso}>{voz.aviso}</Text> : null}
+      <View style={[styles.rodape, { paddingBottom: tecladoAberto ? 10 : alturaBarra + 10 }]}>
+        {voz.aviso ? <Text style={[styles.aviso, voz.avisoEhDica && styles.dica]}>{voz.aviso}</Text> : null}
         <CampoDePergunta texto={rascunho} aoMudar={setRascunho} aoEnviar={() => enviar(rascunho)} voz={voz} ocupado={conversa.ocupado} />
       </View>
     </KeyboardAvoidingView>
@@ -168,4 +171,6 @@ const styles = StyleSheet.create({
   atalhoTexto: { fontFamily: fontes.medio, fontSize: 13, color: cores.sucesso },
   rodape: { paddingHorizontal: 12, paddingTop: 8, gap: 6 },
   aviso: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 16, color: cores.perigo, paddingHorizontal: 8 },
+  // Dica de uso ("segure para falar") não é erro: sem vermelho.
+  dica: { color: cores.textoSuave },
 });

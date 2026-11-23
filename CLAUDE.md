@@ -527,6 +527,10 @@ Backend (`apps/api/src`)
   conferência não reenvia); dia futuro vale hoje. Erro do WhatsApp (não conectado, sem grupo) volta ao modelo com a
   mensagem das telas + "Nada foi enviado". `RelatoriosModule` exporta `RelatoriosEnvioService`; no `AssistenteService`
   ele é `@Optional()`. NÃO testado com o modelo de verdade (só com IA de teste).
+- Campo da IA colado no teclado (23/11, o Alisson no iPhone: "fica um espaço muito grande entre o input e o teclado"):
+  o rodapé do `AssistenteScreen` reservava a altura da barra de abas mesmo com o teclado aberto. `useTecladoAberto`
+  (`features/assistente/hooks`) tira essa reserva enquanto o teclado está na tela. A dica "Segure o microfone..." deixou
+  de aparecer em vermelho (`voz.avisoEhDica`) e some sozinha em 4 s; aviso de erro continua vermelho e fica.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
