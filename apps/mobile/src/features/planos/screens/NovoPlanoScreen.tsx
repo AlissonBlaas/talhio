@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BotoesDeZoom, CamadaPassadas, CamadaTalhoes, MapaBase, type MapaControle } from '@/mapa-motor';
+import { BotoesDeZoom, CamadaPassadas, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { hectares } from '@/shared/lib/format';
@@ -35,7 +35,13 @@ export function NovoPlanoScreen() {
   return (
     <View style={styles.tela}>
       {escolha.limites ? (
-        <MapaBase ref={controle} limites={escolha.limites} margem={{ top: top + 150, right: 40, bottom: 250, left: 40 }} permitirGirar aoTocar={escolha.limpar}>
+        <MapaBase ref={controle} limites={escolha.limites} margem={{ top: top + 150, right: 40, bottom: 250, left: 40 }} permitirGirar
+          // O meio de um talhão sem cor chega como toque no fundo: confere aqui em qual talhão caiu.
+          aoTocar={(posicao) => {
+            const id = idDoPoligonoNoPonto(escolha.geo, posicao);
+            if (id) escolha.escolher(id);
+            else escolha.limpar();
+          }}>
           <CamadaTalhoes geo={escolha.geo} selecionadoId={talhao?.id ?? null} rotulos={escolha.rotulos} aoTocar={escolha.escolher} />
           <CamadaPassadas geo={escolha.linhasGeo} />
         </MapaBase>

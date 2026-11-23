@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { limitesDosTalhoes } from '@/features/talhoes';
-import { BotoesDeZoom, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, type MapaControle } from '@/mapa-motor';
+import { BotoesDeZoom, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -70,6 +70,13 @@ export function MapaScreen() {
     if (limites) controle.current?.enquadrar(limites, { margem: { top: top + 80, right: 40, bottom: 330, left: 40 } });
   };
 
+  /** Toque que não caiu numa camada: dentro de um talhão seleciona ele (o meio do talhão sem cor não responde como camada); fora de todos, limpa. */
+  const aoTocarNoFundo = (posicao: LngLat) => {
+    const id = idDoPoligonoNoPonto(mapa.talhoesGeo, posicao);
+    if (id) irParaTalhao(id);
+    else mapa.limparSelecao();
+  };
+
   if (mapa.carregando) return <View style={styles.espera}><Carregando /></View>;
   // Ainda sem nada para enquadrar, mas o resto está vindo: segue esperando em vez de dizer que está vazio.
   if (!mapa.erro && !mapa.limites && mapa.carregandoResto) return <View style={styles.espera}><Carregando /></View>;
@@ -83,7 +90,7 @@ export function MapaScreen() {
 
   return (
     <View style={styles.tela}>
-      <MapaBase ref={controle} limites={mapa.limites} margem={{ top: top + 90, right: 40, bottom: 230, left: 40 }} permitirGirar aoTocar={mapa.limparSelecao} aoParar={foraDaTela.recalcular}>
+      <MapaBase ref={controle} limites={mapa.limites} margem={{ top: top + 90, right: 40, bottom: 230, left: 40 }} permitirGirar aoTocar={aoTocarNoFundo} aoParar={foraDaTela.recalcular}>
         <CamadaTalhoes geo={mapa.talhoesGeo} selecionadoId={mapa.talhaoSelecionadoId} rotulos={mapa.rotulos} aoTocar={irParaTalhao} />
         <CamadaPassadas geo={mapa.linhaGeo} />
         <CamadaRastros geo={mapa.rastrosGeo} paradas={mapa.paradasGeo} selecionadaId={mapa.maquinaSelecionadaId} />
