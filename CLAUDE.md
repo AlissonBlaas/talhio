@@ -531,6 +531,14 @@ Backend (`apps/api/src`)
   o rodapé do `AssistenteScreen` reservava a altura da barra de abas mesmo com o teclado aberto. `useTecladoAberto`
   (`features/assistente/hooks`) tira essa reserva enquanto o teclado está na tela. A dica "Segure o microfone..." deixou
   de aparecer em vermelho (`voz.avisoEhDica`) e some sozinha em 4 s; aviso de erro continua vermelho e fica.
+- Talhão vai e sai da John Deere sem perguntar (23/11, decisão do Alisson: "pode confundir o usuário; ele cria o talhão e
+  vai para lá do mesmo jeito, e deletar também"): com a Deere conectada, `NovoTalhaoScreen` salva sempre com
+  `enviarParaDeere: true` (criar, editar e atualizar; sem os alertas "Criar também na John Deere?") e apagar tem UMA
+  confirmação, que já arquiva a cópia que o Talhio criou lá (`naDeere: true`; continua sendo arquivar, nunca apagar, e
+  só o que o Talhio criou). Recusa da Deere continua avisando "Salvo só no Talhio"/"Apagado só do Talhio". O botão
+  `CriarNaDeere` do mapa ficou para o talhão de arquivo e para o que a Deere recusou, e tocar nele já cria (sem alerta).
+  Isto ABRE EXCEÇÃO à regra de confirmar toda escrita na conta do cliente, só para talhões; plano continua com o botão
+  "Enviar ao monitor". Importação de arquivo NÃO grava na Deere sozinha (seria escrita em massa).
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

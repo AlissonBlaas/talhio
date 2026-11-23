@@ -1,32 +1,23 @@
 import type { Talhao } from '@talhio/shared';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { useCriarNaDeere } from '../hooks/useCriarNaDeere';
 
 /**
- * "Criar na John Deere", para o talhão que só existe no Talhio (desenhado no app sem cópia, ou vindo de arquivo): sem
- * isso a linha AB e o plano não têm para onde ir. É escrita na conta do cliente, então pergunta antes. Não desenha
- * nada para talhão que já está lá, para quem não é administrador ou sem a John Deere conectada.
+ * "Criar na John Deere", para o talhão que só existe no Talhio: o que veio de arquivo, ou o desenhado no app que a John
+ * Deere não aceitou na hora de salvar. Talhão novo já vai sozinho ao salvar; este botão é a segunda tentativa. Tocar
+ * já cria, sem outra pergunta. Não desenha nada para talhão que já está lá, para quem não é administrador ou sem a
+ * John Deere conectada.
  */
 export function CriarNaDeere({ talhao }: { talhao: Talhao }) {
   const criacao = useCriarNaDeere(talhao);
   if (!criacao.cabe) return null;
 
-  const perguntar = () =>
-    Alert.alert(
-      'Criar este talhão na John Deere?',
-      `O Talhio cria "${talhao.nome}" com o contorno na conta John Deere da fazenda, para a linha AB e o plano poderem chegar ao monitor. Se já existir lá um talhão com o mesmo nome, ele é reaproveitado e, se estiver sem contorno, recebe este.`,
-      [
-        { text: 'Agora não', style: 'cancel' },
-        { text: 'Criar', onPress: criacao.criar },
-      ],
-    );
-
   return (
     <View style={styles.bloco}>
-      <Pressable accessibilityRole="button" disabled={criacao.criando} onPress={perguntar} style={[styles.botao, criacao.criando && styles.esperando]}>
+      <Pressable accessibilityRole="button" disabled={criacao.criando} onPress={criacao.criar} style={[styles.botao, criacao.criando && styles.esperando]}>
         <Text style={styles.texto}>{criacao.criando ? 'Criando na John Deere…' : 'Criar na John Deere'}</Text>
       </Pressable>
       <Text style={styles.nota}>Este talhão só existe no Talhio. Sem a cópia na John Deere, a linha AB e o plano dele não vão ao monitor.</Text>

@@ -150,18 +150,9 @@ export function NovoTalhaoScreen() {
     };
     const gravar = (enviarParaDeere: boolean) =>
       carregado ? mudanca.editar({ id: carregado.id, nome: nome.trim(), contorno, enviarParaDeere }, aoSalvar) : criacao.criar({ nome: nome.trim(), contorno, enviarParaDeere }, aoSalvar);
-    if (!comDeere) return gravar(false);
-    // Criar ou alterar na John Deere é escrever na conta da fazenda: só com o "sim" de quem está salvando.
-    if (carregado?.naDeere) {
-      return Alert.alert('Atualizar também na John Deere?', 'Este talhão existe no Operations Center da fazenda. O nome e o contorno de lá passam a ser estes; o contorno antigo fica guardado lá, inativo.', [
-        { text: 'Só no Talhio', onPress: () => gravar(false) },
-        { text: 'Atualizar na John Deere', onPress: () => gravar(true) },
-      ]);
-    }
-    Alert.alert(carregado ? 'Enviar para a John Deere?' : 'Criar também na John Deere?', 'O talhão é criado no Operations Center da fazenda, para a linha e o plano poderem chegar ao monitor do trator. Ele fica visível para quem usa a conta e só sai de lá arquivando no Operations Center.', [
-      { text: 'Só no Talhio', onPress: () => gravar(false) },
-      { text: carregado ? 'Enviar para a John Deere' : 'Criar na John Deere', onPress: () => gravar(true) },
-    ]);
+    // Com a John Deere conectada, o talhão vai para lá junto, sem perguntar (decisão do Alisson, 23/11: a pergunta
+    // confundia; quem cria o talhão quer que ele chegue ao trator). Se ela recusar, o aviso acima diz que ficou só no Talhio.
+    gravar(comDeere);
   };
 
   const apagar = () => {
@@ -182,17 +173,12 @@ export function NovoTalhaoScreen() {
           onError: (falha) => Alert.alert('Não consegui apagar', falha.message),
         },
       );
-    const aviso = `O talhão "${nome.trim() || editado?.nome || ''}" e as linhas AB dele saem do Talhio. Não dá para desfazer.`;
-    if (carregado.naDeere && comDeere) {
-      return Alert.alert('Apagar este talhão?', `${aviso}\n\nEle também existe na John Deere. Lá o Talhio não apaga: arquiva, e dá para desarquivar no Operations Center.`, [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Apagar só do Talhio', style: 'destructive', onPress: () => executar(false) },
-        { text: 'Apagar e arquivar na John Deere', style: 'destructive', onPress: () => executar(true) },
-      ]);
-    }
+    // Uma confirmação só. O que o Talhio criou na John Deere sai de lá junto (arquivado, dá para desarquivar).
+    const vaiNaDeere = carregado.naDeere && comDeere;
+    const aviso = `O talhão "${nome.trim() || editado?.nome || ''}" e as linhas AB dele saem do Talhio${vaiNaDeere ? ' e da John Deere' : ''}. Não dá para desfazer aqui.${vaiNaDeere ? ' No Operations Center ele fica arquivado.' : ''}`;
     Alert.alert('Apagar este talhão?', aviso, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Apagar', style: 'destructive', onPress: () => executar(false) },
+      { text: 'Apagar', style: 'destructive', onPress: () => executar(vaiNaDeere) },
     ]);
   };
 
