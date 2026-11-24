@@ -46,8 +46,9 @@ const FERRAMENTA_RELATORIO = {
   input_schema: {
     type: 'object' as const,
     properties: {
-      periodo: { type: 'string', enum: ['dia', 'semana', 'mes'], description: 'dia = um dia; semana = os 7 dias que terminam em `data`; mes = o mês de calendário que contém `data`.' },
-      data: { type: 'string', description: 'Dia de referência no formato AAAA-MM-DD. Sem ela vale hoje. Datas futuras valem hoje.' },
+      periodo: { type: 'string', enum: ['dia', 'semana', 'mes', 'intervalo'], description: 'dia = um dia; semana = os 7 dias que terminam em `data`; mes = o mês de calendário que contém `data`; intervalo = período livre, do dia `de` ao dia `data` (até 184 dias), para pedidos como "de 1 a 20 de novembro" ou "de outubro até hoje".' },
+      data: { type: 'string', description: 'Dia de referência no formato AAAA-MM-DD (no intervalo, o ÚLTIMO dia). Sem ela vale hoje. Datas futuras valem hoje.' },
+      de: { type: 'string', description: 'Só no intervalo, e obrigatório nele: o PRIMEIRO dia, no formato AAAA-MM-DD.' },
       maquinas: { type: 'array', items: { type: 'string' }, description: 'Opcional: ids das máquinas (campo "id" de cada máquina nos DADOS). Sem ele, a fazenda inteira.' },
     },
     required: ['periodo'],
@@ -104,8 +105,9 @@ const FERRAMENTA_ENVIAR = {
   input_schema: {
     type: 'object' as const,
     properties: {
-      periodo: { type: 'string', enum: ['dia', 'semana', 'mes'], description: 'dia = um dia; semana = os 7 dias que terminam em `data`; mes = o mês de calendário que contém `data`. Sem a pessoa dizer, é o dia.' },
-      data: { type: 'string', description: 'Dia de referência no formato AAAA-MM-DD. Sem ela vale hoje.' },
+      periodo: { type: 'string', enum: ['dia', 'semana', 'mes', 'intervalo'], description: 'dia = um dia; semana = os 7 dias que terminam em `data`; mes = o mês de calendário que contém `data`; intervalo = do dia `de` ao dia `data` (até 184 dias). Sem a pessoa dizer, é o dia.' },
+      data: { type: 'string', description: 'Dia de referência no formato AAAA-MM-DD (no intervalo, o último dia). Sem ela vale hoje.' },
+      de: { type: 'string', description: 'Só no intervalo, e obrigatório nele: o primeiro dia, no formato AAAA-MM-DD.' },
       maquinas: { type: 'array', items: { type: 'string' }, description: 'Opcional: ids das máquinas, se a pessoa pediu o relatório só de algumas. Sem ele, a fazenda inteira.' },
     },
     required: ['periodo'],

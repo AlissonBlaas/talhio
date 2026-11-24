@@ -10,21 +10,32 @@ type Props = {
   aoVoltar: () => void;
   aoAvancar: () => void;
   aoIrParaHoje: () => void;
+  /** Período livre: o meio vira o botão que abre o calendário, com este texto embaixo do rótulo. */
+  aoEscolher?: () => void;
 };
 
 /** ‹ rótulo › dentro do cabeçalho verde; "Hoje" aparece quando o período escolhido é antigo. */
-export function SeletorData({ rotulo, noAtual, aoVoltar, aoAvancar, aoIrParaHoje }: Props) {
+export function SeletorData({ rotulo, noAtual, aoVoltar, aoAvancar, aoIrParaHoje, aoEscolher }: Props) {
   return (
     <View style={styles.linha}>
       <Pressable accessibilityRole="button" accessibilityLabel="Período anterior" hitSlop={4} onPress={aoVoltar} style={styles.seta}>
         <Icone nome="voltar" cor={cores.textoSobreEscuro} tamanho={20} espessura={2.4} />
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Voltar para o período atual" disabled={noAtual} onPress={aoIrParaHoje} style={styles.centro}>
-        <Text numberOfLines={1} style={styles.rotulo}>
-          {rotulo}
-        </Text>
-        {!noAtual ? <Text style={styles.hoje}>Ir para hoje</Text> : null}
-      </Pressable>
+      {aoEscolher ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Escolher o período no calendário" onPress={aoEscolher} style={styles.centro}>
+          <Text numberOfLines={1} style={styles.rotulo}>
+            {rotulo}
+          </Text>
+          <Text style={styles.hoje}>Trocar as datas</Text>
+        </Pressable>
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Voltar para o período atual" disabled={noAtual} onPress={aoIrParaHoje} style={styles.centro}>
+          <Text numberOfLines={1} style={styles.rotulo}>
+            {rotulo}
+          </Text>
+          {!noAtual ? <Text style={styles.hoje}>Ir para hoje</Text> : null}
+        </Pressable>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Próximo período"

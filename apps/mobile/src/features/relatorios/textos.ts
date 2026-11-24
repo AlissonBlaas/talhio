@@ -13,7 +13,7 @@ export function duracao(minutos: number): string {
 const dataCurta = (dia: string, comMes = true) =>
   new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', comMes ? { day: 'numeric', month: 'long' } : { day: 'numeric' });
 
-/** "Terça, 10 de novembro", "7 dias · 4 a 10 de novembro" ou "Novembro de 2026". */
+/** "Terça, 10 de novembro", "7 dias · 4 a 10 de novembro", "Novembro de 2026" ou, no período livre, "1 de out. a 24 de nov. de 2026". */
 export function rotuloDoPeriodo(relatorio: Relatorio): string {
   if (relatorio.periodo === 'dia') {
     const texto = new Date(`${relatorio.fim}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -22,6 +22,11 @@ export function rotuloDoPeriodo(relatorio: Relatorio): string {
   if (relatorio.periodo === 'mes') {
     const texto = new Date(`${relatorio.inicio}T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
     return texto.charAt(0).toUpperCase() + texto.slice(1);
+  }
+  if (relatorio.periodo === 'intervalo') {
+    const curta = (dia: string, comAno: boolean) => new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', comAno ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+    if (relatorio.inicio === relatorio.fim) return curta(relatorio.fim, true);
+    return `${curta(relatorio.inicio, relatorio.inicio.slice(0, 4) !== relatorio.fim.slice(0, 4))} a ${curta(relatorio.fim, true)}`;
   }
   const mesmoMes = relatorio.inicio.slice(0, 7) === relatorio.fim.slice(0, 7);
   return `7 dias · ${dataCurta(relatorio.inicio, !mesmoMes)} a ${dataCurta(relatorio.fim)}`;
@@ -35,7 +40,7 @@ function variacaoPct(valor: number, anterior: number): number | null {
 const comSinal = (pct: number) => `${pct > 0 ? '+' : ''}${pct}%`;
 
 /** Contra o que o relatório compara: o dia anterior, os 7 dias antes ou o mês anterior. */
-export const referenciaDe = (periodo: Relatorio['periodo']) => (periodo === 'dia' ? 'ontem' : periodo === 'mes' ? 'mês anterior' : '7 dias antes');
+export const referenciaDe = (periodo: Relatorio['periodo']) => (periodo === 'dia' ? 'ontem' : periodo === 'mes' ? 'mês anterior' : periodo === 'intervalo' ? 'período anterior' : '7 dias antes');
 
 /**
  * "+10% vs ontem", como nos cartões de cima, para um número e o do período anterior. `menorEMelhor` diz a cor (custo
@@ -54,7 +59,7 @@ export function indicadoresDe(relatorio: Relatorio): Indicador[] {
   // Por hectare quando a área cobre o trabalho; senão por hora, que sempre faz sentido. Sem leitura de combustível, traço.
   const porHa = consumoLPorHa.valor !== null;
   const consumoMostrado = porHa ? consumoLPorHa : consumoLPorHora;
-  const referencia = relatorio.periodo === 'dia' ? 'ontem' : relatorio.periodo === 'mes' ? 'mês anterior' : '7 dias antes';
+  const referencia = referenciaDe(relatorio.periodo);
   const semBase = 'sem comparação';
 
   const area = variacaoPct(areaHa.valor, areaHa.anterior);
@@ -88,7 +93,7 @@ export function indicadoresDe(relatorio: Relatorio): Indicador[] {
   ];
 }
 
-const TITULO: Record<Periodo, string> = { dia: 'Relatório do dia', semana: 'Relatório da semana', mes: 'Relatório do mês' };
+const TITULO: Record<Periodo, string> = { dia: 'Relatório do dia', semana: 'Relatório da semana', mes: 'Relatório do mês', intervalo: 'Relatório do período' };
 
 /** O relatório em texto simples, para mandar por WhatsApp. */
 export function textoParaCompartilhar(relatorio: Relatorio, fazendaNome?: string): string {

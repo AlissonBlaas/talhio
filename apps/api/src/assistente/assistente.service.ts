@@ -240,22 +240,22 @@ export class AssistenteService {
   private envioDa(dono: Dono, pergunta: string, agora: Date, anotar: (resultado: unknown) => void): Pick<Ferramentas, 'enviarRelatorioAoGrupo'> {
     const envio = this.envio;
     if (!envio) return {};
-    const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
+    const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), de: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
     const enviados = new Map<string, Promise<unknown>>();
     return {
       enviarRelatorioAoGrupo: async (pedido) => {
         const lido = Pedido.safeParse(pedido);
-        if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana ou mes) e, se quiser, data no formato AAAA-MM-DD e maquinas (lista de ids).' };
+        if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana, mes ou intervalo) e, se quiser, data no formato AAAA-MM-DD, de (primeiro dia, só no intervalo) e maquinas (lista de ids).' };
         if (dono.papel !== 'admin') return { erro: 'Só o administrador da fazenda envia relatório ao grupo. Nada foi enviado.' };
         if (!PEDE_ENVIO.test(pergunta)) return { erro: 'A pessoa não pediu, nesta pergunta, para enviar. Nada foi enviado. Pergunte se ela quer que você envie.' };
-        const { periodo, maquinas } = lido.data;
+        const { periodo, maquinas, de } = lido.data;
         // Dia futuro vale hoje, como na consulta: o relatório enviado é o mesmo que a tela mostraria.
         const data = lido.data.data && lido.data.data <= diaLocal(agora) ? lido.data.data : undefined;
-        const chave = `${periodo}/${data ?? 'hoje'}/${[...(maquinas ?? [])].sort().join(',')}`;
+        const chave = `${periodo}/${de ?? ''}/${data ?? 'hoje'}/${[...(maquinas ?? [])].sort().join(',')}`;
         let feito = enviados.get(chave);
         if (!feito) {
           feito = envio
-            .enviarAoGrupo(dono.orgId, periodo, data, maquinas)
+            .enviarAoGrupo(dono.orgId, periodo, data, maquinas, de)
             .then((r) => ({ enviado: true, grupo: r.grupoNome, periodo, data: data ?? diaLocal(agora) }))
             .catch((e: unknown) => {
               // O motivo que as telas mostram (WhatsApp não conectado, sem grupo, envio falhou), para a IA repetir.
@@ -274,7 +274,7 @@ export class AssistenteService {
 
   /** O que o modelo pode buscar sozinho. Sempre da organização de quem perguntou, nunca de outra. */
   private ferramentasDa(orgId: string, agora: Date, anotar: (resultado: unknown) => void = () => undefined, fazerConta?: (pedido: unknown) => unknown): Ferramentas {
-    const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
+    const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), de: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
     const PedidoDeHistorico = z.object({ meses: z.number().int().min(1).max(24).optional() });
     const PedidoDeAnalise = z.object({ maquina: z.string().min(1).max(100), de: DiaSchema, ate: DiaSchema.optional() });
     // Par { valor, anterior } sai com diferença e variação prontas; e todo resultado é anotado para a conferência.
@@ -286,8 +286,8 @@ export class AssistenteService {
     const consultas: Required<Omit<Ferramentas, 'calcular' | 'enviarRelatorioAoGrupo'>> = {
       consultarRelatorio: async (pedido) => {
         const lido = Pedido.safeParse(pedido);
-        if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana ou mes) e, se quiser, data no formato AAAA-MM-DD e maquinas (lista de ids).' };
-        return this.relatorios.montar(orgId, lido.data.periodo, lido.data.data, agora, lido.data.maquinas);
+        if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana, mes ou intervalo) e, se quiser, data no formato AAAA-MM-DD, de (primeiro dia, só no intervalo) e maquinas (lista de ids).' };
+        return this.relatorios.montar(orgId, lido.data.periodo, lido.data.data, agora, lido.data.maquinas, lido.data.de);
       },
       consultarHistoricoMensal: async (pedido) => {
         const lido = PedidoDeHistorico.safeParse(pedido ?? {});

@@ -1,4 +1,4 @@
-import type { Periodo } from '@talhio/shared';
+import { pontasDoIntervalo, type Periodo } from '@talhio/shared';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -11,6 +11,7 @@ import { ConectarWhatsapp, useEnviarAoGrupo } from '@/features/whatsapp';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { BarrasPorMaquina } from '../components/BarrasPorMaquina';
+import { CalendarioDePeriodo } from '../components/CalendarioDePeriodo';
 import { CartaoCobertura } from '../components/CartaoCobertura';
 import { CartaoDiesel } from '../components/CartaoDiesel';
 import { CartaoOperadores } from '../components/CartaoOperadores';
@@ -25,7 +26,7 @@ import { SeletorMaquinas } from '../components/SeletorMaquinas';
 import { SeletorPeriodo } from '../components/SeletorPeriodo';
 import { useBaixarPdf } from '../hooks/useBaixarPdf';
 import { useRelatorio } from '../hooks/useRelatorio';
-import { mover } from '../datas';
+import { hojeIso, intervalo, intervaloPadrao, mover } from '../datas';
 import { indicadoresDe, rotuloDoPeriodo, textoParaCompartilhar } from '../textos';
 
 export function RelatoriosScreen() {
@@ -43,9 +44,13 @@ export function RelatoriosScreen() {
   };
   const { baixar, baixando, erro: erroPdf } = useBaixarPdf();
   const envio = useEnviarAoGrupo();
+  // Período livre: `data` leva as duas pontas ("de~até") e o calendário abre para a pessoa escolher.
+  const [calendario, setCalendario] = useState(false);
+  const pontas = periodo === 'intervalo' ? pontasDoIntervalo(data) : null;
   const trocarPeriodo = (novo: Periodo) => {
     setPeriodo(novo);
-    setData(null);
+    setData(novo === 'intervalo' ? intervaloPadrao() : null);
+    if (novo === 'intervalo') setCalendario(true);
   };
 
   return (
@@ -58,12 +63,25 @@ export function RelatoriosScreen() {
           <SeletorPeriodo valor={periodo} aoMudar={trocarPeriodo} />
           <SeletorData
             rotulo={relatorio && !trocando ? rotuloDoPeriodo(relatorio) : ' '}
-            noAtual={data === null}
+            noAtual={pontas ? pontas.ate >= hojeIso() : data === null}
+            aoEscolher={pontas ? () => setCalendario(true) : undefined}
             aoVoltar={() => setData(mover(data, periodo, -1))}
             aoAvancar={() => setData(mover(data, periodo, 1))}
             aoIrParaHoje={() => setData(null)}
           />
         </CabecalhoTela>
+        {pontas ? (
+          <CalendarioDePeriodo
+            aberto={calendario}
+            de={pontas.de}
+            ate={pontas.ate}
+            aoFechar={() => setCalendario(false)}
+            aoEscolher={(de, ate) => {
+              setData(intervalo(de, ate));
+              setCalendario(false);
+            }}
+          />
+        ) : null}
 
         <SeletorMaquinas escolhidas={maquinaIds} aoMudar={escolherMaquinas} />
 
@@ -78,7 +96,7 @@ export function RelatoriosScreen() {
           <View style={[styles.corpo, trocando && styles.esmaecido]}>
             {/* A chave troca com o período: o conteúdo novo entra animado, em sequência. */}
             <Surgir key={`resumo-${relatorio.periodo}-${maquinaIds.join(',')}`}>
-              <CartaoResumo titulo={relatorio.periodo === 'dia' ? 'Resumo do dia' : relatorio.periodo === 'mes' ? 'Resumo do mês' : 'Resumo da semana'} texto={relatorio.resumo} />
+              <CartaoResumo titulo={relatorio.periodo === 'dia' ? 'Resumo do dia' : relatorio.periodo === 'mes' ? 'Resumo do mês' : relatorio.periodo === 'intervalo' ? 'Resumo do período' : 'Resumo da semana'} texto={relatorio.resumo} />
             </Surgir>
             <Destaques key={`destaques-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <GradeIndicadores key={`indicadores-${relatorio.periodo}-${maquinaIds.join(',')}`} indicadores={indicadoresDe(relatorio)} />

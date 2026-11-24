@@ -1,4 +1,4 @@
-import { CodigoWhatsappSchema, EnvioAoGrupoSchema, EstadoWhatsappSchema, ListaGruposWhatsappSchema, type CodigoWhatsapp, type EnvioAoGrupo, type EstadoWhatsapp, type GrupoWhatsapp, type Periodo } from '@talhio/shared';
+import { CodigoWhatsappSchema, consultaDaData, EnvioAoGrupoSchema, EstadoWhatsappSchema, ListaGruposWhatsappSchema, type CodigoWhatsapp, type EnvioAoGrupo, type EstadoWhatsapp, type GrupoWhatsapp, type Periodo } from '@talhio/shared';
 
 import { apiClient } from '@/shared/lib/apiClient';
 
@@ -12,7 +12,7 @@ export const whatsappApi = {
   enviarMensagem: async (texto: string): Promise<EnvioAoGrupo> => EnvioAoGrupoSchema.parse(await apiClient.post('/whatsapp/mensagem', { texto })),
   /** O servidor monta o relatório (PDF + resumo) e manda ao grupo. `data` nulo = período corrente; `maquinaIds` vazio = todas as máquinas. */
   enviarRelatorio: async (periodo: Periodo, data: string | null, maquinaIds: string[] = []): Promise<EnvioAoGrupo> => {
-    const consulta = [data ? `data=${data}` : null, maquinaIds.length ? `maquinas=${maquinaIds.map(encodeURIComponent).join(',')}` : null].filter(Boolean).join('&');
+    const consulta = [...consultaDaData(data), maquinaIds.length ? `maquinas=${maquinaIds.map(encodeURIComponent).join(',')}` : null].filter(Boolean).join('&');
     return EnvioAoGrupoSchema.parse(await apiClient.post(`/relatorios/${periodo}/envio${consulta ? `?${consulta}` : ''}`, {}));
   },
   teste: async (): Promise<void> => void (await apiClient.post('/whatsapp/teste', {})),

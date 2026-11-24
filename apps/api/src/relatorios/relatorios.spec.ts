@@ -135,6 +135,39 @@ describe('períodos escolhidos', () => {
   });
 });
 
+describe('período livre', () => {
+  let service: RelatoriosService;
+  beforeAll(async () => {
+    const modulo = await Test.createTestingModule({
+      providers: [RelatoriosService, PlanosRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, EscalaRepository, { provide: BANCO, useValue: await criarBancoDeTeste('org-demo') }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor() }],
+    }).compile();
+    service = modulo.get(RelatoriosService);
+  });
+
+  it('vai do primeiro ao último dia pedidos e compara com a mesma quantidade de dias logo antes', async () => {
+    const r = RelatorioSchema.parse(await service.montar('org-demo', 'intervalo', '2026-11-08', AGORA, undefined, '2026-10-20'));
+    expect(r).toMatchObject({ periodo: 'intervalo', inicio: '2026-10-20', fim: '2026-11-08' });
+    expect(r.porDia).toHaveLength(20);
+    // A soma dos dias é o total do período: nada é contado de fora dele.
+    expect(r.porDia.reduce((s, d) => s + d.areaHa, 0)).toBeCloseTo(r.indicadores.areaHa.valor, 0);
+    // O texto fala do período pedido, e o do grupo leva o título certo.
+    expect(r.resumo).toContain('20 de outubro');
+    expect(textoDoRelatorioParaWhatsapp(r)).toContain('Relatório do período');
+    // Os mesmos 20 dias pedidos como 20 relatórios de um dia dão a mesma área.
+    const semana = await service.montar('org-demo', 'semana', '2026-11-08', AGORA);
+    const ultimos7 = await service.montar('org-demo', 'intervalo', '2026-11-08', AGORA, undefined, '2026-11-02');
+    expect(ultimos7.indicadores.areaHa).toEqual(semana.indicadores.areaHa);
+  });
+
+  it('último dia no futuro vale hoje; sem primeiro dia, invertido ou longo demais é recusado com código estável', async () => {
+    const r = await service.montar('org-demo', 'intervalo', '2027-01-01', AGORA, undefined, '2026-11-01');
+    expect(r).toMatchObject({ inicio: '2026-11-01', fim: '2026-11-10' });
+    expect(() => service.montar('org-demo', 'intervalo', '2026-11-08', AGORA)).toThrow(expect.objectContaining({ response: expect.objectContaining({ codigo: 'PERIODO_SEM_INICIO' }) }));
+    expect(() => service.montar('org-demo', 'intervalo', '2026-11-01', AGORA, undefined, '2026-11-05')).toThrow(expect.objectContaining({ response: expect.objectContaining({ codigo: 'PERIODO_INVERTIDO' }) }));
+    expect(() => service.montar('org-demo', 'intervalo', '2026-11-08', AGORA, undefined, '2025-11-08')).toThrow(expect.objectContaining({ response: expect.objectContaining({ codigo: 'PERIODO_LONGO_DEMAIS' }) }));
+  });
+});
+
 describe('escreverResumo', () => {
   const base = { periodo: 'dia' as const, maiorParada: null, porMaquina: [], semSinal: [] };
   const indicadores = (valor: number, anterior: number) => ({ areaHa: { valor, anterior }, areaForaDosTalhoesHa: 0, horas: { valor: 0, anterior: 0 }, consumoLPorHa: { valor: null, anterior: null }, consumoLPorHora: { valor: null, anterior: null }, paradoMin: { valor: 0, anterior: 0 }, litros: { valor: null, anterior: null } });

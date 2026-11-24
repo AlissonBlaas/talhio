@@ -7,6 +7,7 @@ const OPCOES: { valor: Periodo; rotulo: string }[] = [
   { valor: 'dia', rotulo: 'Hoje' },
   { valor: 'semana', rotulo: 'Semana' },
   { valor: 'mes', rotulo: 'Mês' },
+  { valor: 'intervalo', rotulo: 'Período' },
 ];
 
 export function SeletorPeriodo({ valor, aoMudar }: { valor: Periodo; aoMudar: (periodo: Periodo) => void }) {
@@ -34,7 +35,8 @@ const styles = StyleSheet.create({
   trilho: { alignSelf: 'stretch', flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: 'rgba(241,242,236,0.14)' },
   opcao: { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   opcaoAtiva: { backgroundColor: cores.milho },
-  texto: { fontSize: 16 },
+  // Quatro opções numa linha: o texto encolhe um pouco para caber em tela estreita.
+  texto: { fontSize: 15 },
   textoAtivo: { fontFamily: fontes.rotulo, color: cores.sobreMilho },
   textoInativo: { fontFamily: fontes.rotuloLeve, color: cores.suaveSobreEscuro },
 });

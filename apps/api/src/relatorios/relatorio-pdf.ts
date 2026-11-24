@@ -35,14 +35,17 @@ function duracao(min: number) {
 const data = (dia: string, opcoes: Intl.DateTimeFormatOptions) => new Date(`${dia}T12:00:00Z`).toLocaleDateString('pt-BR', { ...opcoes, timeZone: 'UTC' });
 const semTipo = (nome: string) => nome.replace(/^(Trator|Pulverizador|Colheitadeira)\s+/, '');
 
-export const TITULO_DO_PERIODO = { dia: 'Relatório do dia', semana: 'Relatório da semana', mes: 'Relatório do mês' } as const;
+export const TITULO_DO_PERIODO = { dia: 'Relatório do dia', semana: 'Relatório da semana', mes: 'Relatório do mês', intervalo: 'Relatório do período' } as const;
 
 /** "terça-feira, 10 de novembro de 2026", "4 a 10 de novembro de 2026" ou "novembro de 2026". */
 export function rotuloDoPeriodoPdf(r: Pick<Relatorio, 'periodo' | 'inicio' | 'fim'>): string {
   if (r.periodo === 'dia') return data(r.fim, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   if (r.periodo === 'mes') return data(r.inicio, { month: 'long', year: 'numeric' }) + ` · dias ${Number(r.inicio.slice(8))} a ${Number(r.fim.slice(8))}`;
+  if (r.inicio === r.fim) return data(r.fim, { day: 'numeric', month: 'long', year: 'numeric' });
   const mesmoMes = r.inicio.slice(0, 7) === r.fim.slice(0, 7);
-  return `${mesmoMes ? Number(r.inicio.slice(8)) : data(r.inicio, { day: 'numeric', month: 'long' })} a ${data(r.fim, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+  // Período livre que vira o ano mostra o ano nas duas pontas.
+  const comeco = mesmoMes ? String(Number(r.inicio.slice(8))) : data(r.inicio, r.inicio.slice(0, 4) === r.fim.slice(0, 4) ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
+  return `${comeco} a ${data(r.fim, { day: 'numeric', month: 'long', year: 'numeric' })}`;
 }
 
 /** Símbolo do Talhio: quatro passadas num quadrado de milho (três feitas, uma por fazer). */
@@ -131,7 +134,7 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
 
   // Indicadores: quatro blocos lado a lado.
   const { areaHa, horas, consumoLPorHa, consumoLPorHora, paradoMin, litros, areaForaDosTalhoesHa } = r.indicadores;
-    const contra = r.periodo === 'dia' ? 'dia anterior' : r.periodo === 'semana' ? '7 dias antes' : 'mês anterior';
+    const contra = r.periodo === 'dia' ? 'dia anterior' : r.periodo === 'semana' ? '7 dias antes' : r.periodo === 'intervalo' ? 'período anterior' : 'mês anterior';
   const pct = (v: number, a: number, menorEMelhor = false) => {
     const p = variacao(v, a);
     if (p === null) return { texto: 'sem comparação', bom: true };
@@ -593,5 +596,5 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
 
 /** Nome do arquivo: relatorio-talhio-mes-2026-11.pdf */
 export const nomeDoArquivoPdf = (r: Pick<Relatorio, 'periodo' | 'inicio' | 'fim'>) =>
-  `relatorio-talhio-${r.periodo}-${r.periodo === 'mes' ? r.inicio.slice(0, 7) : r.fim}.pdf`;
+  `relatorio-talhio-${r.periodo === 'intervalo' ? `periodo-${r.inicio}-a` : r.periodo}-${r.periodo === 'mes' ? r.inicio.slice(0, 7) : r.fim}.pdf`;
 

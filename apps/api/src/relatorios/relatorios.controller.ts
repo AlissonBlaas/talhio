@@ -14,6 +14,9 @@ export class RelatoriosController {
     @Inject(RelatoriosEnvioService) private readonly envio: RelatoriosEnvioService,
   ) {}
 
+  /**
+   * `/relatorios/intervalo?de=AAAA-MM-DD&data=AAAA-MM-DD` é o período livre (do dia `de` ao dia `data`, até 184 dias).
+   */
   /** `/relatorios/dia`, `/relatorios/semana` ou `/relatorios/mes`, com `?data=AAAA-MM-DD` para outro dia e `?maquinas=id1,id2` para só algumas máquinas (vale também no PDF e no envio). */
   @Get(':periodo')
   montar(
@@ -21,8 +24,9 @@ export class RelatoriosController {
     @Param('periodo', new ZodPipe(PeriodoSchema)) periodo: Periodo,
     @Query('data', new ZodPipe(DiaSchema.optional())) data?: string,
     @Query('maquinas', new ZodPipe(FiltroDeMaquinasSchema.optional())) maquinas?: string[],
+    @Query('de', new ZodPipe(DiaSchema.optional())) de?: string,
   ): Promise<Relatorio> {
-    return this.relatorios.montar(orgId, periodo, data, undefined, maquinas);
+    return this.relatorios.montar(orgId, periodo, data, undefined, maquinas, de);
   }
 
   /** O mesmo relatório em PDF, com gráficos e a marca. `?data=` escolhe o dia, a semana ou o mês. */
@@ -33,8 +37,9 @@ export class RelatoriosController {
     @Param('periodo', new ZodPipe(PeriodoSchema)) periodo: Periodo,
     @Query('data', new ZodPipe(DiaSchema.optional())) data?: string,
     @Query('maquinas', new ZodPipe(FiltroDeMaquinasSchema.optional())) maquinas?: string[],
+    @Query('de', new ZodPipe(DiaSchema.optional())) de?: string,
   ): Promise<StreamableFile> {
-    const relatorio = await this.relatorios.montar(orgId, periodo, data, undefined, maquinas);
+    const relatorio = await this.relatorios.montar(orgId, periodo, data, undefined, maquinas, de);
     const arquivo = await gerarPdfDoRelatorio(relatorio);
     return new StreamableFile(arquivo, { type: 'application/pdf', disposition: `attachment; filename="${nomeDoArquivoPdf(relatorio)}"` });
   }
@@ -49,7 +54,8 @@ export class RelatoriosController {
     @Param('periodo', new ZodPipe(PeriodoSchema)) periodo: Periodo,
     @Query('data', new ZodPipe(DiaSchema.optional())) data?: string,
     @Query('maquinas', new ZodPipe(FiltroDeMaquinasSchema.optional())) maquinas?: string[],
+    @Query('de', new ZodPipe(DiaSchema.optional())) de?: string,
   ): Promise<EnvioAoGrupo> {
-    return this.envio.enviarAoGrupo(orgId, periodo, data, maquinas);
+    return this.envio.enviarAoGrupo(orgId, periodo, data, maquinas, de);
   }
 }

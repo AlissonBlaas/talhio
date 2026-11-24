@@ -613,6 +613,18 @@ Backend (`apps/api/src`)
   ou API antiga) vale o jeito antigo, pelo percentual da operação (`'andamento'`). É "a máquina passou aqui em ritmo de
   serviço", não "plantou": o Talhio não sabe se o implemento estava baixado, nem separa uma operação da outra dentro
   dos 45 dias (plantio e pulverização pintam igual). NÃO testado com dado real.
+- Relatório de período livre (24/11, pedido do Alisson: "vamos adicionar um período para geração do relatório", para a
+  colheita inteira): `Periodo` ganhou `intervalo`. `GET /v1/relatorios/intervalo?de=AAAA-MM-DD&data=AAAA-MM-DD` (e
+  `/pdf`, `/envio`): do dia `de` ao dia `data`, os dois inclusive, até `DIAS_MAXIMOS_DO_INTERVALO` (184); compara com a
+  mesma quantidade de dias logo antes (`intervalosDo(..., de)`). Erros 400: `PERIODO_SEM_INICIO`, `PERIODO_INVERTIDO`,
+  `PERIODO_LONGO_DEMAIS`. `RelatoriosService.montar(orgId, periodo, data, agora, maquinaIds, de)`. Textos: "Relatório do
+  período", "período anterior"; PDF `relatorio-talhio-periodo-<de>-a-<ate>.pdf`. A IA consulta e envia com
+  `periodo: 'intervalo'` + `de`. No app, a quarta opção "Período" da aba Relatórios abre `CalendarioDePeriodo` (feito à
+  mão, sem biblioteca nativa: toca o primeiro dia e depois o último; começa nos últimos 30 dias); as setas andam o
+  tamanho do período. O período livre anda pelo app como UMA data, "de~até" (`pontasDoIntervalo`, `consultaDaData` em
+  `packages/shared`; `intervalo()` em `features/relatorios/datas.ts`), para não mudar a assinatura de hooks, PDF e
+  envio. App antigo valida `periodo` com a lista de três, mas só recebe `intervalo` quem pede. Período longo relê muitos
+  dias de máquina (o dobro, com a comparação): se ficar lento, olhar a linha `[Relatorio] intervalo até ...` do log.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

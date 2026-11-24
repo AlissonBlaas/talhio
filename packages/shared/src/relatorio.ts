@@ -2,8 +2,29 @@ import { z } from 'zod';
 
 import { OperacaoSchema } from './talhoes';
 
-export const PeriodoSchema = z.enum(['dia', 'semana', 'mes']);
+/**
+ * `intervalo` = período livre, do dia `de` ao dia `data` (os dois inclusive), comparado com a mesma quantidade de dias
+ * logo antes. App antigo valida com a lista fechada de três, mas só recebe `intervalo` quem pede.
+ */
+export const PeriodoSchema = z.enum(['dia', 'semana', 'mes', 'intervalo']);
 export type Periodo = z.infer<typeof PeriodoSchema>;
+/** Maior período livre aceito, em dias (cerca de 6 meses: uma safra do plantio à colheita). */
+export const DIAS_MAXIMOS_DO_INTERVALO = 184;
+
+/**
+ * No app, o período livre anda junto com os outros como UMA data: "AAAA-MM-DD~AAAA-MM-DD" (de~até). Isto separa as
+ * duas pontas; nulo quando o texto é uma data só (ou nada).
+ */
+export function pontasDoIntervalo(data: string | null | undefined): { de: string; ate: string } | null {
+  const partes = /^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$/.exec(data ?? '');
+  return partes ? { de: partes[1]!, ate: partes[2]! } : null;
+}
+/** O que vai no endereço para escolher o dia (ou o período livre): `data=...` e, no período livre, `de=...` também. */
+export function consultaDaData(data: string | null | undefined): string[] {
+  const pontas = pontasDoIntervalo(data);
+  if (pontas) return [`de=${pontas.de}`, `data=${pontas.ate}`];
+  return data ? [`data=${data}`] : [];
+}
 
 /** Um número do período e o mesmo número no período anterior (o dia antes, os 7 dias antes ou o mês antes). */
 const ComparadoSchema = z.object({ valor: z.number(), anterior: z.number() });

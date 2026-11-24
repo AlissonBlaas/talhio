@@ -30,10 +30,17 @@ export type Intervalos = {
  * - semana: os 7 dias que terminam na referência, comparados com os 7 antes.
  * - mes: o mês de calendário da referência (do dia 1 até a referência, se for o mês de hoje),
  *   comparado com o mês anterior, nos mesmos primeiros dias.
+ * - intervalo: de `de` até a referência (os dois inclusive), comparado com a mesma quantidade de dias logo antes.
+ *   Sem `de`, ou com `de` depois da referência, vale só o dia da referência.
  * `referencia` nunca passa de `hoje`.
  */
-export function intervalosDo(periodo: Periodo, referencia: string, hoje: string): Intervalos {
+export function intervalosDo(periodo: Periodo, referencia: string, hoje: string, de?: string): Intervalos {
   const ref = referencia > hoje ? hoje : referencia;
+  if (periodo === 'intervalo') {
+    const inicio = de && de <= ref ? de : ref;
+    const atuais = diasEntre(inicio, ref);
+    return { atuais, anteriores: diasEntre(somarDias(inicio, -atuais.length), somarDias(inicio, -1)), emAndamento: ref === hoje };
+  }
   if (periodo === 'dia') return { atuais: [ref], anteriores: [somarDias(ref, -1)], emAndamento: ref === hoje };
   if (periodo === 'semana') return { atuais: diasEntre(somarDias(ref, -6), ref), anteriores: diasEntre(somarDias(ref, -13), somarDias(ref, -7)), emAndamento: ref === hoje };
 

@@ -66,6 +66,11 @@ function nomes(dados: Dados, emAndamento: boolean) {
       ? { quando: 'Nos últimos 7 dias foram', vazio: 'Não há área trabalhada registrada nos últimos 7 dias.', contra: 'nos 7 dias anteriores' }
       : { quando: `Nos 7 dias até ${dataLonga(fim)} foram`, vazio: `Não há área trabalhada registrada nos 7 dias até ${dataLonga(fim)}.`, contra: 'nos 7 dias anteriores' };
   }
+  if (dados.periodo === 'intervalo') {
+    const inicio = dados.inicio ?? fim;
+    const trecho = inicio === fim ? `Em ${dataLonga(fim)}` : `De ${dataLonga(inicio)} a ${dataLonga(fim)}`;
+    return { quando: `${trecho} foram`, vazio: `Não há área trabalhada registrada ${inicio === fim ? `em ${dataLonga(fim)}` : `de ${dataLonga(inicio)} a ${dataLonga(fim)}`}.`, contra: 'o período anterior do mesmo tamanho' };
+  }
   const mes = nomeDoMes(dados.inicio ?? fim);
   return {
     quando: emAndamento ? `Em ${mes}, até hoje, foram` : `Em ${mes} foram`,

@@ -1,10 +1,10 @@
-import { RelatorioSchema, type Periodo, type Relatorio } from '@talhio/shared';
+import { consultaDaData, RelatorioSchema, type Periodo, type Relatorio } from '@talhio/shared';
 
 import { apiClient } from '@/shared/lib/apiClient';
 
-/** `?data=...&maquinas=id1,id2`: só o que foi escolhido entra no endereço. */
+/** `?data=...&maquinas=id1,id2` (no período livre, `?de=...&data=...`): só o que foi escolhido entra no endereço. */
 export function consulta(data: string | null, maquinaIds: string[] = []): string {
-  const partes = [data ? `data=${data}` : null, maquinaIds.length ? `maquinas=${maquinaIds.map(encodeURIComponent).join(',')}` : null].filter(Boolean);
+  const partes = [...consultaDaData(data), maquinaIds.length ? `maquinas=${maquinaIds.map(encodeURIComponent).join(',')}` : null].filter(Boolean);
   return partes.length ? `?${partes.join('&')}` : '';
 }
 

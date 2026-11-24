@@ -13,10 +13,10 @@ export class RelatoriosEnvioService {
     @Inject(WhatsappService) private readonly whatsapp: WhatsappService,
   ) {}
 
-  async enviarAoGrupo(orgId: string, periodo: Periodo, data?: string, maquinaIds?: string[]): Promise<EnvioAoGrupo> {
+  async enviarAoGrupo(orgId: string, periodo: Periodo, data?: string, maquinaIds?: string[], de?: string): Promise<EnvioAoGrupo> {
     // Confere antes de montar o PDF: sem WhatsApp ou sem grupo, responde logo com o motivo.
     await this.whatsapp.exigirGrupo(orgId);
-    const relatorio = await this.relatorios.montar(orgId, periodo, data, undefined, maquinaIds);
+    const relatorio = await this.relatorios.montar(orgId, periodo, data, undefined, maquinaIds, de);
     const arquivo = await gerarPdfDoRelatorio(relatorio);
     return this.whatsapp.notificarGrupo(orgId, textoDoRelatorioParaWhatsapp(relatorio), { arquivo, nome: nomeDoArquivoPdf(relatorio), tipo: 'application/pdf' });
   }

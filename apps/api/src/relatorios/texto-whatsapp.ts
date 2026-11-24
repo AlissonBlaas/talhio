@@ -1,6 +1,6 @@
 import { emojiDaMaquina, type Periodo, type Relatorio } from '@talhio/shared';
 
-const TITULO: Record<Periodo, string> = { dia: 'Relatório do dia', semana: 'Relatório da semana', mes: 'Relatório do mês' };
+const TITULO: Record<Periodo, string> = { dia: 'Relatório do dia', semana: 'Relatório da semana', mes: 'Relatório do mês', intervalo: 'Relatório do período' };
 const numero = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
 const data = (dia: string, opcoes: Intl.DateTimeFormatOptions) => new Date(`${dia}T12:00:00-03:00`).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', ...opcoes });
 const maiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -14,6 +14,7 @@ function duracao(minutos: number): string {
 function periodo(r: Relatorio): string {
   if (r.periodo === 'dia') return maiuscula(data(r.fim, { weekday: 'long', day: 'numeric', month: 'long' }));
   if (r.periodo === 'mes') return maiuscula(data(r.inicio, { month: 'long', year: 'numeric' }));
+  if (r.inicio === r.fim) return maiuscula(data(r.fim, { day: 'numeric', month: 'long', year: 'numeric' }));
   return `${data(r.inicio, { day: 'numeric', month: 'long' })} a ${data(r.fim, { day: 'numeric', month: 'long' })}`;
 }
 

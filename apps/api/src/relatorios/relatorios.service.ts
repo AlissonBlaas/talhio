@@ -1,6 +1,6 @@
-import { Inject, Injectable, NotFoundException, Optional, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional, Logger } from '@nestjs/common';
 import { somarCoberturas, type AtividadeDiariaExterna, type ProvedorMaquinas } from '@talhio/deere';
-import type { Operacao, Periodo, Relatorio } from '@talhio/shared';
+import { DIAS_MAXIMOS_DO_INTERVALO, type Operacao, type Periodo, type Relatorio } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
 import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repository.js';
@@ -9,7 +9,7 @@ import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { PlanosRepository } from '../planos/planos.repository.js';
 import { escolherDestaques } from './destaques.js';
 import { escreverResumo } from './resumo.js';
-import { intervalosDo, somarDias } from './periodos.js';
+import { diasEntre, intervalosDo, somarDias } from './periodos.js';
 import { diaLocal } from '../shared/dia.js';
 
 const ZERO: AtividadeDiariaExterna = { horas: 0, areaHa: 0, combustivelL: 0, paradoMin: 0 };
@@ -84,13 +84,19 @@ export class RelatoriosService {
   private readonly recentes = new Map<string, { ate: number; relatorio: Promise<Relatorio> }>();
 
   /** `maquinaIds`: só essas máquinas entram na conta (totais, comparação, gráficos e resumo); sem ele, a fazenda inteira. */
-  montar(orgId: string, periodo: Periodo, data?: string, agora = new Date(), maquinaIds?: string[]): Promise<Relatorio> {
+  montar(orgId: string, periodo: Periodo, data?: string, agora = new Date(), maquinaIds?: string[], de?: string): Promise<Relatorio> {
+    if (periodo === 'intervalo') {
+      const fim = data ?? diaLocal(agora);
+      if (!de) throw new BadRequestException({ codigo: 'PERIODO_SEM_INICIO', mensagem: 'Informe o primeiro dia do período.' });
+      if (de > fim) throw new BadRequestException({ codigo: 'PERIODO_INVERTIDO', mensagem: 'O primeiro dia do período vem depois do último.' });
+      if (diasEntre(de, fim).length > DIAS_MAXIMOS_DO_INTERVALO) throw new BadRequestException({ codigo: 'PERIODO_LONGO_DEMAIS', mensagem: `O período pode ter até ${DIAS_MAXIMOS_DO_INTERVALO} dias.` });
+    }
     // A versão dos ajustes entra na chave: mudar o preço do diesel refaz o relatório na hora, sem esperar os 10 s.
-    const chave = `${orgId}|${periodo}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}|${this.ajustes?.versao(orgId) ?? 0}`;
+    const chave = `${orgId}|${periodo}|${de ?? ''}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}|${this.ajustes?.versao(orgId) ?? 0}`;
     const guardado = this.recentes.get(chave);
     if (guardado && guardado.ate > Date.now()) return guardado.relatorio;
     for (const [k, v] of this.recentes) if (v.ate <= Date.now()) this.recentes.delete(k);
-    const relatorio = this.calcular(orgId, periodo, data, agora, maquinaIds).catch((e) => {
+    const relatorio = this.calcular(orgId, periodo, data, agora, maquinaIds, de).catch((e) => {
       this.recentes.delete(chave);
       throw e;
     });
@@ -98,9 +104,9 @@ export class RelatoriosService {
     return relatorio;
   }
 
-  private async calcular(orgId: string, periodo: Periodo, data: string | undefined, agora: Date, maquinaIds?: string[]): Promise<Relatorio> {
+  private async calcular(orgId: string, periodo: Periodo, data: string | undefined, agora: Date, maquinaIds?: string[], de?: string): Promise<Relatorio> {
     const hoje = diaLocal(agora);
-    const { atuais, anteriores, emAndamento } = intervalosDo(periodo, data ?? hoje, hoje);
+    const { atuais, anteriores, emAndamento } = intervalosDo(periodo, data ?? hoje, hoje, de);
     // Quanto cada parte demora, para o log dizer onde o relatório gasta o tempo (o Alisson: "tem que ser rápido").
     const partes: string[] = [];
     let marca = Date.now();

@@ -6,7 +6,7 @@ import { Share } from 'react-native';
 import { relatoriosApi } from '../api/relatoriosApi';
 
 /** relatorio-talhio-mes-2026-11.pdf, o mesmo nome que o servidor usa. */
-const nomeDoArquivo = (r: Pick<Relatorio, 'periodo' | 'inicio' | 'fim'>) => `relatorio-talhio-${r.periodo}-${r.periodo === 'mes' ? r.inicio.slice(0, 7) : r.fim}.pdf`;
+const nomeDoArquivo = (r: Pick<Relatorio, 'periodo' | 'inicio' | 'fim'>) => `relatorio-talhio-${r.periodo === 'intervalo' ? `periodo-${r.inicio}-a` : r.periodo}-${r.periodo === 'mes' ? r.inicio.slice(0, 7) : r.fim}.pdf`;
 
 /**
  * Baixa o PDF do relatório que está na tela e abre o compartilhar do aparelho (salvar em Arquivos,

@@ -83,14 +83,14 @@ describe('enviar o relatório ao grupo do WhatsApp pela conversa', () => {
     const resposta = await service.responder(ADMIN, null, 'Manda o relatório de hoje no WhatsApp', AGORA);
     expect(resposta.texto).toBe('Enviei o relatório para o grupo Equipe Mangueira.');
     expect(enviar).toHaveBeenCalledTimes(1);
-    expect(enviar).toHaveBeenCalledWith('org-demo', 'dia', undefined, undefined);
+    expect(enviar).toHaveBeenCalledWith('org-demo', 'dia', undefined, undefined, undefined);
     expect(devolvidos[1]).toEqual(devolvidos[0]);
     expect(devolvidos[0]).toMatchObject({ enviado: true, grupo: 'Equipe Mangueira', periodo: 'dia' });
 
     // "Envie o relatório de hoje do trator 24": vai só a máquina pedida. E a continuação "envia isso no grupo" também vale.
     const soUma = await montar(iaQueEnvia({ periodo: 'dia', maquinas: ['m-7r330'] }), undefined, envio);
     const primeira = await soUma.responder(ADMIN, null, 'Envie o relatório de hoje do trator 24', AGORA);
-    expect(enviar).toHaveBeenLastCalledWith('org-demo', 'dia', undefined, ['m-7r330']);
+    expect(enviar).toHaveBeenLastCalledWith('org-demo', 'dia', undefined, ['m-7r330'], undefined);
     await soUma.responder(ADMIN, primeira.conversaId, 'envia isso no grupo de novo', AGORA);
     expect(enviar).toHaveBeenCalledTimes(3);
   }, 30_000);
