@@ -642,6 +642,17 @@ Backend (`apps/api/src`)
   `UsoDiarioRepository.limpar` (importar talhões, mudar largura) agora apaga só os últimos 45 dias: o que é mais antigo
   não dá para refazer (a John Deere não devolve o caminho) e apagado sumiria para sempre; fica com o talhão e a largura
   da época. NÃO testado no aparelho nem com dado real.
+- Mapa que se lê de longe (24/11, o Alisson: "faça todos os 5" das dicas de UX). (1) No topo, ao lado de "Filtros", a
+  pílula "N trabalhando" voltou (tocar enquadra essas máquinas; some se o filtro as esconde). (2) e (3) No painel do
+  talhão, legenda por operação com a cor da linha, a porcentagem do talhão e uma barra (`LinhasDoTalhao.feitoPorOperacao`;
+  operação escondida pelo filtro aparece apagada, "oculto"). (4) Os filtros continuam valendo só enquanto o app está
+  aberto. (5) Fazenda inteira: `GET /v1/talhoes/andamento` (`TalhoesService.andamento`, `AndamentoDosTalhoesSchema`)
+  devolve a porcentagem coberta de cada talhão por operação, sem os mapas. Para não pesar: os dias passados são lidos do
+  banco UM talhão por vez e de cada um fica só a união por operação (`bases`, 10 min por fazenda); a cada pedido entra só
+  o caminho de hoje; a resposta vale 30 s. No app, `useAndamentoDosTalhoes` (60 s) e `useMapaDaFazenda` põem em cada
+  talhão `feita` (a operação mais recente entre as ligadas no filtro) e `feito` (% de 5 em 5); `CamadaTalhoes` pinta na
+  cor da operação (`cores.talhaoColheita` é novo), com `fill-opacity` de 0,2 a 1 pelo `feito`, e a etiqueta vira
+  "T12 · 82%". O talhão selecionado fica quase sem cor para as passadas aparecerem. NÃO testado no aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

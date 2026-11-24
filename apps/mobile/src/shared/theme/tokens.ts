@@ -63,6 +63,7 @@ export const cores = {
   talhaoContorno: '#E040FB',
   talhaoPlantio: 'rgba(240,138,60,0.55)',
   talhaoPulverizacao: 'rgba(90,169,230,0.5)',
+  talhaoColheita: 'rgba(86,196,134,0.55)',
   talhaoSelecionado: 'rgba(224,64,251,0.18)',
   plantio: '#F08A3C',
   plantioTexto: '#8A3B08',

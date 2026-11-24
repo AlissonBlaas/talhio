@@ -137,3 +137,15 @@ export type CoberturaDoTalhao = z.infer<typeof CoberturaDoTalhaoSchema>;
 export type OperacaoNoMapa = CoberturaDoTalhao['porOperacao'][number]['operacao'];
 /** Nulo: nenhuma passada guardada nesse talhão no período (ou falta a largura do implemento para fazer a conta). */
 export const CoberturaDoTalhaoOuNadaSchema = CoberturaDoTalhaoSchema.nullable();
+
+/**
+ * Quanto de cada talhão já foi coberto, por operação (a mesma conta de `CoberturaDoTalhao`, sem os mapas): é o que o
+ * mapa da fazenda usa para colorir o talhão inteiro sem ninguém tocar nele. Só vêm talhões com alguma passada.
+ */
+export const AndamentoDosTalhoesSchema = z.array(
+  z.object({
+    talhaoId: z.string(),
+    porOperacao: z.array(z.object({ operacao: z.enum(['plantio', 'pulverizacao', 'colheita']), cobertaPct: z.number().min(0).max(100), ate: z.string() })),
+  }),
+);
+export type AndamentoDosTalhoes = z.infer<typeof AndamentoDosTalhoesSchema>;

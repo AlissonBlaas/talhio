@@ -52,6 +52,18 @@ export function MapaScreen() {
     { esquerda: largura - 135, topo: top + 105, direita: largura, baixo: top + 280 },
   );
 
+  const trabalhando = mapa.maquinas.filter((m) => m.status === 'trabalhando');
+  /** Enquadra as máquinas que estão trabalhando, para achar de uma vez quem está no campo. */
+  const mostrarTrabalhando = () => {
+    const pontos = trabalhando.flatMap((m) => (m.posicao ? [m.posicao] : []));
+    if (pontos.length === 0) return;
+    mapa.limparSelecao();
+    if (pontos.length === 1) return controle.current?.irPara([pontos[0]!.lng, pontos[0]!.lat], { zoomMinimo: ZOOM_NA_MAQUINA - 1, margem: { top: top + 120, right: 0, bottom: 230, left: 0 } });
+    const lngs = pontos.map((p) => p.lng);
+    const lats = pontos.map((p) => p.lat);
+    controle.current?.enquadrar([Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], { margem: { top: top + 140, right: 60, bottom: 260, left: 60 } });
+  };
+
   /** Seleciona a máquina e aproxima o mapa até ela (sem afastar, se já estiver mais perto). */
   const irParaMaquina = (id: string) => {
     mapa.selecionarMaquina(id);
@@ -99,6 +111,14 @@ export function MapaScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Voltar" onPress={() => router.back()} style={styles.redondo}>
           <Icone nome="voltar" cor={cores.texto} tamanho={20} espessura={2} />
         </Pressable>
+        {/* O número que mais se olha: quantas estão trabalhando agora. Tocar enquadra essas máquinas. */}
+        {trabalhando.length > 0 && filtros.maquinas.trabalhando ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`${trabalhando.length} trabalhando. Mostrar no mapa`} onPress={mostrarTrabalhando} style={styles.trabalhando}>
+            <View style={styles.bolinha} />
+            <Text style={styles.trabalhandoTexto}>{trabalhando.length} trabalhando</Text>
+          </Pressable>
+        ) : null}
+        <View style={styles.espaco} />
         {/* Um botão só no lugar das contagens por estado: abre a tela onde se escolhe o que o mapa mostra. */}
         <Pressable accessibilityRole="button" accessibilityLabel={escondidos > 0 ? `Filtros do mapa: ${escondidos} ${escondidos === 1 ? 'item escondido' : 'itens escondidos'}` : 'Filtros do mapa'} onPress={() => router.navigate('/filtros-do-mapa')} style={[styles.filtros, escondidos > 0 && styles.filtrosAtivos]}>
           <Icone nome="ajustes" cor={escondidos > 0 ? cores.sobreMilho : cores.texto} tamanho={18} espessura={2.2} />
@@ -136,7 +156,11 @@ export function MapaScreen() {
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.mapaFundo },
   espera: { flex: 1, backgroundColor: cores.fundo },
-  topo: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  topo: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  espaco: { flex: 1 },
+  trabalhando: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, borderRadius: 22, backgroundColor: cores.cartao },
+  trabalhandoTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
+  bolinha: { width: 14, height: 14, borderRadius: 7, backgroundColor: cores.folha, borderWidth: 2, borderColor: '#FFFFFF' },
   filtros: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 22, backgroundColor: cores.cartao },
   filtrosAtivos: { backgroundColor: cores.milho },
   filtrosTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.texto },

@@ -70,7 +70,7 @@ describe('TalhoesService.cobertura', () => {
     const provedor = new FakeProvedor();
     const talhaoId = (await provedor.listarTalhoes())[0]!.id;
     // Como o provedor de verdade: só os dias pedidos (o serviço lê os dias passados e hoje em duas consultas).
-    Object.assign(provedor, { coberturaNoPeriodo: async (_org: string, de: string, ate: string) => dias(talhaoId).filter((d) => d.dia >= de && d.dia <= ate) });
+    Object.assign(provedor, { coberturaNoPeriodo: async (_org: string, de: string, ate: string, talhaoIds?: string[]) => dias(talhaoId).filter((d) => d.dia >= de && d.dia <= ate && (!talhaoIds || talhaoIds.includes(d.talhaoId))) });
     const maquinas = await provedor.listarMaquinas();
     Object.assign(provedor, { listarMaquinas: async () => [...maquinas, ...Object.entries(categorias).map(([id, categoria]) => ({ ...maquinas[0]!, id, categoria }))] });
     const modulo = await Test.createTestingModule({
@@ -105,6 +105,24 @@ describe('TalhoesService.cobertura', () => {
     expect(mapaDe('pulverizacao')).toBe(0b0000_1100);
     expect(mapaDe('colheita')).toBe(0b1111_0000);
     expect([...Buffer.from(cobertura!.mapa, 'base64')][0]).toBe(0b1111_1111);
+  });
+
+  it('andamento da fazenda: a porcentagem de cada talhão por operação, somando os dias passados com hoje', async () => {
+    const { service, talhaoId } = await montar(
+      (id) => [
+        { ...dia(id, ontem, 0b0000_0011), maquinaId: 'o-trator' },
+        { ...dia(id, hoje, 0b0000_0110), maquinaId: 'o-trator' },
+        { ...dia(id, hoje, 0b1111_0000), maquinaId: 'a-colheitadeira' },
+      ],
+      { 'o-trator': 'tractor', 'a-colheitadeira': 'combine' },
+    );
+    // Plantio: 2 células ontem + 2 hoje, uma repetida = 3 de 16. Colheita: 4 de 16. Talhão sem passada não vem.
+    expect(await service.andamento('org')).toEqual([
+      { talhaoId, porOperacao: [{ operacao: 'plantio', cobertaPct: 18.8, ate: hoje }, { operacao: 'colheita', cobertaPct: 25, ate: hoje }] },
+    ]);
+    // E bate com o que o mapa do talhão mostra.
+    const cobertura = await service.cobertura('org', talhaoId);
+    expect(cobertura!.porOperacao.map((p) => [p.operacao, p.cobertaPct])).toEqual([['plantio', 18.8], ['colheita', 25]]);
   });
 
   it('sem passada guardada no talhão devolve nulo, e talhão que não existe dá 404', async () => {

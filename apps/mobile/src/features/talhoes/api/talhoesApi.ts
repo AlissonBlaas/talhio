@@ -1,4 +1,5 @@
 import {
+  AndamentoDosTalhoesSchema,
   ArquivamentoDoTalhaoSchema,
   CoberturaDoTalhaoOuNadaSchema,
   EnvioDosTalhoesSchema,
@@ -6,6 +7,7 @@ import {
   ListaTalhoesSchema,
   TalhaoApagadoSchema,
   TalhaoSchema,
+  type AndamentoDosTalhoes,
   type ArquivamentoDoTalhao,
   type CoberturaDoTalhao,
   type EditarTalhao,
@@ -29,6 +31,8 @@ export const talhoesApi = {
       return lido.success ? [lido.data] : [];
     });
   },
+  /** Quanto de cada talhão já foi coberto, por operação (sem os mapas): colore os talhões no mapa da fazenda. */
+  andamento: async (): Promise<AndamentoDosTalhoes> => AndamentoDosTalhoesSchema.parse(await apiClient.get('/talhoes/andamento')),
   /** Por onde as máquinas já passaram no talhão (últimos dias). Nulo = nenhuma passada guardada. */
   cobertura: async (id: string): Promise<CoberturaDoTalhao | null> => CoberturaDoTalhaoOuNadaSchema.parse(await apiClient.get(`/talhoes/${encodeURIComponent(id)}/cobertura`)),
   criar: async (dados: NovoTalhao): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post('/talhoes', dados)),

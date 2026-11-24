@@ -8,7 +8,11 @@ import type { LngLat } from '../tipos';
 import { useEventoEstavel } from '../useEventoEstavel';
 
 /** Propriedades esperadas em cada talhão do GeoJSON. */
-export type PropriedadesDoTalhao = { id: string; operacao: string };
+/**
+ * `feita` e `feito`: a operação que já passou no talhão (plantio, pulverizacao ou colheita) e quanto dele ela cobriu,
+ * de 0 a 100. Com as duas, o talhão é pintado na cor da operação, mais forte quanto mais foi feito.
+ */
+export type PropriedadesDoTalhao = { id: string; operacao: string; feita?: string; feito?: number };
 export type RotuloDeTalhao = { id: string; texto: string; descricao: string; centro: LngLat };
 
 type Props = {
@@ -47,7 +51,10 @@ const Interna = memo(function CamadaTalhoesInterna({ geo, selecionadoId = null, 
           id="talhoes-preenchimento"
           source="talhoes"
           paint={{
-            'fill-color': ['match', ['get', 'operacao'], 'plantio', cores.talhaoPlantio, 'pulverizacao', cores.talhaoPulverizacao, ['case', ativo, cores.talhaoSelecionado, 'rgba(0,0,0,0)']],
+            // O que já foi feito (`feita`) manda na cor; sem isso, a operação em andamento que o provedor informa.
+            'fill-color': ['match', ['coalesce', ['get', 'feita'], ['get', 'operacao']], 'plantio', cores.talhaoPlantio, 'pulverizacao', cores.talhaoPulverizacao, 'colheita', cores.talhaoColheita, ['case', ativo, cores.talhaoSelecionado, 'rgba(0,0,0,0)']],
+            // Mais forte quanto mais do talhão foi coberto. O selecionado fica quase sem cor, para as passadas aparecerem.
+            'fill-opacity': ['case', ativo, ['case', ['has', 'feito'], 0.25, 1], ['has', 'feito'], ['interpolate', ['linear'], ['get', 'feito'], 0, 0.2, 100, 1], 1],
           }}
         />
         <Layer

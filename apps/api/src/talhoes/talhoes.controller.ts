@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
-import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
+import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -26,6 +26,12 @@ export class TalhoesController {
   @Get('arquivados')
   arquivados(@OrgAtual() orgId: string): Promise<TalhaoArquivado[]> {
     return this.talhoes.arquivados(orgId);
+  }
+
+  /** Quanto de cada talhão já foi coberto, por operação: é o que colore os talhões no mapa da fazenda. */
+  @Get('andamento')
+  andamento(@OrgAtual() orgId: string): Promise<AndamentoDosTalhoes> {
+    return this.talhoes.andamento(orgId);
   }
 
   /** O chão do talhão por onde as máquinas já passaram (até 184 dias para trás), no total e por operação, para o mapa pintar as passadas feitas. */

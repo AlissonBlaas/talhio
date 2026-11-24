@@ -18,6 +18,11 @@ export type LinhasDoTalhao = {
    * ponto em que a máquina parou); `andamento` = só o percentual da operação, marcado na ordem das passadas.
    */
   feitasPor: 'caminho' | 'andamento';
+  /**
+   * Quanto do talhão cada operação já cobriu (do servidor, pelo caminho real), para a legenda do painel. `ligada` =
+   * a operação está aparecendo no mapa (filtro). Vazio sem cobertura do talhão.
+   */
+  feitoPorOperacao: { operacao: OperacaoNoMapa; cobertaPct: number; ligada: boolean }[];
   /** reta = linha AB com passadas calculadas; curva = passadas prontas vindas da John Deere. */
   tipo: 'reta' | 'curva' | null;
   /** true quando a linha foi criada para este talhão; false quando é a padrão da fazenda. */
@@ -56,7 +61,7 @@ export function useLinhasDoTalhao(talhao: Talhao | null, larguraM: number | null
   return useMemo(() => calcular(talhao, todas ?? [], larguraM && larguraM > 0 ? larguraM : LARGURA_SEM_MAQUINA_M, cobertura, mostrar), [talhao, todas, larguraM, cobertura, mostrar]);
 }
 
-const SEM_LINHAS: LinhasDoTalhao = { geo: { type: 'FeatureCollection', features: [] }, nome: null, direcaoGraus: null, tipo: null, propria: false, total: 0, feitas: 0, feitasPor: 'andamento' };
+const SEM_LINHAS: LinhasDoTalhao = { geo: { type: 'FeatureCollection', features: [] }, nome: null, direcaoGraus: null, tipo: null, propria: false, total: 0, feitas: 0, feitasPor: 'andamento', feitoPorOperacao: [] };
 
 function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cobertura: CoberturaDoTalhao | null, mostrar: OQueMostrarDasPassadas | null): LinhasDoTalhao {
   const propria = talhao ? (todas.filter((l) => l.talhaoId === talhao.id).at(-1) ?? null) : null;
@@ -96,6 +101,7 @@ function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cober
     total: passadas.length,
     feitas,
     feitasPor: separadas ? 'caminho' : 'andamento',
+    feitoPorOperacao: (doTalhao?.porOperacao ?? []).map((p) => ({ operacao: p.operacao, cobertaPct: p.cobertaPct, ligada: mostrar?.operacoes[p.operacao] ?? true })),
   };
 }
 

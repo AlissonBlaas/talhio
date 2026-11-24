@@ -210,6 +210,8 @@ export interface CoberturaUnida {
   linhas: number;
   lng0: number;
   lat0: number;
+  /** Células do talhão na grade (o talhão inteiro). */
+  celulas: number;
   /** Parte do talhão coberta, de 0 a 1. */
   parteCoberta: number;
   /** Primeiro e último dia que entraram no mapa. */
@@ -236,7 +238,7 @@ export function unirCoberturas(dias: (CoberturaDoTalhao & { dia: string })[]): C
   let cobertas = 0;
   for (const byte of uniao) for (let b = byte; b; b &= b - 1) cobertas++;
   const datas = mesmos.map((d) => d.dia).sort();
-  return { celM: base.celM, colunas: base.colunas, linhas: base.linhas, lng0: base.lng0, lat0: base.lat0, parteCoberta: Math.min(1, cobertas / base.celulas), desde: datas[0]!, ate: datas[datas.length - 1]!, mapa: Buffer.from(uniao).toString('base64') };
+  return { celM: base.celM, colunas: base.colunas, linhas: base.linhas, lng0: base.lng0, lat0: base.lat0, celulas: base.celulas, parteCoberta: Math.min(1, cobertas / base.celulas), desde: datas[0]!, ate: datas[datas.length - 1]!, mapa: Buffer.from(uniao).toString('base64') };
 }
 
 /** Metros por grau de longitude na grade de um talhão: a MESMA conta de `gradeDe`, para quem lê o mapa achar a célula certa. */

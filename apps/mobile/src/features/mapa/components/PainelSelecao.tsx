@@ -11,6 +11,13 @@ import { cores, fontes } from '@/shared/theme/tokens';
 
 import type { Selecao } from '../hooks/useMapaDaFazenda';
 
+/** As operações que o mapa pinta nas passadas feitas, com a MESMA cor da linha no mapa. */
+const FEITO = {
+  plantio: { rotulo: 'Plantio', cor: cores.passadaPlantio },
+  pulverizacao: { rotulo: 'Pulverização', cor: cores.passadaPulverizacao },
+  colheita: { rotulo: 'Colheita', cor: cores.passadaColheita },
+} as const;
+
 const OPERACAO: Record<Operacao, { rotulo: string; texto: string; fundo: string; cor: string }> = {
   plantio: { rotulo: 'Plantio', texto: cores.plantioTexto, fundo: cores.plantioFundo, cor: cores.plantio },
   pulverizacao: { rotulo: 'Pulverização', texto: cores.pulverizacaoTexto, fundo: cores.pulverizacaoFundo, cor: cores.pulverizacao },
@@ -88,7 +95,7 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
               valor={
                 selecao.linhas.total === 0
                   ? '—'
-                  : selecao.talhao.operacao
+                  : selecao.talhao.operacao || selecao.linhas.feitasPor === 'caminho'
                     ? `${selecao.linhas.feitas} de ${selecao.linhas.total}`
                     : String(selecao.linhas.total)
               }
@@ -106,6 +113,21 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
               <View style={styles.trilho}>
                 <View style={[styles.barra, { width: `${selecao.talhao.percentualFeito}%`, backgroundColor: OPERACAO[selecao.talhao.operacao].cor }]} />
               </View>
+            </View>
+          ) : null}
+          {/* Legenda e andamento por operação: a cor de cada linha do mapa e quanto do talhão ela já cobriu. */}
+          {selecao.linhas.feitoPorOperacao.length > 0 ? (
+            <View style={styles.feito}>
+              {selecao.linhas.feitoPorOperacao.map((p) => (
+                <View key={p.operacao} style={[styles.feitoLinha, !p.ligada && styles.feitoEscondido]}>
+                  <View style={[styles.feitoCor, { backgroundColor: FEITO[p.operacao].cor }]} />
+                  <Text style={styles.feitoNome}>{FEITO[p.operacao].rotulo}</Text>
+                  <View style={styles.feitoTrilho}>
+                    <View style={[styles.barra, { width: `${Math.min(100, p.cobertaPct)}%`, backgroundColor: FEITO[p.operacao].cor }]} />
+                  </View>
+                  <Text style={styles.feitoPct}>{p.ligada ? `${Math.round(p.cobertaPct)}%` : 'oculto'}</Text>
+                </View>
+              ))}
             </View>
           ) : null}
           {selecao.linhas.direcaoGraus !== null ? (
@@ -234,6 +256,13 @@ const styles = StyleSheet.create({
   dadoRotulo: { fontFamily: fontes.regular, fontSize: 11, lineHeight: 14, color: cores.textoSuave },
   dadoValor: { fontFamily: fontes.semi, fontSize: 15, lineHeight: 19, color: cores.texto },
   botao: { height: 48, borderRadius: 999, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center' },
+  feito: { gap: 6 },
+  feitoLinha: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  feitoEscondido: { opacity: 0.45 },
+  feitoCor: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: cores.passadaBorda },
+  feitoNome: { width: 96, fontFamily: fontes.medio, fontSize: 13, color: cores.texto },
+  feitoTrilho: { flex: 1, height: 8, borderRadius: 4, backgroundColor: cores.fundo, overflow: 'hidden' },
+  feitoPct: { width: 48, textAlign: 'right', fontFamily: fontes.semi, fontSize: 13, color: cores.texto },
   progresso: { gap: 6 },
   progressoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   progressoTitulo: { fontFamily: fontes.semi, fontSize: 14, lineHeight: 18, color: cores.texto },

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 
 import { useLinhasDoTalhao, type LinhasDoTalhao } from '@/features/linhas';
 import { useMaquinas, useParadasDasMaquinas, usePontosDasMaquinas, useRastrosDasMaquinas } from '@/features/maquinas';
-import { limitesDosTalhoes, useTalhoes } from '@/features/talhoes';
+import { limitesDosTalhoes, useAndamentoDosTalhoes, useTalhoes } from '@/features/talhoes';
 import type { PropriedadesDoTalhao, RotuloDeTalhao } from '@/mapa-motor';
 import { siglaTalhao } from '@/shared/lib/format';
 
@@ -29,14 +29,38 @@ export function useMapaDaFazenda() {
 
   // Os dados das camadas não levam a seleção: tocar num talhão ou máquina muda só a pintura
   // (ver CamadaTalhoes e CamadaMaquinas), sem reenviar nenhum contorno ou ponto ao mapa.
+  // O que já foi feito em cada talhão: a operação mais recente entre as LIGADAS no filtro e quanto dela cobriu o
+  // talhão, arredondado de 5 em 5 (para o mapa só ser refeito quando a cor muda de verdade).
+  const andamento = useAndamentoDosTalhoes();
+  const { filtros } = useFiltrosDoMapa();
+  const feitoPorTalhao = useMemo(() => {
+    const mapa = new Map<string, { feita: string; feito: number; pct: number }>();
+    for (const t of andamento) {
+      const ligadas = t.porOperacao.filter((p) => filtros.operacoes[p.operacao]);
+      const ultima = ligadas.sort((a, b) => b.ate.localeCompare(a.ate) || b.cobertaPct - a.cobertaPct)[0];
+      if (ultima && ultima.cobertaPct >= 1) mapa.set(t.talhaoId, { feita: ultima.operacao, feito: Math.min(100, Math.round(ultima.cobertaPct / 5) * 5), pct: Math.round(ultima.cobertaPct) });
+    }
+    return mapa;
+  }, [andamento, filtros.operacoes]);
   const talhoesGeo = useMemo<GeoJSON.FeatureCollection<GeoJSON.Polygon, PropriedadesDoTalhao>>(
     () => ({
       type: 'FeatureCollection',
-      features: talhoes.map((t) => ({ type: 'Feature', id: t.id, properties: { id: t.id, operacao: t.operacao ?? 'nenhuma' }, geometry: t.contorno })),
+      features: talhoes.map((t) => {
+        const feito = feitoPorTalhao.get(t.id);
+        return { type: 'Feature', id: t.id, properties: { id: t.id, operacao: t.operacao ?? 'nenhuma', ...(feito ? { feita: feito.feita, feito: feito.feito } : {}) }, geometry: t.contorno };
+      }),
     }),
-    [talhoes],
+    [talhoes, feitoPorTalhao],
   );
-  const rotulos = useMemo<RotuloDeTalhao[]>(() => talhoes.map((t) => ({ id: t.id, texto: siglaTalhao(t.nome), descricao: t.nome, centro: centro(t) })), [talhoes]);
+  // A etiqueta leva a porcentagem feita, para ler a fazenda inteira sem tocar em nenhum talhão.
+  const rotulos = useMemo<RotuloDeTalhao[]>(
+    () =>
+      talhoes.map((t) => {
+        const feito = feitoPorTalhao.get(t.id);
+        return { id: t.id, texto: feito ? `${siglaTalhao(t.nome)} · ${feito.pct}%` : siglaTalhao(t.nome), descricao: feito ? `${t.nome}, ${feito.pct}% feito` : t.nome, centro: centro(t) };
+      }),
+    [talhoes, feitoPorTalhao],
+  );
   const maquinasGeo = usePontosDasMaquinas();
   const rastrosDoServidor = useRastrosDasMaquinas();
   const paradasGeo = useParadasDasMaquinas();
@@ -77,7 +101,6 @@ export function useMapaDaFazenda() {
   const talhaoDasLinhasId = selecionado?.tipo === 'maquina' ? maquinas.find((m) => m.id === selecionado.id)?.talhaoId : selecionado?.id;
   // O filtro do mapa decide quais operações são pintadas e se as passadas que faltam aparecem. O objeto só muda
   // quando a escolha muda, para as passadas não serem refeitas a cada posição nova de trator.
-  const { filtros } = useFiltrosDoMapa();
   const mostrar = useMemo(() => ({ operacoes: filtros.operacoes, passadasQueFaltam: filtros.passadasQueFaltam }), [filtros.operacoes, filtros.passadasQueFaltam]);
   const linhas = useLinhasDoTalhao(talhoes.find((t) => t.id === talhaoDasLinhasId) ?? null, null, mostrar);
 
