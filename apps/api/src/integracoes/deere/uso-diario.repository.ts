@@ -1,9 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { ArmazemDeUso, CoberturaGuardada, UsoDoDiaGuardado } from '@talhio/deere';
 import type { Banco } from '../../banco/banco.js';
 import { BANCO } from '../../banco/banco.module.js';
 import { coberturaDiaria, usoDiario } from '../../banco/schema.js';
+
+/** Quantos dias para trás a busca do passado relê na John Deere (o mesmo `diasAtras` de `recuperarPassado`). */
+const DIAS_QUE_DA_PARA_REFAZER = 45;
 
 /** Fechamento diário de cada máquina (lido do caminho dela). Toda consulta filtra por orgId. */
 @Injectable()
@@ -68,19 +71,24 @@ export class UsoDiarioRepository implements ArmazemDeUso {
   }
 
   /** O chão coberto por talhão, máquina e dia, entre dois dias (inclusive), do mais antigo ao mais novo. */
-  async coberturas(orgId: string, de: string, ate: string): Promise<CoberturaGuardada[]> {
+  async coberturas(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]> {
+    // Com `talhaoIds`, só os mapas desses talhões saem do banco (cada linha é um mapa grande: o mapa do app pede um talhão por vez).
+    if (talhaoIds && talhaoIds.length === 0) return [];
     const linhas = await this.db
       .select()
       .from(coberturaDiaria)
-      .where(and(eq(coberturaDiaria.orgId, orgId), gte(coberturaDiaria.dia, de), lte(coberturaDiaria.dia, ate)))
+      .where(and(eq(coberturaDiaria.orgId, orgId), gte(coberturaDiaria.dia, de), lte(coberturaDiaria.dia, ate), ...(talhaoIds ? [inArray(coberturaDiaria.talhaoId, talhaoIds)] : [])))
       .orderBy(asc(coberturaDiaria.dia));
     return linhas.map(({ orgId: _org, ...c }) => c);
   }
 
   /** Trocou de organização na Deere, ou os talhões mudaram: os fechamentos são refeitos na próxima busca. */
-  async limpar(orgId: string): Promise<void> {
+  async limpar(orgId: string, agora = Date.now()): Promise<void> {
     this.recentes.delete(orgId);
-    await this.db.delete(usoDiario).where(eq(usoDiario.orgId, orgId));
-    await this.db.delete(coberturaDiaria).where(eq(coberturaDiaria.orgId, orgId));
+    // Só sai o que a busca do passado consegue REFAZER: a John Deere devolve o caminho de uns 45 dias. Fechamento mais
+    // antigo que isso, apagado, não volta nunca mais (o talhão ficaria sem o que foi feito nele): esse fica como está.
+    const desde = new Date(agora - 3 * 3_600_000 - DIAS_QUE_DA_PARA_REFAZER * 86_400_000).toISOString().slice(0, 10);
+    await this.db.delete(usoDiario).where(and(eq(usoDiario.orgId, orgId), gte(usoDiario.dia, desde)));
+    await this.db.delete(coberturaDiaria).where(and(eq(coberturaDiaria.orgId, orgId), gte(coberturaDiaria.dia, desde)));
   }
 }

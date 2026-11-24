@@ -27,6 +27,27 @@ export function bytesDe(base64: string): Uint8Array {
   return bytes.subarray(0, n);
 }
 
+/** Bytes para base64 (o inverso de `bytesDe`). */
+function base64De(bytes: Uint8Array): string {
+  let texto = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i]!;
+    const b = bytes[i + 1];
+    const c = bytes[i + 2];
+    texto += ALFABETO[a >> 2]! + ALFABETO[((a & 3) << 4) | ((b ?? 0) >> 4)]! + (b === undefined ? '=' : ALFABETO[((b & 15) << 2) | ((c ?? 0) >> 6)]!) + (c === undefined ? '=' : ALFABETO[c & 63]!);
+  }
+  return texto;
+}
+
+/** União de vários mapas de cobertura da MESMA grade (célula coberta em qualquer um). Nenhum mapa = nada coberto. */
+export function juntar(mapas: string[]): string {
+  if (mapas.length === 1) return mapas[0]!;
+  const partes = mapas.map(bytesDe);
+  const uniao = new Uint8Array(Math.max(0, ...partes.map((p) => p.length)));
+  for (const parte of partes) for (let i = 0; i < parte.length; i++) uniao[i]! |= parte[i]!;
+  return base64De(uniao);
+}
+
 /**
  * Corta cada passada nos trechos por onde alguma máquina já passou (`feitas`) e nos que faltam (`pendentes`), lendo o
  * mapa de cobertura que o servidor montou com o caminho real das máquinas. Nada é estimado: ponto fora da grade ou

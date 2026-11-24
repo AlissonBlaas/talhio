@@ -625,6 +625,23 @@ Backend (`apps/api/src`)
   `packages/shared`; `intervalo()` em `features/relatorios/datas.ts`), para não mudar a assinatura de hooks, PDF e
   envio. App antigo valida `periodo` com a lista de três, mas só recebe `intervalo` quem pede. Período longo relê muitos
   dias de máquina (o dobro, com a comparação): se ficar lento, olhar a linha `[Relatorio] intervalo até ...` do log.
+- Filtros do mapa e passadas por operação (24/11, pedido do Alisson: "ao invés da tag dos tratores, um botão Filtros que
+  vira uma página", "super otimizado" e "se os tratores estão em tempo real, as linhas têm que estar também"). No topo do
+  mapa saíram as contagens por estado e entrou UM botão "Filtros" (mostra "Filtros · N" com N coisas escondidas), que abre
+  `/filtros-do-mapa` (`FiltrosDoMapaScreen`, `features/mapa`). Estado em `features/mapa/filtros.ts` (`useFiltrosDoMapa`,
+  `useSyncExternalStore`, vale enquanto o app está aberto): passadas feitas de plantio, pulverização e colheita, passadas
+  que faltam, máquinas por estado (saem dos PONTOS; a selecionada fica) e caminho de hoje. A página também explica o
+  limite dos 45 dias da John Deere. `CoberturaDoTalhao.porOperacao` (mapa de cada operação na mesma grade): a operação
+  sai do TIPO da máquina que passou (`OPERACAO_DA_CATEGORIA`: trator = plantio, com adubação junto; pulverizador;
+  colheitadeira); plano ainda não entra nisso. `useLinhasDoTalhao(talhao, larguraM, mostrar)` pinta cada operação ligada
+  na cor dela (`partesFeitas`; `juntar` une os mapas para saber o que falta) e NÃO calcula operação desligada. Só o
+  talhão SELECIONADO tem passadas no mapa, então ligar tudo não pesa. Tempo real: o app pede a cobertura a cada 15 s
+  (resposta igual = mesmo objeto, nada é refeito); no servidor os dias passados do talhão ficam 10 min guardados
+  (`TalhoesService.diasPassados`) e hoje sai do caminho em memória, refeito a cada 10 pontos novos (era 30). Janela do
+  mapa: 184 dias (`DIAS_DA_COBERTURA`), lendo do banco só os mapas do talhão (`coberturas(..., talhaoIds)`).
+  `UsoDiarioRepository.limpar` (importar talhões, mudar largura) agora apaga só os últimos 45 dias: o que é mais antigo
+  não dá para refazer (a John Deere não devolve o caminho) e apagado sumiria para sempre; fica com o talhão e a largura
+  da época. NÃO testado no aparelho nem com dado real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

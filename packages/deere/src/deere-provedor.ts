@@ -108,7 +108,7 @@ export interface ArmazemDeUso {
    */
   incompletos?(orgId: string): Promise<Set<string>>;
   /** Coberturas guardadas da fazenda entre dois dias (inclusive), da mais antiga à mais nova. */
-  coberturas?(orgId: string, de: string, ate: string): Promise<CoberturaGuardada[]>;
+  coberturas?(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]>;
   /** Apaga os fechamentos da fazenda, para serem refeitos (os talhões mudaram). */
   limpar?(orgId: string): Promise<void>;
 }
@@ -1275,9 +1275,10 @@ export class DeereProvedor implements ProvedorMaquinas {
   /**
    * O chão que cada máquina cobriu em cada talhão, dia a dia, entre `de` e `ate` (inclusive). Dias passados vêm do
    * fechamento guardado (só os fechados depois de o Talhio guardar a cobertura); hoje sai do caminho em memória.
+   * `talhaoIds`: só esses talhões (o mapa do app pede um por vez; sem isso, todos).
    */
-  async coberturaNoPeriodo(orgId: string, de: string, ate: string): Promise<CoberturaGuardada[]> {
-    const guardadas = (await this.config.diario?.coberturas?.(orgId, de, ate).catch(() => [] as CoberturaGuardada[])) ?? [];
+  async coberturaNoPeriodo(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]> {
+    const guardadas = (await this.config.diario?.coberturas?.(orgId, de, ate, talhaoIds).catch(() => [] as CoberturaGuardada[])) ?? [];
     const hoje = hojeNaFazenda();
     if (hoje < de || hoje > ate) return guardadas;
     const [talhoes, larguras, larguraPorMaquina] = await Promise.all([this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
@@ -1287,12 +1288,13 @@ export class DeereProvedor implements ProvedorMaquinas {
       const maquinaId = chave.slice(orgId.length + 1);
       const pontos = this.caminhoDeHoje(orgId, maquinaId);
       if (pontos.length < 2) continue;
-      // A grade é cara de montar: só refaz quando o caminho cresceu 30 pontos ou mais (ou a largura mudou).
+      // A grade custa para montar: só refaz quando o caminho cresceu 10 pontos ou mais (uns 20 s de máquina andando),
+      // ou a largura mudou. É o que deixa a passada pintada acompanhar o trator no mapa.
       const largura = larguraPorMaquina.get(maquinaId) ?? null;
       const guardada = this.coberturasDeHoje.get(chave);
-      const lista = guardada && guardada.dia === hoje && guardada.largura === largura && pontos.length - guardada.pontos < 30 && pontos.length >= guardada.pontos ? guardada.lista : coberturaDoCaminho(pontos, talhoes, larguras, largura);
+      const lista = guardada && guardada.dia === hoje && guardada.largura === largura && pontos.length - guardada.pontos < 10 && pontos.length >= guardada.pontos ? guardada.lista : coberturaDoCaminho(pontos, talhoes, larguras, largura);
       if (lista !== guardada?.lista) this.coberturasDeHoje.set(chave, { dia: hoje, pontos: pontos.length, largura, lista });
-      for (const c of lista) deHoje.push({ ...c, maquinaId, dia: hoje });
+      for (const c of lista) if (!talhaoIds || talhaoIds.includes(c.talhaoId)) deHoje.push({ ...c, maquinaId, dia: hoje });
     }
     return [...guardadas.filter((c) => c.dia !== hoje), ...deHoje];
   }

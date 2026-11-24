@@ -66,10 +66,13 @@ describe('TalhoesService.cobertura', () => {
   // Grade de 8 x 2 células: ontem a máquina cobriu as 4 primeiras, hoje a 5ª e a 6ª.
   const dia = (talhaoId: string, quando: string, byte: number) => ({ talhaoId, nome: 'x', celM: 3, colunas: 8, linhas: 2, lng0: 0, lat0: 0, celulas: 16, cobertas: 0, repassadas: 0, larguraM: 12, mapa: Buffer.from([byte, 0]).toString('base64'), maquinaId: 'm1', dia: quando });
 
-  const montar = async (dias: (talhaoId: string) => ReturnType<typeof dia>[]) => {
+  const montar = async (dias: (talhaoId: string) => ReturnType<typeof dia>[], categorias: Record<string, string> = {}) => {
     const provedor = new FakeProvedor();
     const talhaoId = (await provedor.listarTalhoes())[0]!.id;
-    Object.assign(provedor, { coberturaNoPeriodo: async () => dias(talhaoId) });
+    // Como o provedor de verdade: só os dias pedidos (o serviço lê os dias passados e hoje em duas consultas).
+    Object.assign(provedor, { coberturaNoPeriodo: async (_org: string, de: string, ate: string) => dias(talhaoId).filter((d) => d.dia >= de && d.dia <= ate) });
+    const maquinas = await provedor.listarMaquinas();
+    Object.assign(provedor, { listarMaquinas: async () => [...maquinas, ...Object.entries(categorias).map(([id, categoria]) => ({ ...maquinas[0]!, id, categoria }))] });
     const modulo = await Test.createTestingModule({
       providers: [TalhoesService, TalhoesRepository, { provide: BANCO, useValue: await criarBancoDeTeste('org') }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
     }).compile();
@@ -79,9 +82,29 @@ describe('TalhoesService.cobertura', () => {
   it('junta os dias num mapa só: o que foi feito ontem continua valendo hoje', async () => {
     const { service, talhaoId } = await montar((id) => [dia(id, hoje, 0b0011_0000), dia(id, ontem, 0b0000_1111), dia('outro-talhao', hoje, 0b1111_1111)]);
     const cobertura = await service.cobertura('org', talhaoId);
-    expect(cobertura).toMatchObject({ talhaoId, desde: ontem, ate: hoje, diasOlhados: 45, celM: 3, colunas: 8, linhas: 2, cobertaPct: 37.5 });
+    expect(cobertura).toMatchObject({ talhaoId, desde: ontem, ate: hoje, diasOlhados: 184, celM: 3, colunas: 8, linhas: 2, cobertaPct: 37.5 });
     expect([...Buffer.from(cobertura!.mapa, 'base64')]).toEqual([0b0011_1111, 0]);
     expect(cobertura!.mPorLng).toBeGreaterThan(0);
+    // A máquina m1 não está na lista: conta como trator, e trator é plantio.
+    expect(cobertura!.porOperacao).toEqual([{ operacao: 'plantio', cobertaPct: 37.5, desde: ontem, ate: hoje, mapa: cobertura!.mapa }]);
+  });
+
+  it('separa as passadas por operação pelo tipo da máquina: trator, pulverizador e colheitadeira', async () => {
+    const { service, talhaoId } = await montar(
+      (id) => [
+        { ...dia(id, ontem, 0b0000_0011), maquinaId: 'o-trator' },
+        { ...dia(id, hoje, 0b0000_1100), maquinaId: 'o-pulverizador' },
+        { ...dia(id, hoje, 0b1111_0000), maquinaId: 'a-colheitadeira' },
+      ],
+      { 'o-trator': 'tractor', 'o-pulverizador': 'sprayer', 'a-colheitadeira': 'combine' },
+    );
+    const cobertura = await service.cobertura('org', talhaoId);
+    const mapaDe = (operacao: string) => [...Buffer.from(cobertura!.porOperacao.find((p) => p.operacao === operacao)!.mapa, 'base64')][0];
+    expect(cobertura!.porOperacao.map((p) => p.operacao)).toEqual(['plantio', 'pulverizacao', 'colheita']);
+    expect(mapaDe('plantio')).toBe(0b0000_0011);
+    expect(mapaDe('pulverizacao')).toBe(0b0000_1100);
+    expect(mapaDe('colheita')).toBe(0b1111_0000);
+    expect([...Buffer.from(cobertura!.mapa, 'base64')][0]).toBe(0b1111_1111);
   });
 
   it('sem passada guardada no talhão devolve nulo, e talhão que não existe dá 404', async () => {

@@ -59,6 +59,7 @@ export default function RootLayout() {
         <Stack.Protected guard={logado}>
           <Stack.Screen name="(abas)" />
           <Stack.Screen name="mapa" />
+          <Stack.Screen name="filtros-do-mapa" />
           <Stack.Screen name="novo-talhao" />
           <Stack.Screen name="linha-ab" />
           <Stack.Screen name="novo-plano" />

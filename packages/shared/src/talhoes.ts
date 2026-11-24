@@ -123,7 +123,17 @@ export const CoberturaDoTalhaoSchema = z.object({
   /** Parte do talhão coberta, em %. */
   cobertaPct: z.number().min(0).max(100),
   mapa: z.string(),
+  /**
+   * O mesmo chão separado por operação, pelo TIPO da máquina que passou: colheitadeira = colheita, pulverizador =
+   * pulverização, trator = plantio (o trator também aduba; o Talhio não distingue os dois sem plano). Cada item tem o
+   * mapa na MESMA grade. Só vêm as operações com alguma passada; API antiga não manda (vale `mapa`, tudo junto).
+   */
+  porOperacao: z
+    .array(z.object({ operacao: z.enum(['plantio', 'pulverizacao', 'colheita']), cobertaPct: z.number().min(0).max(100), desde: z.string(), ate: z.string(), mapa: z.string() }))
+    .default([]),
 });
 export type CoberturaDoTalhao = z.infer<typeof CoberturaDoTalhaoSchema>;
+/** As operações que o mapa separa nas passadas feitas. */
+export type OperacaoNoMapa = CoberturaDoTalhao['porOperacao'][number]['operacao'];
 /** Nulo: nenhuma passada guardada nesse talhão no período (ou falta a largura do implemento para fazer a conta). */
 export const CoberturaDoTalhaoOuNadaSchema = CoberturaDoTalhaoSchema.nullable();

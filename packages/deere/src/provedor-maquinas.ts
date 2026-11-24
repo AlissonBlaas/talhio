@@ -46,7 +46,7 @@ export interface ProvedorMaquinas {
    * Nulo = não há essa separação guardada para o dia (não é zero). Lista vazia = a máquina não andou no dia.
    */
   /** Chão coberto por talhão, máquina e dia, entre dois dias (ver `coberturaDoCaminho`). */
-  coberturaNoPeriodo?(orgId: string, de: string, ate: string): Promise<(import('./cobertura').CoberturaDoTalhao & { maquinaId: string; dia: string })[]>;
+  coberturaNoPeriodo?(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<(import('./cobertura').CoberturaDoTalhao & { maquinaId: string; dia: string })[]>;
   usoPorTurnoNoDia?(orgId: string, maquinaId: string, dia: string): Promise<{ turno: 'manha' | 'tarde' | 'noite'; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }[] | null>;
   resumoDaFazenda(orgId: string): Promise<ResumoFazendaExterno>;
   /** Só o nome da fazenda, sem o andamento por talhão (barato; o relatório usa este). */

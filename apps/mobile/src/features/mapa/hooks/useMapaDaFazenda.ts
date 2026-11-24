@@ -7,6 +7,8 @@ import { limitesDosTalhoes, useTalhoes } from '@/features/talhoes';
 import type { PropriedadesDoTalhao, RotuloDeTalhao } from '@/mapa-motor';
 import { siglaTalhao } from '@/shared/lib/format';
 
+import { useFiltrosDoMapa } from '../filtros';
+
 /** Centro aproximado do talhão, para posicionar a etiqueta. */
 function centro(talhao: Talhao): [number, number] {
   const anel = (talhao.contorno.coordinates[0] ?? []).slice(0, -1);
@@ -73,7 +75,11 @@ export function useMapaDaFazenda() {
 
   // Linhas do trator: do talhão selecionado ou do talhão onde está a máquina selecionada.
   const talhaoDasLinhasId = selecionado?.tipo === 'maquina' ? maquinas.find((m) => m.id === selecionado.id)?.talhaoId : selecionado?.id;
-  const linhas = useLinhasDoTalhao(talhoes.find((t) => t.id === talhaoDasLinhasId) ?? null);
+  // O filtro do mapa decide quais operações são pintadas e se as passadas que faltam aparecem. O objeto só muda
+  // quando a escolha muda, para as passadas não serem refeitas a cada posição nova de trator.
+  const { filtros } = useFiltrosDoMapa();
+  const mostrar = useMemo(() => ({ operacoes: filtros.operacoes, passadasQueFaltam: filtros.passadasQueFaltam }), [filtros.operacoes, filtros.passadasQueFaltam]);
+  const linhas = useLinhasDoTalhao(talhoes.find((t) => t.id === talhaoDasLinhasId) ?? null, null, mostrar);
 
   let selecao: Selecao = null;
   if (selecionado?.tipo === 'talhao') {

@@ -28,7 +28,7 @@ export class TalhoesController {
     return this.talhoes.arquivados(orgId);
   }
 
-  /** O chão do talhão por onde as máquinas já passaram (últimos 45 dias), para o mapa pintar as passadas feitas. */
+  /** O chão do talhão por onde as máquinas já passaram (até 184 dias para trás), no total e por operação, para o mapa pintar as passadas feitas. */
   @Get(':id/cobertura')
   cobertura(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<CoberturaDoTalhao | null> {
     return this.talhoes.cobertura(orgId, id);

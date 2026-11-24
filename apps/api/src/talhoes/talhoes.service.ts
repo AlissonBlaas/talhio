@@ -10,8 +10,15 @@ import { TalhoesRepository } from './talhoes.repository.js';
 
 /** Menor área aceita para um talhão: evita salvar toque acidental. */
 const AREA_MINIMA_HA = 0.1;
-/** Quantos dias para trás o mapa olha para pintar o que já foi feito no talhão (o mesmo alcance da busca do passado). */
-const DIAS_DA_COBERTURA = 45;
+/**
+ * Quantos dias para trás o mapa olha para pintar o que já foi feito no talhão: cerca de 6 meses, uma safra do plantio
+ * à colheita. A John Deere só devolve o caminho de uns 45 dias; o que é mais antigo só existe se o Talhio já
+ * acompanhava a fazenda e guardou o fechamento do dia.
+ */
+const DIAS_DA_COBERTURA = 184;
+/** A operação de cada passada sai do tipo da máquina (o trator também aduba: sem plano não dá para separar). */
+const OPERACAO_DA_CATEGORIA = { tractor: 'plantio', sprayer: 'pulverizacao', combine: 'colheita' } as const;
+const ORDEM_DAS_OPERACOES = ['plantio', 'pulverizacao', 'colheita'] as const;
 const METROS_POR_GRAU = 111_320;
 /** O dia de hoje na fazenda (America/Sao_Paulo, sem horário de verão). */
 const diaNaFazenda = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
@@ -38,7 +45,7 @@ export class TalhoesService {
   }
 
   /**
-   * O chão do talhão por onde as máquinas já passaram nos últimos 45 dias (união dos dias guardados com o caminho de
+   * O chão do talhão por onde as máquinas já passaram nos últimos 184 dias (união dos dias guardados com o caminho de
    * hoje), para o mapa pintar as passadas feitas. Nulo quando não há passada guardada: talhão sem largura de
    * implemento (da máquina ou das linhas dele) não entra na conta, e nada é estimado no lugar.
    */
@@ -52,10 +59,27 @@ export class TalhoesService {
       this.coberturas.delete(`${orgId}/${id}`);
       throw erro;
     });
-    this.coberturas.set(`${orgId}/${id}`, { ate: Date.now() + 30_000, dado });
+    this.coberturas.set(`${orgId}/${id}`, { ate: Date.now() + 8_000, dado });
     return dado;
   }
-  /** A união dos mapas custa ler os dias do banco: pedidos iguais em 30 s dividem a mesma conta. */
+  /**
+   * O app pede isto a cada 15 s com o talhão aberto, para a passada acompanhar o trator. Por isso a conta é em duas
+   * partes: os dias PASSADOS (lidos do banco, só mudam quando um dia fecha) ficam 10 min guardados por talhão; HOJE
+   * sai do caminho em memória a cada pedido, que é barato. Pedidos iguais em 8 s dividem a mesma resposta.
+   */
+  private readonly passados = new Map<string, { ate: number; dia: string; dado: Promise<Awaited<ReturnType<NonNullable<ProvedorMaquinas['coberturaNoPeriodo']>>>> }>();
+  private diasPassados(orgId: string, talhaoId: string, ids: string[], hoje: string, agora: number) {
+    const chave = `${orgId}/${talhaoId}`;
+    const guardado = this.passados.get(chave);
+    if (guardado && guardado.dia === hoje && guardado.ate > agora) return guardado.dado;
+    const dado = this.provedor.coberturaNoPeriodo!(orgId, diaNaFazenda(agora - (DIAS_DA_COBERTURA - 1) * 86_400_000), diaNaFazenda(agora - 86_400_000), ids).catch((erro) => {
+      this.passados.delete(chave);
+      throw erro;
+    });
+    this.passados.set(chave, { ate: agora + 10 * 60_000, dia: hoje, dado });
+    return dado;
+  }
+
   private readonly coberturas = new Map<string, { ate: number; dado: Promise<CoberturaDoTalhao | null> }>();
 
   private async montarCobertura(orgId: string, talhao: Talhao): Promise<CoberturaDoTalhao | null> {
@@ -63,11 +87,22 @@ export class TalhoesService {
     // A cobertura é guardada com o id do talhão NO PROVEDOR: o do Talhio (arquivo) ou o da cópia na John Deere.
     const copia = (await this.repositorio.naDeere(orgId)).get(talhao.id) ?? null;
     const ids = new Set([talhao.id, ...(copia ? [copia] : [])]);
-    const dias = (await this.provedor.coberturaNoPeriodo!(orgId, diaNaFazenda(agora - (DIAS_DA_COBERTURA - 1) * 86_400_000), diaNaFazenda(agora)))
-      .filter((c) => ids.has(c.talhaoId))
-      .sort((a, b) => a.dia.localeCompare(b.dia));
+    const hoje = diaNaFazenda(agora);
+    const [passados, deHoje, maquinas] = await Promise.all([
+      this.diasPassados(orgId, talhao.id, [...ids], hoje, agora),
+      this.provedor.coberturaNoPeriodo!(orgId, hoje, hoje, [...ids]),
+      this.provedor.listarMaquinas(orgId).catch(() => []),
+    ]);
+    const dias = [...passados, ...deHoje].filter((c) => ids.has(c.talhaoId)).sort((a, b) => a.dia.localeCompare(b.dia));
     const uniao = unirCoberturas(dias);
     if (!uniao) return null;
+    // Por operação, pela máquina que passou. Só entram os dias da MESMA grade do mapa geral (contorno atual do talhão).
+    const categoria = new Map(maquinas.map((m) => [m.id, m.categoria]));
+    const naGrade = dias.filter((d) => d.celM === uniao.celM && d.colunas === uniao.colunas && d.linhas === uniao.linhas && d.lng0 === uniao.lng0 && d.lat0 === uniao.lat0);
+    const porOperacao = ORDEM_DAS_OPERACOES.flatMap((operacao) => {
+      const parte = unirCoberturas(naGrade.filter((d) => OPERACAO_DA_CATEGORIA[categoria.get(d.maquinaId) ?? 'tractor'] === operacao));
+      return parte && parte.colunas === uniao.colunas && parte.linhas === uniao.linhas ? [{ operacao, cobertaPct: Math.round(parte.parteCoberta * 1000) / 10, desde: parte.desde, ate: parte.ate, mapa: parte.mapa }] : [];
+    });
     const anel = (talhao.contorno.coordinates[0] ?? []) as [number, number][];
     return {
       talhaoId: talhao.id,
@@ -83,6 +118,7 @@ export class TalhoesService {
       mPorLat: METROS_POR_GRAU,
       cobertaPct: Math.round(uniao.parteCoberta * 1000) / 10,
       mapa: uniao.mapa,
+      porOperacao,
     };
   }
 

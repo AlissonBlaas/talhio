@@ -1,11 +1,11 @@
-import { centroDoPoligono, gerarPassadas, linhaPelaDirecao, type CoberturaDoTalhao, type Linha, type Posicao, type Talhao } from '@talhio/shared';
+import { centroDoPoligono, gerarPassadas, linhaPelaDirecao, type CoberturaDoTalhao, type Linha, type OperacaoNoMapa, type Posicao, type Talhao } from '@talhio/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { useCoberturaDoTalhao } from '@/features/talhoes';
 
 import { linhasApi } from '../api/linhasApi';
-import { separarPorCobertura } from '../feitas';
+import { juntar, separarPorCobertura } from '../feitas';
 import { linhasKeys } from '../linhas.keys';
 
 export type LinhasDoTalhao = {
@@ -39,19 +39,26 @@ const trechos = (passadas: [Posicao, Posicao][]) => passadas.map(([p, q]) => [[p
 /** Sem a largura de uma máquina em particular, as passadas da linha reta são desenhadas com esta. */
 const LARGURA_SEM_MAQUINA_M = 12;
 
-/** `larguraM`: largura do implemento de quem vai andar nas passadas (a tela de uma máquina passa a dela). */
-export function useLinhasDoTalhao(talhao: Talhao | null, larguraM: number | null = null): LinhasDoTalhao {
+/** O que desenhar das passadas. Sem isto, tudo: todas as operações e as que faltam. */
+export type OQueMostrarDasPassadas = { operacoes: Record<OperacaoNoMapa, boolean>; passadasQueFaltam: boolean };
+
+/**
+ * `larguraM`: largura do implemento de quem vai andar nas passadas (a tela de uma máquina passa a dela).
+ * `mostrar`: o filtro do mapa (quais operações pintar e se as que faltam aparecem). Passe o MESMO objeto enquanto a
+ * escolha não mudar, para as passadas não serem refeitas a cada desenho.
+ */
+export function useLinhasDoTalhao(talhao: Talhao | null, larguraM: number | null = null, mostrar: OQueMostrarDasPassadas | null = null): LinhasDoTalhao {
   const query = useQuery({ queryKey: linhasKeys.lista(), queryFn: linhasApi.listar, staleTime: 60 * 60 * 1000 });
   const todas = query.data;
 
   // As passadas só são recalculadas quando muda o talhão ou as linhas, não a cada desenho da tela.
   const cobertura = useCoberturaDoTalhao(talhao?.id ?? null);
-  return useMemo(() => calcular(talhao, todas ?? [], larguraM && larguraM > 0 ? larguraM : LARGURA_SEM_MAQUINA_M, cobertura), [talhao, todas, larguraM, cobertura]);
+  return useMemo(() => calcular(talhao, todas ?? [], larguraM && larguraM > 0 ? larguraM : LARGURA_SEM_MAQUINA_M, cobertura, mostrar), [talhao, todas, larguraM, cobertura, mostrar]);
 }
 
 const SEM_LINHAS: LinhasDoTalhao = { geo: { type: 'FeatureCollection', features: [] }, nome: null, direcaoGraus: null, tipo: null, propria: false, total: 0, feitas: 0, feitasPor: 'andamento' };
 
-function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cobertura: CoberturaDoTalhao | null): LinhasDoTalhao {
+function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cobertura: CoberturaDoTalhao | null, mostrar: OQueMostrarDasPassadas | null): LinhasDoTalhao {
   const propria = talhao ? (todas.filter((l) => l.talhaoId === talhao.id).at(-1) ?? null) : null;
   const padrao = todas.find((l) => l.padraoDaFazenda) ?? null;
   const linha = propria ?? padrao;
@@ -64,15 +71,21 @@ function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cober
   const passadas: number[][][] = curvas ?? trechos(gerarPassadas(talhao.contorno, a, b, larguraM));
   // Com o caminho real, cada passada é cortada onde a máquina já passou; sem ele, o percentual da operação, na ordem.
   const pelaOrdem = Math.round((passadas.length * (talhao.percentualFeito ?? 0)) / 100);
-  const separadas = cobertura && cobertura.talhaoId === talhao.id ? separarPorCobertura(passadas, cobertura) : null;
+  const doTalhao = cobertura && cobertura.talhaoId === talhao.id ? cobertura : null;
+  // Por operação (cada uma na sua cor) quando o servidor separa; senão, tudo junto na cor da operação do talhão.
+  const partes = doTalhao ? partesFeitas(passadas, doTalhao, talhao.operacao ?? 'nenhuma', mostrar) : null;
+  const separadas = partes?.geral ?? null;
   const feitas = separadas ? separadas.quantasFeitas : pelaOrdem;
+  const mostrarAsQueFaltam = mostrar?.passadasQueFaltam ?? true;
 
   return {
     geo: {
       type: 'FeatureCollection',
       features: [
-        { type: 'Feature', properties: { tipo: 'pendentes' }, geometry: { type: 'MultiLineString', coordinates: separadas ? separadas.pendentes : passadas.slice(pelaOrdem) } },
-        { type: 'Feature', properties: { tipo: 'feitas', operacao: talhao.operacao ?? 'nenhuma' }, geometry: { type: 'MultiLineString', coordinates: separadas ? separadas.feitas : passadas.slice(0, pelaOrdem) } },
+        { type: 'Feature', properties: { tipo: 'pendentes' }, geometry: { type: 'MultiLineString', coordinates: !mostrarAsQueFaltam ? [] : separadas ? separadas.pendentes : passadas.slice(pelaOrdem) } },
+        ...(partes
+          ? partes.porOperacao.map((p) => ({ type: 'Feature' as const, properties: { tipo: 'feitas', operacao: p.operacao }, geometry: { type: 'MultiLineString' as const, coordinates: p.feitas } }))
+          : [{ type: 'Feature' as const, properties: { tipo: 'feitas', operacao: talhao.operacao ?? 'nenhuma' }, geometry: { type: 'MultiLineString' as const, coordinates: passadas.slice(0, pelaOrdem) } }]),
         ...(propria && !curvas ? [{ type: 'Feature' as const, properties: { tipo: 'linha' }, geometry: { type: 'LineString' as const, coordinates: [[a.lng, a.lat], [b.lng, b.lat]] } }] : []),
       ],
     },
@@ -84,4 +97,23 @@ function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cober
     feitas,
     feitasPor: separadas ? 'caminho' : 'andamento',
   };
+}
+
+const ORDEM: OperacaoNoMapa[] = ['plantio', 'pulverizacao', 'colheita'];
+
+/**
+ * As passadas cortadas pelo caminho real. `geral` diz o que falta e quantas estão feitas, contando só as operações
+ * ligadas no filtro; `porOperacao` traz os trechos feitos de cada operação ligada, para cada uma sair na sua cor.
+ * Servidor que não separa por operação: um grupo só, na cor da operação do talhão.
+ */
+function partesFeitas(passadas: number[][][], cobertura: CoberturaDoTalhao, operacaoDoTalhao: string, mostrar: OQueMostrarDasPassadas | null) {
+  if (cobertura.porOperacao.length === 0) {
+    const geral = separarPorCobertura(passadas, cobertura);
+    return { geral, porOperacao: [{ operacao: operacaoDoTalhao, feitas: geral.feitas }] };
+  }
+  const ligadas = cobertura.porOperacao.filter((p) => mostrar?.operacoes[p.operacao] ?? true).sort((a, b) => ORDEM.indexOf(a.operacao) - ORDEM.indexOf(b.operacao));
+  const geral = separarPorCobertura(passadas, { ...cobertura, mapa: juntar(ligadas.map((p) => p.mapa)) });
+  // Uma operação só: os trechos feitos são os do geral (não refaz a conta).
+  const porOperacao = ligadas.length === 1 ? [{ operacao: ligadas[0]!.operacao as string, feitas: geral.feitas }] : ligadas.map((p) => ({ operacao: p.operacao as string, feitas: separarPorCobertura(passadas, { ...cobertura, mapa: p.mapa }).feitas }));
+  return { geral, porOperacao };
 }
