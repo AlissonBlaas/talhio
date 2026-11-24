@@ -66,7 +66,8 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
   async avisado(mapaMudou: boolean, agora = Date.now()): Promise<void> {
     if (mapaMudou && agora - this.ultimaLimpezaPorAviso >= LIMPEZA_POR_AVISO_MS) {
       this.ultimaLimpezaPorAviso = agora;
-      for (const orgId of await this.repo.fazendasProntas().catch(() => [] as string[])) this.provedor.esquecer?.(orgId);
+      // Só o mapa: `esquecer` apagaria também o caminho do dia das máquinas (o rastro sumia a cada talhão criado).
+      for (const orgId of await this.repo.fazendasProntas().catch(() => [] as string[])) (this.provedor.mapaMudou ?? this.provedor.esquecer)?.call(this.provedor, orgId);
     }
     if (agora - this.ultimaRodadaPorAviso < RODADA_POR_AVISO_MS) return;
     this.ultimaRodadaPorAviso = agora;

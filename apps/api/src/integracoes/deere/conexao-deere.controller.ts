@@ -115,7 +115,7 @@ export class ConexaoDeereController {
     const passos = await this.conexao.diagnosticar(orgId);
     // O que o app recebe de verdade depois de toda a leitura: se aqui vier 0, o mapa fica sem talhão.
     try {
-      this.provedor.esquecer?.(orgId); // leitura nova, sem o que estava guardado
+      (this.provedor.mapaMudou ?? this.provedor.esquecer)?.call(this.provedor, orgId); // leitura nova do mapa, sem apagar o caminho do dia
       const talhoes = await this.provedor.listarTalhoes(orgId);
       passos.push({ passo: 'talhões prontos para o mapa', status: 'ok', total: talhoes.length, nota: talhoes.slice(0, 12).map((t) => `${t.nome} (${t.areaHa} ha)`).join(', ') || 'nenhum talhão com contorno' });
     } catch (e) {

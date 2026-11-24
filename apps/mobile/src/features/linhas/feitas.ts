@@ -1,0 +1,83 @@
+import type { CoberturaDoTalhao } from '@talhio/shared';
+
+/** Passada cortada onde a máquina já passou e onde ainda falta. */
+export type PassadasSeparadas = { feitas: number[][][]; pendentes: number[][][]; quantasFeitas: number };
+
+/** Uma passada conta como feita quando esta parte dela já foi coberta. */
+const PARTE_PARA_CONTAR = 0.6;
+/** Trecho menor que isto (em amostras) cercado pelo estado contrário é ruído da grade: segue o vizinho. */
+const MENOR_TRECHO = 3;
+
+const ALFABETO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Base64 para bytes, sem depender de `atob` existir no aparelho. */
+export function bytesDe(base64: string): Uint8Array {
+  const limpo = base64.replace(/[^A-Za-z0-9+/]/g, '');
+  const bytes = new Uint8Array(Math.floor((limpo.length * 3) / 4));
+  let n = 0;
+  for (let i = 0; i + 1 < limpo.length; i += 4) {
+    const a = ALFABETO.indexOf(limpo[i]!);
+    const b = ALFABETO.indexOf(limpo[i + 1]!);
+    const c = i + 2 < limpo.length ? ALFABETO.indexOf(limpo[i + 2]!) : -1;
+    const d = i + 3 < limpo.length ? ALFABETO.indexOf(limpo[i + 3]!) : -1;
+    bytes[n++] = (a << 2) | (b >> 4);
+    if (c >= 0) bytes[n++] = ((b & 15) << 4) | (c >> 2);
+    if (d >= 0) bytes[n++] = ((c & 3) << 6) | d;
+  }
+  return bytes.subarray(0, n);
+}
+
+/**
+ * Corta cada passada nos trechos por onde alguma máquina já passou (`feitas`) e nos que faltam (`pendentes`), lendo o
+ * mapa de cobertura que o servidor montou com o caminho real das máquinas. Nada é estimado: ponto fora da grade ou
+ * em célula sem passada é pendente. A passada é andada de célula em célula (`celM`), e cada trecho sai com os pontos
+ * em que o estado muda.
+ */
+export function separarPorCobertura(passadas: number[][][], cobertura: CoberturaDoTalhao): PassadasSeparadas {
+  const bits = bytesDe(cobertura.mapa);
+  const coberto = (lng: number, lat: number): boolean => {
+    const coluna = Math.floor(((lng - cobertura.lng0) * cobertura.mPorLng) / cobertura.celM);
+    const linha = Math.floor(((lat - cobertura.lat0) * cobertura.mPorLat) / cobertura.celM);
+    if (coluna < 0 || linha < 0 || coluna >= cobertura.colunas || linha >= cobertura.linhas) return false;
+    const indice = linha * cobertura.colunas + coluna;
+    return ((bits[indice >> 3] ?? 0) & (1 << (indice & 7))) !== 0;
+  };
+
+  const saida: PassadasSeparadas = { feitas: [], pendentes: [], quantasFeitas: 0 };
+  for (const passada of passadas) {
+    // Amostras ao longo da passada, uma a cada célula.
+    const pontos: number[][] = [];
+    for (let i = 0; i + 1 < passada.length; i++) {
+      const [x0, y0] = passada[i] as [number, number];
+      const [x1, y1] = passada[i + 1] as [number, number];
+      const metros = Math.hypot((x1 - x0) * cobertura.mPorLng, (y1 - y0) * cobertura.mPorLat);
+      const partes = Math.max(1, Math.ceil(metros / cobertura.celM));
+      for (let k = i === 0 ? 0 : 1; k <= partes; k++) pontos.push([x0 + ((x1 - x0) * k) / partes, y0 + ((y1 - y0) * k) / partes]);
+    }
+    if (pontos.length < 2) continue;
+    const estados = pontos.map(([lng, lat]) => coberto(lng!, lat!));
+
+    // Trechos curtos demais entre dois do estado contrário seguem os vizinhos.
+    for (let i = 0; i < estados.length; ) {
+      let j = i;
+      while (j < estados.length && estados[j] === estados[i]) j++;
+      if (j - i < MENOR_TRECHO && i > 0 && j < estados.length) for (let k = i; k < j; k++) estados[k] = !estados[k];
+      i = j;
+    }
+
+    saida.quantasFeitas += estados.filter(Boolean).length / estados.length >= PARTE_PARA_CONTAR ? 1 : 0;
+    for (let i = 0; i < estados.length; ) {
+      let j = i;
+      while (j < estados.length && estados[j] === estados[i]) j++;
+      // O trecho vai até o primeiro ponto do estado seguinte, para os dois se encostarem sem buraco.
+      const trecho = [pontos[i]!, pontos[Math.min(j, pontos.length - 1)]!];
+      if (trecho[0] !== trecho[1]) {
+        // Passada curva: os pontos do meio entram para o trecho acompanhar a curva.
+        const meio = pontos.slice(i + 1, Math.min(j, pontos.length - 1));
+        (estados[i] ? saida.feitas : saida.pendentes).push([trecho[0]!, ...meio, trecho[1]!]);
+      }
+      i = j;
+    }
+  }
+  return saida;
+}

@@ -1,11 +1,13 @@
 import {
   ArquivamentoDoTalhaoSchema,
+  CoberturaDoTalhaoOuNadaSchema,
   EnvioDosTalhoesSchema,
   ListaDeTalhoesArquivadosSchema,
   ListaTalhoesSchema,
   TalhaoApagadoSchema,
   TalhaoSchema,
   type ArquivamentoDoTalhao,
+  type CoberturaDoTalhao,
   type EditarTalhao,
   type EnvioDosTalhoes,
   type NovoTalhao,
@@ -27,6 +29,8 @@ export const talhoesApi = {
       return lido.success ? [lido.data] : [];
     });
   },
+  /** Por onde as máquinas já passaram no talhão (últimos dias). Nulo = nenhuma passada guardada. */
+  cobertura: async (id: string): Promise<CoberturaDoTalhao | null> => CoberturaDoTalhaoOuNadaSchema.parse(await apiClient.get(`/talhoes/${encodeURIComponent(id)}/cobertura`)),
   criar: async (dados: NovoTalhao): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post('/talhoes', dados)),
   /** Cria na John Deere um talhão que só existe no Talhio (do app ou de arquivo). */
   criarNaDeere: async (id: string): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/deere`, {})),

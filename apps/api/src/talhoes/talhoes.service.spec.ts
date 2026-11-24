@@ -59,3 +59,34 @@ describe('TalhoesService.criar', () => {
     });
   });
 });
+
+describe('TalhoesService.cobertura', () => {
+  const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+  const ontem = new Date(Date.now() - 27 * 3_600_000).toISOString().slice(0, 10);
+  // Grade de 8 x 2 células: ontem a máquina cobriu as 4 primeiras, hoje a 5ª e a 6ª.
+  const dia = (talhaoId: string, quando: string, byte: number) => ({ talhaoId, nome: 'x', celM: 3, colunas: 8, linhas: 2, lng0: 0, lat0: 0, celulas: 16, cobertas: 0, repassadas: 0, larguraM: 12, mapa: Buffer.from([byte, 0]).toString('base64'), maquinaId: 'm1', dia: quando });
+
+  const montar = async (dias: (talhaoId: string) => ReturnType<typeof dia>[]) => {
+    const provedor = new FakeProvedor();
+    const talhaoId = (await provedor.listarTalhoes())[0]!.id;
+    Object.assign(provedor, { coberturaNoPeriodo: async () => dias(talhaoId) });
+    const modulo = await Test.createTestingModule({
+      providers: [TalhoesService, TalhoesRepository, { provide: BANCO, useValue: await criarBancoDeTeste('org') }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    return { service: modulo.get(TalhoesService), talhaoId };
+  };
+
+  it('junta os dias num mapa só: o que foi feito ontem continua valendo hoje', async () => {
+    const { service, talhaoId } = await montar((id) => [dia(id, hoje, 0b0011_0000), dia(id, ontem, 0b0000_1111), dia('outro-talhao', hoje, 0b1111_1111)]);
+    const cobertura = await service.cobertura('org', talhaoId);
+    expect(cobertura).toMatchObject({ talhaoId, desde: ontem, ate: hoje, diasOlhados: 45, celM: 3, colunas: 8, linhas: 2, cobertaPct: 37.5 });
+    expect([...Buffer.from(cobertura!.mapa, 'base64')]).toEqual([0b0011_1111, 0]);
+    expect(cobertura!.mPorLng).toBeGreaterThan(0);
+  });
+
+  it('sem passada guardada no talhão devolve nulo, e talhão que não existe dá 404', async () => {
+    const { service, talhaoId } = await montar(() => []);
+    expect(await service.cobertura('org', talhaoId)).toBeNull();
+    await expect(service.cobertura('org', 'nao-existe')).rejects.toMatchObject({ response: { codigo: 'TALHAO_NAO_ENCONTRADO' } });
+  });
+});

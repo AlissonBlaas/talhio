@@ -88,6 +88,8 @@ export interface ProvedorMaquinas {
   aquecer?(orgId: string): Promise<void>;
   /** Joga fora o que estava guardado da fazenda (ex.: trocou de organização). */
   esquecer?(orgId: string): void;
+  /** O mapa mudou no fornecedor (talhão, contorno, linha): relê o mapa SEM perder o caminho do dia das máquinas. */
+  mapaMudou?(orgId: string): void;
   /**
    * Cria o plano no fornecedor (John Deere: Work Planner, de onde ele segue ao monitor). `chaveIdempotencia` é um GUID:
    * repetir a mesma chave não cria um segundo plano. `plano.talhaoId` é o id do talhão NO FORNECEDOR.

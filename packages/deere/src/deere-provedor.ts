@@ -734,6 +734,8 @@ export class DeereProvedor implements ProvedorMaquinas {
     }
     this.guardados.delete(`talhoes/${orgId}`);
     this.ultimos.delete(`talhoes/${orgId}`);
+    // O trator que já estava dentro de um talhão recém-importado passa a contar nele na hora, não 30 pontos depois.
+    this.refazerContasDeHoje(orgId);
   }
 
   private ehImportado(orgId: string, talhaoId: string): boolean {
@@ -1623,6 +1625,30 @@ export class DeereProvedor implements ProvedorMaquinas {
     const dela = (chave: string) => chave.split('/').includes(orgId);
     for (const mapa of [this.guardados, this.ultimos, this.cacheRastro, this.ultimosRastros, this.caminhos, this.areasPeloCaminho, this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo, this.apelidosDeMaquina]) {
       for (const chave of [...mapa.keys()]) if (dela(chave)) mapa.delete(chave);
+    }
+  }
+
+  /**
+   * Talhão, contorno ou linha mudaram na John Deere: só o MAPA guardado é jogado fora (talhões, campos, larguras das
+   * linhas e o andamento por talhão). O caminho que as máquinas fizeram hoje FICA: ele vive só na memória e, apagado,
+   * o rastro some do mapa e o tempo no talhão recomeça do zero até a John Deere devolver o dia inteiro de novo.
+   * Era o que acontecia a cada talhão criado ou editado pelo próprio Talhio (a John Deere avisa a mudança).
+   */
+  mapaMudou(orgId: string): void {
+    for (const chave of [`talhoes/${orgId}`, `campos/${orgId}`, `larguras/${orgId}`, `resumo/${orgId}`]) {
+      this.guardados.delete(chave);
+      this.ultimos.delete(chave);
+    }
+    for (const mapa of [this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo]) {
+      for (const chave of [...mapa.keys()]) if (chave.split('/').includes(orgId)) mapa.delete(chave);
+    }
+    this.refazerContasDeHoje(orgId);
+  }
+
+  /** Os talhões mudaram: hectares, cobertura e turnos de HOJE são refeitos com o caminho que já está guardado. */
+  private refazerContasDeHoje(orgId: string): void {
+    for (const mapa of [this.areasPeloCaminho, this.coberturasDeHoje, this.turnosDeHoje]) {
+      for (const chave of [...mapa.keys()]) if (chave.startsWith(`${orgId}/`)) mapa.delete(chave);
     }
   }
 

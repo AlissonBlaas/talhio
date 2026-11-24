@@ -596,6 +596,23 @@ Backend (`apps/api/src`)
   contorno vem sem identificador, cria um novo com nome único (`<talhão> AAAA-MM-DD HH:MM`); talhão sem contorno recebe
   o primeiro. O PUT do talhão (`fields/{id}`) só muda nome, arquivado e fazenda/cliente, conferido na documentação: o
   desenho é sempre pela API de contornos. O PUT do contorno NÃO foi testado na conta real.
+- O que já foi feito fica no mapa, e o rastro não some mais (24/11, a Mangueira no primeiro dia de uso: "o trator 24 já
+  tinha desenhado as linhas, sumiram ao abrir", "de um dia para o outro se perde todas as linhas", "a gente não deveria
+  mostrar no mapa o que já foi plantado?"). (1) O aviso da John Deere de talhão/contorno/linha mudados chamava
+  `esquecer`, que apaga TUDO da fazenda, inclusive o caminho de hoje das máquinas (só existe em memória); com o Talhio
+  criando e editando talhões lá, isso passou a acontecer a cada talhão. Agora o aviso e o diagnóstico chamam
+  `DeereProvedor.mapaMudou(orgId)`: só talhões, campos, larguras, andamento e as contas de hoje (hectares, cobertura,
+  turnos) são refeitos; o caminho fica. `esquecer` continua sendo para troca de organização. `importarFazenda` também
+  refaz as contas de hoje na hora. (2) Passadas FEITAS pelo caminho real: `GET /v1/talhoes/:id/cobertura`
+  (`TalhoesService.cobertura`, `CoberturaDoTalhaoSchema`) devolve a UNIÃO dos mapas de cobertura do talhão nos últimos
+  45 dias (`unirCoberturas`, `packages/deere/cobertura.ts`; dias guardados em `cobertura_diaria` + hoje do caminho em
+  memória; procura pelo id do talhão e pelo da cópia na John Deere; 30 s guardado). No app, `useCoberturaDoTalhao`
+  (`features/talhoes`) e `separarPorCobertura` (`features/linhas/feitas.ts`, pura): cada passada é andada de célula em
+  célula e cortada em trechos feitos e pendentes; `useLinhasDoTalhao` usa isso em todo lugar que desenha passadas
+  (`LinhasDoTalhao.feitasPor: 'caminho'`). Sem cobertura (talhão sem largura de implemento da máquina nem das linhas,
+  ou API antiga) vale o jeito antigo, pelo percentual da operação (`'andamento'`). É "a máquina passou aqui em ritmo de
+  serviço", não "plantou": o Talhio não sabe se o implemento estava baixado, nem separa uma operação da outra dentro
+  dos 45 dias (plantio e pulverização pintam igual). NÃO testado com dado real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

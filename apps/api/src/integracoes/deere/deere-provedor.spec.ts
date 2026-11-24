@@ -154,6 +154,25 @@ describe('DeereProvedor', () => {
     expect(trechos[0]![0]).toEqual([-52.0, -31.0]);
   });
 
+  it('talhão mudou na John Deere: o mapa guardado é relido, mas o caminho de hoje das máquinas fica', async () => {
+    const t0 = Date.now() - 60 * 60_000;
+    const em = (min: number) => new Date(t0 + min * 60_000).toISOString();
+    const { provedor } = rede({
+      '/machines/m1/breadcrumbs?startDate=*': { values: [{ eventTimestamp: em(0), point: { lat: -31.0, lon: -52.0 } }, { eventTimestamp: em(1), point: { lat: -31.0005, lon: -52.0 } }] },
+    });
+    await provedor.rastroDeHoje('org-a', 'm1');
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(provedor.caminhoDeHoje('org-a', 'm1')).toHaveLength(2);
+
+    provedor.mapaMudou('org-a');
+    expect(provedor.caminhoDeHoje('org-a', 'm1')).toHaveLength(2);
+    expect((await provedor.rastroDeHoje('org-a', 'm1')).map((t) => t.length)).toEqual([2]);
+
+    // `esquecer` (troca de organização) continua apagando tudo.
+    provedor.esquecer('org-a');
+    expect(provedor.caminhoDeHoje('org-a', 'm1')).toHaveLength(0);
+  });
+
   it('cobertura no período: junta a guardada dos dias passados com a de hoje, tirada do caminho em memória', async () => {
     const t0 = Date.now() - 30 * 60_000;
     const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);

@@ -202,3 +202,45 @@ export function somarCoberturas(dias: CoberturaDoTalhao[]): CoberturaSomada[] {
   }
   return saida;
 }
+
+/** O chão coberto de UM talhão em vários dias e máquinas, como um mapa só (ver `unirCoberturas`). */
+export interface CoberturaUnida {
+  celM: number;
+  colunas: number;
+  linhas: number;
+  lng0: number;
+  lat0: number;
+  /** Parte do talhão coberta, de 0 a 1. */
+  parteCoberta: number;
+  /** Primeiro e último dia que entraram no mapa. */
+  desde: string;
+  ate: string;
+  /** Um bit por célula (linha a linha, a partir do sul): 1 = alguma máquina passou ali em algum dos dias. Em base64. */
+  mapa: string;
+}
+
+/**
+ * UNIÃO dos mapas de cobertura de um talhão (todos do mesmo `talhaoId`, do dia mais antigo ao mais novo): é o que o
+ * mapa do aplicativo pinta como "já feito". Se o contorno mudou no meio do período (a grade é outra), só entram os
+ * dias com a grade mais recente, como em `somarCoberturas`. Nulo sem nenhum dia.
+ */
+export function unirCoberturas(dias: (CoberturaDoTalhao & { dia: string })[]): CoberturaUnida | null {
+  const base = dias[dias.length - 1];
+  if (!base || base.celulas <= 0) return null;
+  const mesmos = dias.filter((d) => d.celM === base.celM && d.colunas === base.colunas && d.linhas === base.linhas && d.lng0 === base.lng0 && d.lat0 === base.lat0 && d.celulas === base.celulas);
+  const uniao = new Uint8Array(Math.ceil((base.colunas * base.linhas) / 8));
+  for (const d of mesmos) {
+    const bits = Buffer.from(d.mapa, 'base64');
+    for (let i = 0; i < uniao.length && i < bits.length; i++) uniao[i]! |= bits[i]!;
+  }
+  let cobertas = 0;
+  for (const byte of uniao) for (let b = byte; b; b &= b - 1) cobertas++;
+  const datas = mesmos.map((d) => d.dia).sort();
+  return { celM: base.celM, colunas: base.colunas, linhas: base.linhas, lng0: base.lng0, lat0: base.lat0, parteCoberta: Math.min(1, cobertas / base.celulas), desde: datas[0]!, ate: datas[datas.length - 1]!, mapa: Buffer.from(uniao).toString('base64') };
+}
+
+/** Metros por grau de longitude na grade de um talhão: a MESMA conta de `gradeDe`, para quem lê o mapa achar a célula certa. */
+export function metrosPorGrauDeLngDaGrade(contorno: [number, number][]): number {
+  const lats = contorno.map((p) => p[1]);
+  return M_POR_GRAU * Math.cos((((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI) / 180);
+}

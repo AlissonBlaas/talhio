@@ -98,3 +98,32 @@ export const ListaDeTalhoesArquivadosSchema = z.array(TalhaoArquivadoSchema);
  */
 export const ArquivamentoDoTalhaoSchema = z.object({ naDeere: z.enum(['feito', 'recusado', 'nao-tinha']) });
 export type ArquivamentoDoTalhao = z.infer<typeof ArquivamentoDoTalhaoSchema>;
+
+/**
+ * O chão do talhão por onde as máquinas já passaram em ritmo de serviço, dia após dia (o caminho alargado pela largura
+ * do implemento), para o mapa pintar as passadas FEITAS. É uma grade de células quadradas de `celM` metros, com o
+ * canto sudoeste em (`lng0`, `lat0`); `mapa` tem um bit por célula, linha a linha a partir do sul, em base64.
+ * Célula de um ponto: coluna = (lng - lng0) * mPorLng / celM, linha = (lat - lat0) * mPorLat / celM.
+ * O Talhio não sabe se o implemento estava baixado: é "passou aqui", não "plantou aqui".
+ */
+export const CoberturaDoTalhaoSchema = z.object({
+  talhaoId: z.string(),
+  /** Primeiro e último dia (AAAA-MM-DD) com passada guardada dentro do período olhado. */
+  desde: z.string(),
+  ate: z.string(),
+  /** Quantos dias para trás o servidor olhou. */
+  diasOlhados: z.number().int().positive(),
+  celM: z.number().positive(),
+  colunas: z.number().int().positive(),
+  linhas: z.number().int().positive(),
+  lng0: z.number(),
+  lat0: z.number(),
+  mPorLng: z.number().positive(),
+  mPorLat: z.number().positive(),
+  /** Parte do talhão coberta, em %. */
+  cobertaPct: z.number().min(0).max(100),
+  mapa: z.string(),
+});
+export type CoberturaDoTalhao = z.infer<typeof CoberturaDoTalhaoSchema>;
+/** Nulo: nenhuma passada guardada nesse talhão no período (ou falta a largura do implemento para fazer a conta). */
+export const CoberturaDoTalhaoOuNadaSchema = CoberturaDoTalhaoSchema.nullable();

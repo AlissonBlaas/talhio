@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
-import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type ArquivamentoDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
+import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -26,6 +26,12 @@ export class TalhoesController {
   @Get('arquivados')
   arquivados(@OrgAtual() orgId: string): Promise<TalhaoArquivado[]> {
     return this.talhoes.arquivados(orgId);
+  }
+
+  /** O chão do talhão por onde as máquinas já passaram (últimos 45 dias), para o mapa pintar as passadas feitas. */
+  @Get(':id/cobertura')
+  cobertura(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<CoberturaDoTalhao | null> {
+    return this.talhoes.cobertura(orgId, id);
   }
 
   /** Arquiva o talhão: some do mapa e das listas, e pode voltar. */

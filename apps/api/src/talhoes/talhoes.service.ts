@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
-import type { ProvedorMaquinas, ResumoFazendaExterno } from '@talhio/deere';
-import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type ArquivamentoDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
+import { metrosPorGrauDeLngDaGrade, unirCoberturas, type ProvedorMaquinas, type ResumoFazendaExterno } from '@talhio/deere';
+import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { ImportacoesRepository } from '../importacoes/importacoes.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
@@ -10,6 +10,11 @@ import { TalhoesRepository } from './talhoes.repository.js';
 
 /** Menor área aceita para um talhão: evita salvar toque acidental. */
 const AREA_MINIMA_HA = 0.1;
+/** Quantos dias para trás o mapa olha para pintar o que já foi feito no talhão (o mesmo alcance da busca do passado). */
+const DIAS_DA_COBERTURA = 45;
+const METROS_POR_GRAU = 111_320;
+/** O dia de hoje na fazenda (America/Sao_Paulo, sem horário de verão). */
+const diaNaFazenda = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
 
 @Injectable()
 export class TalhoesService {
@@ -30,6 +35,55 @@ export class TalhoesService {
     if (arquivados.length === 0) return todos;
     const fora = new Set(arquivados.map((a) => a.id));
     return todos.filter((t) => !fora.has(t.id));
+  }
+
+  /**
+   * O chão do talhão por onde as máquinas já passaram nos últimos 45 dias (união dos dias guardados com o caminho de
+   * hoje), para o mapa pintar as passadas feitas. Nulo quando não há passada guardada: talhão sem largura de
+   * implemento (da máquina ou das linhas dele) não entra na conta, e nada é estimado no lugar.
+   */
+  async cobertura(orgId: string, id: string): Promise<CoberturaDoTalhao | null> {
+    const talhao = (await this.listar(orgId)).find((t) => t.id === id);
+    if (!talhao) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Talhão não encontrado.' });
+    if (!this.provedor.coberturaNoPeriodo) return null;
+    const guardada = this.coberturas.get(`${orgId}/${id}`);
+    if (guardada && guardada.ate > Date.now()) return guardada.dado;
+    const dado = this.montarCobertura(orgId, talhao).catch((erro) => {
+      this.coberturas.delete(`${orgId}/${id}`);
+      throw erro;
+    });
+    this.coberturas.set(`${orgId}/${id}`, { ate: Date.now() + 30_000, dado });
+    return dado;
+  }
+  /** A união dos mapas custa ler os dias do banco: pedidos iguais em 30 s dividem a mesma conta. */
+  private readonly coberturas = new Map<string, { ate: number; dado: Promise<CoberturaDoTalhao | null> }>();
+
+  private async montarCobertura(orgId: string, talhao: Talhao): Promise<CoberturaDoTalhao | null> {
+    const agora = Date.now();
+    // A cobertura é guardada com o id do talhão NO PROVEDOR: o do Talhio (arquivo) ou o da cópia na John Deere.
+    const copia = (await this.repositorio.naDeere(orgId)).get(talhao.id) ?? null;
+    const ids = new Set([talhao.id, ...(copia ? [copia] : [])]);
+    const dias = (await this.provedor.coberturaNoPeriodo!(orgId, diaNaFazenda(agora - (DIAS_DA_COBERTURA - 1) * 86_400_000), diaNaFazenda(agora)))
+      .filter((c) => ids.has(c.talhaoId))
+      .sort((a, b) => a.dia.localeCompare(b.dia));
+    const uniao = unirCoberturas(dias);
+    if (!uniao) return null;
+    const anel = (talhao.contorno.coordinates[0] ?? []) as [number, number][];
+    return {
+      talhaoId: talhao.id,
+      desde: uniao.desde,
+      ate: uniao.ate,
+      diasOlhados: DIAS_DA_COBERTURA,
+      celM: uniao.celM,
+      colunas: uniao.colunas,
+      linhas: uniao.linhas,
+      lng0: uniao.lng0,
+      lat0: uniao.lat0,
+      mPorLng: metrosPorGrauDeLngDaGrade(anel),
+      mPorLat: METROS_POR_GRAU,
+      cobertaPct: Math.round(uniao.parteCoberta * 1000) / 10,
+      mapa: uniao.mapa,
+    };
   }
 
   /** Talhões importados do provedor mais os criados no app, inclusive os arquivados no Talhio. */
