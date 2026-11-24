@@ -113,6 +113,14 @@ export const PEDE_ENVIO = /\b(envi|mand|compartilh|encaminh|dispar)[a-zçãáé�
 
 const naoEncontrada = () => new NotFoundException({ codigo: 'CONVERSA_NAO_ENCONTRADA', mensagem: 'Essa conversa não existe mais.' });
 
+/**
+ * O relatório como vai ao modelo: sem o desenho dos talhões trabalhados (contorno e miniatura são coordenadas e bits
+ * para a tela, não dado para a conversa, e inchariam a pergunta).
+ */
+function semDesenhos<R extends { talhoesTrabalhados?: { contorno: unknown; miniatura: unknown }[] }>(relatorio: R) {
+  return { ...relatorio, talhoesTrabalhados: (relatorio.talhoesTrabalhados ?? []).map(({ contorno: _contorno, miniatura: _miniatura, ...resto }) => resto) };
+}
+
 @Injectable()
 export class AssistenteService {
   constructor(
@@ -287,7 +295,7 @@ export class AssistenteService {
       consultarRelatorio: async (pedido) => {
         const lido = Pedido.safeParse(pedido);
         if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana, mes ou intervalo) e, se quiser, data no formato AAAA-MM-DD, de (primeiro dia, só no intervalo) e maquinas (lista de ids).' };
-        return this.relatorios.montar(orgId, lido.data.periodo, lido.data.data, agora, lido.data.maquinas, lido.data.de);
+        return semDesenhos(await this.relatorios.montar(orgId, lido.data.periodo, lido.data.data, agora, lido.data.maquinas, lido.data.de));
       },
       consultarHistoricoMensal: async (pedido) => {
         const lido = PedidoDeHistorico.safeParse(pedido ?? {});
@@ -443,8 +451,8 @@ export class AssistenteService {
       talhoes: talhoes.map(({ contorno: _contorno, ...resto }) => resto),
       // Quem opera cada máquina hoje, por turno ("definida": false = sugestão ainda não confirmada pelo administrador).
       escalaDeHoje: (escala?.itens ?? []).filter((i) => i.operador).map((i) => ({ maquinaNome: i.maquinaNome, turno: i.turno, operador: i.operador, tarefa: i.tarefa, talhao: i.talhaoNome, definida: i.definida, enviada: i.enviadaEm !== null })),
-      relatorioDeHoje: dia,
-      relatorioDosUltimos7Dias: semana,
+      relatorioDeHoje: semDesenhos(dia),
+      relatorioDosUltimos7Dias: semDesenhos(semana),
     };
   }
 }

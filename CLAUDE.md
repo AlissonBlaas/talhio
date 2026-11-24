@@ -653,6 +653,17 @@ Backend (`apps/api/src`)
   talhão `feita` (a operação mais recente entre as ligadas no filtro) e `feito` (% de 5 em 5); `CamadaTalhoes` pinta na
   cor da operação (`cores.talhaoColheita` é novo), com `fill-opacity` de 0,2 a 1 pelo `feito`, e a etiqueta vira
   "T12 · 82%". O talhão selecionado fica quase sem cor para as passadas aparecerem. NÃO testado no aparelho.
+- Talhões trabalhados no relatório, com a figura de cada um (24/11, o Alisson: "foram trabalhados alguns talhões mas não
+  mostra ali, deveria mostrar o talhão e a imagem dele"). `Relatorio.talhoesTrabalhados`: cada talhão em que as máquinas
+  do relatório andaram 3 min ou mais no período, com `horas` (andando dentro), `paradoMin`, `maquinas`, `cobertaHa`/
+  `cobertaPct` (NULOS sem cobertura: falta largura do implemento ou linhas no talhão; antes esses talhões simplesmente
+  não apareciam), `contorno` (até 80 pontos) e `miniatura` (a cobertura do PERÍODO reduzida a até 64 células no lado,
+  `miniaturaDaCobertura`). O tempo vem de `provedor.tempoPorTalhaoNoDia` (hoje: caminho em memória, refeito a cada 30
+  pontos; passado: `uso_diario.porTalhao`). Até 40 talhões, por horas. No app: `CartaoTalhoes` + `DesenhoDoTalhao`
+  (SVG com `react-native-svg`: contorno, recorte e faixas verdes; nada de mapa por talhão), 5 primeiros e "Ver todos".
+  No PDF: seção "Talhões trabalhados" em duas colunas (`desenharTalhao`, pdfkit com `clip`). Para a IA o relatório vai
+  sem `contorno` e `miniatura` (`semDesenhos` em `assistente.service.ts`). A demonstração (`FakeProvedor`) não tem
+  `tempoPorTalhaoNoDia`: lá a seção não aparece. NÃO testado com dado real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

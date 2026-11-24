@@ -168,6 +168,39 @@ describe('período livre', () => {
   });
 });
 
+describe('talhões trabalhados', () => {
+  it('lista o talhão em que a máquina esteve, com as horas, a cobertura e o desenho; sem cobertura fica nulo (não zero)', async () => {
+    const provedor = new FakeProvedor();
+    const [comCobertura, semCobertura] = await provedor.listarTalhoes();
+    const maquina = (await provedor.listarMaquinas())[0]!;
+    // Grade de 8 x 8 células no talhão: a metade de baixo coberta.
+    const mapa = Buffer.from([255, 255, 255, 255, 0, 0, 0, 0]).toString('base64');
+    Object.assign(provedor, {
+      tempoPorTalhaoNoDia: async (_org: string, maquinaId: string) =>
+        maquinaId === maquina.id
+          ? [
+              { talhaoId: comCobertura!.id, nome: comCobertura!.nome, andandoH: 2.5, paradoH: 0.5 },
+              { talhaoId: semCobertura!.id, nome: semCobertura!.nome, andandoH: 1, paradoH: 0 },
+              { talhaoId: null, nome: 'Fora dos talhões', andandoH: 3, paradoH: 0 },
+            ]
+          : [],
+      coberturaNoPeriodo: async () => [{ talhaoId: comCobertura!.id, nome: comCobertura!.nome, celM: 3, colunas: 8, linhas: 8, lng0: comCobertura!.contorno[0]![0], lat0: comCobertura!.contorno[0]![1], celulas: 64, cobertas: 32, repassadas: 0, larguraM: 12, mapa, maquinaId: maquina.id, dia: '2026-11-10' }],
+    });
+    const modulo = await Test.createTestingModule({
+      providers: [RelatoriosService, PlanosRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, EscalaRepository, { provide: BANCO, useValue: await criarBancoDeTeste('org-demo') }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    const r = RelatorioSchema.parse(await modulo.get(RelatoriosService).montar('org-demo', 'dia', undefined, AGORA));
+
+    expect(r.talhoesTrabalhados.map((t) => t.nome)).toEqual([comCobertura!.nome, semCobertura!.nome]);
+    const [primeiro, segundo] = r.talhoesTrabalhados;
+    expect(primeiro).toMatchObject({ horas: 2.5, paradoMin: 30, maquinas: [maquina.nome], cobertaPct: 50 });
+    expect(primeiro!.cobertaHa).toBeCloseTo(comCobertura!.areaHa / 2, 0);
+    expect(primeiro!.contorno.length).toBeGreaterThanOrEqual(3);
+    expect(primeiro!.miniatura).toMatchObject({ colunas: 8, linhas: 8, mapa });
+    expect(segundo).toMatchObject({ horas: 1, cobertaHa: null, cobertaPct: null, miniatura: null });
+  });
+});
+
 describe('escreverResumo', () => {
   const base = { periodo: 'dia' as const, maiorParada: null, porMaquina: [], semSinal: [] };
   const indicadores = (valor: number, anterior: number) => ({ areaHa: { valor, anterior }, areaForaDosTalhoesHa: 0, horas: { valor: 0, anterior: 0 }, consumoLPorHa: { valor: null, anterior: null }, consumoLPorHora: { valor: null, anterior: null }, paradoMin: { valor: 0, anterior: 0 }, litros: { valor: null, anterior: null } });

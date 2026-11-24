@@ -18,6 +18,7 @@ import { CartaoOperadores } from '../components/CartaoOperadores';
 import { CartaoPlanos } from '../components/CartaoPlanos';
 import { Destaques } from '../components/Destaques';
 import { CartaoResumo } from '../components/CartaoResumo';
+import { CartaoTalhoes } from '../components/CartaoTalhoes';
 import { CartaoTurnos } from '../components/CartaoTurnos';
 import { GradeIndicadores } from '../components/GradeIndicadores';
 import { RelatorioEsqueleto } from '../components/RelatorioEsqueleto';
@@ -103,6 +104,7 @@ export function RelatoriosScreen() {
             <Surgir key={`barras-${relatorio.periodo}-${maquinaIds.join(',')}`} ordem={5}>
               <BarrasPorMaquina maquinas={relatorio.porMaquina} />
             </Surgir>
+            <CartaoTalhoes key={`talhoes-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoDiesel key={`diesel-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoOperadores key={`operadores-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoTurnos key={`turnos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />

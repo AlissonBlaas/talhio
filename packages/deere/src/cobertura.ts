@@ -246,3 +246,36 @@ export function metrosPorGrauDeLngDaGrade(contorno: [number, number][]): number 
   const lats = contorno.map((p) => p[1]);
   return M_POR_GRAU * Math.cos((((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI) / 180);
 }
+
+/** O mapa de cobertura reduzido para caber num desenho pequeno (ver `miniaturaDaCobertura`). */
+export interface MiniaturaDaCobertura {
+  /** Lado da célula da miniatura, em metros. */
+  celM: number;
+  colunas: number;
+  linhas: number;
+  /** Um bit por célula (linha a linha, a partir do sul). Em base64. */
+  mapa: string;
+}
+
+/**
+ * Reduz o mapa de cobertura a no máximo `lado` células no lado maior, para desenhar o talhão em tamanho de figura
+ * (relatório, PDF) sem mandar o mapa inteiro. Uma célula da miniatura fica marcada quando pelo menos um quarto das
+ * células dela foi coberto: bloco tocado só de raspão não pinta.
+ */
+export function miniaturaDaCobertura(uniao: Pick<CoberturaUnida, 'celM' | 'colunas' | 'linhas' | 'mapa'>, lado = 64): MiniaturaDaCobertura {
+  const fator = Math.max(1, Math.ceil(Math.max(uniao.colunas, uniao.linhas) / lado));
+  const colunas = Math.ceil(uniao.colunas / fator);
+  const linhas = Math.ceil(uniao.linhas / fator);
+  const origem = Buffer.from(uniao.mapa, 'base64');
+  const contagem = new Uint16Array(colunas * linhas);
+  for (let l = 0; l < uniao.linhas; l++) {
+    for (let c = 0; c < uniao.colunas; c++) {
+      const i = l * uniao.colunas + c;
+      if ((origem[i >> 3] ?? 0) & (1 << (i & 7))) contagem[Math.floor(l / fator) * colunas + Math.floor(c / fator)]!++;
+    }
+  }
+  const bits = new Uint8Array(Math.ceil((colunas * linhas) / 8));
+  const minimo = Math.max(1, Math.ceil((fator * fator) / 4));
+  for (let i = 0; i < contagem.length; i++) if (contagem[i]! >= minimo) bits[i >> 3]! |= 1 << (i & 7);
+  return { celM: uniao.celM * fator, colunas, linhas, mapa: Buffer.from(bits).toString('base64') };
+}

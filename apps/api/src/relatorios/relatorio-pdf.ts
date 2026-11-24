@@ -35,6 +35,49 @@ function duracao(min: number) {
 const data = (dia: string, opcoes: Intl.DateTimeFormatOptions) => new Date(`${dia}T12:00:00Z`).toLocaleDateString('pt-BR', { ...opcoes, timeZone: 'UTC' });
 const semTipo = (nome: string) => nome.replace(/^(Trator|Pulverizador|Colheitadeira)\s+/, '');
 
+/**
+ * A figura de um talhão num quadrado de `lado` pontos: o contorno e, recortado por ele, o chão coberto (a mesma
+ * miniatura que o app desenha). Faixas de células vizinhas na mesma linha saem como um retângulo só.
+ */
+function desenharTalhao(doc: PDFKit.PDFDocument, t: Relatorio['talhoesTrabalhados'][number], x0: number, y0: number, lado: number): void {
+  const lngs = t.contorno.map((p) => p[0]);
+  const lats = t.contorno.map((p) => p[1]);
+  const lngMin = Math.min(...lngs);
+  const latMin = Math.min(...lats);
+  const latMax = Math.max(...lats);
+  // Um grau de longitude é mais curto que um de latitude: sem isto o talhão sairia esticado para os lados.
+  const achatar = Math.cos((((latMin + latMax) / 2) * Math.PI) / 180);
+  const larguraDoTalhao = (Math.max(...lngs) - lngMin) * achatar;
+  const alturaDoTalhao = latMax - latMin;
+  if (!(larguraDoTalhao > 0) || !(alturaDoTalhao > 0)) return;
+  const escala = (lado - 4) / Math.max(larguraDoTalhao, alturaDoTalhao);
+  const px = (lng: number) => x0 + 2 + (lado - 4 - larguraDoTalhao * escala) / 2 + (lng - lngMin) * achatar * escala;
+  const py = (lat: number) => y0 + 2 + (lado - 4 - alturaDoTalhao * escala) / 2 + (latMax - lat) * escala;
+  const contorno = () => {
+    t.contorno.forEach(([lng, lat], i) => (i === 0 ? doc.moveTo(px(lng), py(lat)) : doc.lineTo(px(lng), py(lat))));
+    return doc.closePath();
+  };
+  contorno().fill(COR.giz);
+  const m = t.miniatura;
+  if (m) {
+    const bits = Buffer.from(m.mapa, 'base64');
+    const coberta = (l: number, c: number) => ((bits[(l * m.colunas + c) >> 3] ?? 0) & (1 << ((l * m.colunas + c) & 7))) !== 0;
+    doc.save();
+    contorno().clip();
+    for (let l = 0; l < m.linhas; l++) {
+      for (let c = 0; c < m.colunas; c++) {
+        if (!coberta(l, c)) continue;
+        let fim = c;
+        while (fim + 1 < m.colunas && coberta(l, fim + 1)) fim++;
+        doc.rect(px(m.lng0 + c * m.lngPorCelula), py(m.lat0 + (l + 1) * m.latPorCelula), (fim - c + 1) * m.lngPorCelula * achatar * escala + 0.4, m.latPorCelula * escala + 0.4).fill(COR.folha);
+        c = fim;
+      }
+    }
+    doc.restore();
+  }
+  contorno().lineWidth(1).strokeColor(COR.mata).stroke();
+}
+
 export const TITULO_DO_PERIODO = { dia: 'Relatório do dia', semana: 'Relatório da semana', mes: 'Relatório do mês', intervalo: 'Relatório do período' } as const;
 
 /** "terça-feira, 10 de novembro de 2026", "4 a 10 de novembro de 2026" ou "novembro de 2026". */
@@ -446,6 +489,36 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
     const nota1 = 'Feito: chão que as máquinas do plano cobriram nos talhões dele desde o começo do plano (caminho x largura do implemento). "—" = sem passada registrada ou sem largura informada. Previsão: o que falta dividido pela média dos dias trabalhados, supondo trabalho todo dia.';
     doc.font('texto').fontSize(8).fillColor(COR.suave).text(nota1, M, y, { width: largura });
     y += doc.heightOfString(nota1, { width: largura }) + 16;
+  }
+
+  // Talhões trabalhados: a figura de cada talhão (contorno e, em verde, por onde as máquinas passaram), em duas colunas.
+  if (r.talhoesTrabalhados.length > 0) {
+    y += 4;
+    const LADO = 66;
+    const ALTURA = LADO + 14;
+    titulo('Talhões trabalhados', 26 + ALTURA);
+    const colunaW = (largura - 16) / 2;
+    r.talhoesTrabalhados.forEach((t, i) => {
+      const naEsquerda = i % 2 === 0;
+      if (naEsquerda) cabe(ALTURA);
+      const x0 = M + (naEsquerda ? 0 : colunaW + 16);
+      desenharTalhao(doc, t, x0, y, LADO);
+      const tx = x0 + LADO + 10;
+      const tw = colunaW - LADO - 10;
+      doc.font('semi').fontSize(10.5).fillColor(COR.tinta).text(t.nome, tx, y + 4, { width: tw, height: 13, ellipsis: true, lineBreak: false });
+      doc
+        .font('semi')
+        .fontSize(9.5)
+        .fillColor(t.cobertaHa !== null ? COR.folha : COR.suave)
+        .text(t.cobertaHa !== null ? `${ha(t.cobertaHa)} de ${ha(t.areaHa)} · ${t.cobertaPct}%` : `${ha(t.areaHa)} · área feita sem medida`, tx, y + 20, { width: tw, height: 12, ellipsis: true, lineBreak: false });
+      doc.font('texto').fontSize(9).fillColor(COR.suave).text(`${duracao(t.horas * 60)} de máquina${t.paradoMin >= 5 ? ` · ${duracao(t.paradoMin)} parada` : ''}`, tx, y + 35, { width: tw, height: 12, ellipsis: true, lineBreak: false });
+      doc.font('texto').fontSize(9).fillColor(COR.suave).text(t.maquinas.map(semTipo).join(', '), tx, y + 48, { width: tw, height: 12, ellipsis: true, lineBreak: false });
+      if (!naEsquerda || i === r.talhoesTrabalhados.length - 1) y += ALTURA;
+    });
+    const notaT = 'Em verde, por onde as máquinas passaram trabalhando (caminho x largura do implemento). "Sem medida": teve máquina dentro, mas falta a largura do implemento dela, ou linhas no talhão, para calcular a área.';
+    cabe(30);
+    doc.font('texto').fontSize(8).fillColor(COR.suave).text(notaT, M, y, { width: largura });
+    y += doc.heightOfString(notaT, { width: largura }) + 16;
   }
 
   // Cobertura dos talhões: chão coberto, sem passada e repassado, pela geometria do caminho.

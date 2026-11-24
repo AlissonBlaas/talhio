@@ -211,6 +211,30 @@ export const RelatorioSchema = z.object({
     )
     .default([]),
   /**
+   * Os talhões em que as máquinas do relatório estiveram no período, com o desenho de cada um: o contorno e, quando
+   * há cobertura guardada, o chão por onde elas passaram trabalhando. `horas` = tempo andando dentro do talhão;
+   * `paradoMin` = parada dentro dele. `cobertaHa`/`cobertaPct` nulos = sem cobertura (falta a largura do implemento
+   * da máquina ou as linhas do talhão): não é zero. A miniatura é uma grade com o canto sudoeste em (`lng0`, `lat0`),
+   * um bit por célula, linha a linha a partir do sul, em base64. Vazio quando o servidor não tem o caminho.
+   */
+  talhoesTrabalhados: z
+    .array(
+      z.object({
+        talhaoId: z.string(),
+        nome: z.string(),
+        areaHa: z.number(),
+        horas: z.number(),
+        paradoMin: z.number(),
+        maquinas: z.array(z.string()),
+        cobertaHa: z.number().nullable(),
+        cobertaPct: z.number().nullable(),
+        /** Contorno do talhão, [lng, lat], já simplificado para desenho. */
+        contorno: z.array(z.tuple([z.number(), z.number()])),
+        miniatura: z.object({ lng0: z.number(), lat0: z.number(), lngPorCelula: z.number(), latPorCelula: z.number(), colunas: z.number().int().positive(), linhas: z.number().int().positive(), mapa: z.string() }).nullable(),
+      }),
+    )
+    .default([]),
+  /**
    * Planejado contra realizado: cada plano começado até o fim do período (e há no máximo 90 dias), com a área dos
    * talhões dele (`planejadaHa`) e o chão que as máquinas DELE cobriram nesses talhões desde o início do plano até o
    * fim do período (`feitaHa`, pela mesma geometria de `coberturaDosTalhoes`). Trabalho feito depois de um plano mais

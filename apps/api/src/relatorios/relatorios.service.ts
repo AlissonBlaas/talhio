@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional, Logger } from '@nestjs/common';
-import { somarCoberturas, type AtividadeDiariaExterna, type ProvedorMaquinas } from '@talhio/deere';
+import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, somarCoberturas, unirCoberturas, type AtividadeDiariaExterna, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type TalhaoExterno } from '@talhio/deere';
 import { DIAS_MAXIMOS_DO_INTERVALO, type Operacao, type Periodo, type Relatorio } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -230,6 +230,9 @@ export class RelatoriosService {
     // Cobertura dos talhões (união do chão coberto no período) e planejado contra realizado, só das máquinas do relatório.
     let coberturaDosTalhoes: Relatorio['coberturaDosTalhoes'] = [];
     let andamentoDosPlanos: Relatorio['andamentoDosPlanos'] = [];
+    // Para o desenho dos talhões trabalhados: a cobertura do período (só das máquinas do relatório) e os contornos.
+    let coberturasDoPeriodo: (MapaDeCobertura & { maquinaId: string; dia: string })[] = [];
+    let talhoesDoProvedor: TalhaoExterno[] | null = null;
     // Começa já, sem esperar os turnos: as duas leituras não dependem uma da outra.
     const lendoCobertura = (async () => {
       if (this.provedor.coberturaNoPeriodo && atuais.length > 0) {
@@ -240,6 +243,8 @@ export class RelatoriosService {
         const desde = planosRecentes.reduce((menor, p) => (p.dataInicio < menor ? p.dataInicio : menor), inicio);
         const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
         const doFiltro = coberturas.filter((c) => doRelatorio.has(c.maquinaId));
+        coberturasDoPeriodo = doFiltro.filter((c) => c.dia >= inicio);
+        talhoesDoProvedor = talhoes;
         const areaDe = new Map(talhoes.map((t) => [t.id, t.areaHa]));
         const nomeDe = new Map(talhoes.map((t) => [t.id, t.nome]));
         coberturaDosTalhoes = somarCoberturas(doFiltro.filter((c) => c.dia >= inicio))
@@ -317,6 +322,58 @@ export class RelatoriosService {
         ),
       );
     }
+    // Talhões trabalhados: o tempo de cada máquina dentro de cada talhão, dia a dia, e o desenho do que foi coberto.
+    let talhoesTrabalhados: Relatorio['talhoesTrabalhados'] = [];
+    if (this.provedor.tempoPorTalhaoNoDia) {
+      const lerTempo = this.provedor.tempoPorTalhaoNoDia.bind(this.provedor);
+      const tempos = new Map<string, { nome: string; andandoH: number; paradoH: number; maquinas: Set<string> }>();
+      await Promise.all(
+        porMaquina.flatMap(({ maquina, dias }) =>
+          dias.map(async (atividade, i) => {
+            if (atividade.horas <= 0 && atividade.areaHa <= 0) return;
+            for (const t of (await lerTempo(orgId, maquina.id, atuais[i]!).catch(() => null)) ?? []) {
+              if (!t.talhaoId || t.andandoH <= 0) continue;
+              const soma = tempos.get(t.talhaoId) ?? { nome: t.nome, andandoH: 0, paradoH: 0, maquinas: new Set<string>() };
+              soma.andandoH += t.andandoH;
+              soma.paradoH += t.paradoH;
+              soma.maquinas.add(maquina.nome);
+              tempos.set(t.talhaoId, soma);
+            }
+          }),
+        ),
+      );
+      await lendoCobertura.catch(() => undefined);
+      const contornos = talhoesDoProvedor ?? (tempos.size > 0 ? await this.provedor.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]) : []);
+      talhoesTrabalhados = [...tempos]
+        // Passagem de menos de 3 minutos é atravessar o talhão, não trabalhar nele.
+        .filter(([, t]) => t.andandoH >= 0.05)
+        .flatMap(([talhaoId, t]) => {
+          const talhao = contornos.find((c) => c.id === talhaoId);
+          if (!talhao || talhao.contorno.length < 3) return [];
+          const uniao = unirCoberturas(coberturasDoPeriodo.filter((c) => c.talhaoId === talhaoId).sort((a, b) => a.dia.localeCompare(b.dia)));
+          const mini = uniao ? miniaturaDaCobertura(uniao) : null;
+          // No máximo 80 pontos no contorno: é um desenho pequeno.
+          const passo = Math.max(1, Math.ceil(talhao.contorno.length / 80));
+          return [
+            {
+              talhaoId,
+              nome: talhao.nome,
+              areaHa: arredondar(talhao.areaHa),
+              horas: arredondar(t.andandoH),
+              paradoMin: Math.round(t.paradoH * 60),
+              maquinas: [...t.maquinas].sort(),
+              cobertaHa: uniao ? arredondar(talhao.areaHa * uniao.parteCoberta) : null,
+              cobertaPct: uniao ? Math.round(uniao.parteCoberta * 100) : null,
+              contorno: talhao.contorno.filter((_, i) => i % passo === 0),
+              miniatura: uniao && mini ? { lng0: uniao.lng0, lat0: uniao.lat0, lngPorCelula: mini.celM / metrosPorGrauDeLngDaGrade(talhao.contorno), latPorCelula: mini.celM / 111_320, colunas: mini.colunas, linhas: mini.linhas, mapa: mini.mapa } : null,
+            },
+          ];
+        })
+        .sort((a, b) => b.horas - a.horas || a.nome.localeCompare(b.nome))
+        .slice(0, 40);
+    }
+    medir('talhões trabalhados');
+
     const porTurno = (['manha', 'tarde', 'noite'] as const)
       .filter((turno) => turnos.has(turno))
       .map((turno) => {
@@ -381,6 +438,7 @@ export class RelatoriosService {
       porOperador,
       porTurno,
       coberturaDosTalhoes,
+      talhoesTrabalhados,
       andamentoDosPlanos,
       foraDosOperadores,
       // Só os tratores operantes: com atividade no período ou trabalhando agora. Parado na garagem não entra.

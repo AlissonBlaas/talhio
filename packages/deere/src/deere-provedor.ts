@@ -1273,6 +1273,27 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
+   * Quanto tempo a máquina ficou em cada talhão no dia (andando e parada). Hoje sai do caminho em memória; dia
+   * passado, do fechamento guardado. Nulo quando o dia ainda não foi fechado: não é "não entrou em talhão nenhum".
+   */
+  async tempoPorTalhaoNoDia(orgId: string, maquinaId: string, dia: string): Promise<{ talhaoId: string | null; nome: string; andandoH: number; paradoH: number }[] | null> {
+    if (dia === hojeNaFazenda()) {
+      const pontos = this.caminhoDeHoje(orgId, maquinaId);
+      if (pontos.length < 2) return [];
+      const chave = `${orgId}/${maquinaId}`;
+      const guardado = this.temposDeHoje.get(chave);
+      // Cada relatório de hoje pede isto para todas as máquinas: só refaz a conta quando o caminho cresceu 30 pontos.
+      if (guardado && guardado.dia === dia && pontos.length >= guardado.pontos && pontos.length - guardado.pontos < 30) return guardado.lista;
+      const lista = tempoNosTalhoes(pontos, await this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]));
+      this.temposDeHoje.set(chave, { dia, pontos: pontos.length, lista });
+      return lista;
+    }
+    const fechado = await this.config.diario?.buscar(orgId, maquinaId, dia).catch(() => null);
+    return fechado?.porTalhao ?? null;
+  }
+  private readonly temposDeHoje = new Map<string, { dia: string; pontos: number; lista: { talhaoId: string | null; nome: string; andandoH: number; paradoH: number }[] }>();
+
+  /**
    * O chão que cada máquina cobriu em cada talhão, dia a dia, entre `de` e `ate` (inclusive). Dias passados vêm do
    * fechamento guardado (só os fechados depois de o Talhio guardar a cobertura); hoje sai do caminho em memória.
    * `talhaoIds`: só esses talhões (o mapa do app pede um por vez; sem isso, todos).
@@ -1649,7 +1670,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /** Os talhões mudaram: hectares, cobertura e turnos de HOJE são refeitos com o caminho que já está guardado. */
   private refazerContasDeHoje(orgId: string): void {
-    for (const mapa of [this.areasPeloCaminho, this.coberturasDeHoje, this.turnosDeHoje]) {
+    for (const mapa of [this.areasPeloCaminho, this.coberturasDeHoje, this.turnosDeHoje, this.temposDeHoje]) {
       for (const chave of [...mapa.keys()]) if (chave.startsWith(`${orgId}/`)) mapa.delete(chave);
     }
   }
