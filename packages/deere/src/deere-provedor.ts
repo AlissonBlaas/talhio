@@ -1,4 +1,4 @@
-import { coberturaDoCaminho, type CoberturaDoTalhao } from './cobertura';
+import { coberturaDoCaminho, temArea, type CoberturaDoTalhao } from './cobertura';
 import { ClienteDeere, DeereErro } from './deere-cliente';
 import { lerExportacao, resumoDoExport, type DiaDeMaquina } from './exportacao';
 import { acharIdsDeMedicao, lerConsumoDiario, type ConsumoDoDia } from './medicoes';
@@ -109,6 +109,8 @@ export interface ArmazemDeUso {
   incompletos?(orgId: string): Promise<Set<string>>;
   /** Coberturas guardadas da fazenda entre dois dias (inclusive), da mais antiga à mais nova. */
   coberturas?(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]>;
+  /** Marca os fechamentos que ainda dá para refazer (últimos 45 dias) para a busca do passado RELER, sem apagar nada. */
+  refazer?(orgId: string): Promise<void>;
   /** Apaga os fechamentos da fazenda, para serem refeitos (os talhões mudaram). */
   limpar?(orgId: string): Promise<void>;
 }
@@ -728,7 +730,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     // Talhões novos mudam o "dentro ou fora" e os hectares dos dias já fechados: eles são refeitos na próxima busca.
     // Ao subir o servidor a fazenda só está sendo devolvida à memória, nada mudou.
     if (!opcoes.aoSubir) {
-      await this.config.diario?.limpar?.(orgId).catch(() => undefined);
+      await (this.config.diario?.refazer ?? this.config.diario?.limpar)?.call(this.config.diario, orgId).catch(() => undefined);
       this.guardados.delete(`larguras/${orgId}`);
       this.ultimos.delete(`larguras/${orgId}`);
     }
@@ -1297,8 +1299,16 @@ export class DeereProvedor implements ProvedorMaquinas {
    * O chão que cada máquina cobriu em cada talhão, dia a dia, entre `de` e `ate` (inclusive). Dias passados vêm do
    * fechamento guardado (só os fechados depois de o Talhio guardar a cobertura); hoje sai do caminho em memória.
    * `talhaoIds`: só esses talhões (o mapa do app pede um por vez; sem isso, todos).
+   * `comRastro`: inclui a trilha dos talhões sem largura (`larguraM` 0), para desenho.
    */
-  async coberturaNoPeriodo(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]> {
+  async coberturaNoPeriodo(orgId: string, de: string, ate: string, talhaoIds?: string[], comRastro = false): Promise<CoberturaGuardada[]> {
+    // Sem `comRastro`, só o que tem ÁREA (largura conhecida): é o que relatório e porcentagens somam. Com ele vem
+    // também a trilha fina dos talhões sem largura, que serve para o mapa DESENHAR por onde a máquina passou.
+    const todas = await this.coberturasComRastro(orgId, de, ate, talhaoIds);
+    return comRastro ? todas : todas.filter(temArea);
+  }
+
+  private async coberturasComRastro(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]> {
     const guardadas = (await this.config.diario?.coberturas?.(orgId, de, ate, talhaoIds).catch(() => [] as CoberturaGuardada[])) ?? [];
     const hoje = hojeNaFazenda();
     if (hoje < de || hoje > ate) return guardadas;
@@ -1351,7 +1361,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     for (const chave of [...this.areasPeloCaminho.keys()]) if (chave.startsWith(`${orgId}/`)) this.areasPeloCaminho.delete(chave);
     for (const chave of [...this.coberturasDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.coberturasDeHoje.delete(chave);
     for (const chave of [...this.turnosDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.turnosDeHoje.delete(chave);
-    await this.config.diario?.limpar?.(orgId).catch(() => undefined);
+    await (this.config.diario?.refazer ?? this.config.diario?.limpar)?.call(this.config.diario, orgId).catch(() => undefined);
   }
 
   /** Pontos do caminho de hoje já guardados (a mesma lista em memória: quem lê não deve alterar). */
@@ -1666,6 +1676,9 @@ export class DeereProvedor implements ProvedorMaquinas {
       for (const chave of [...mapa.keys()]) if (chave.split('/').includes(orgId)) mapa.delete(chave);
     }
     this.refazerContasDeHoje(orgId);
+    // E os dias passados: o talhão novo (ou de contorno novo) só entra neles se o caminho for relido. Nada é apagado:
+    // cada dia continua valendo como estava até a releitura dele chegar.
+    void this.config.diario?.refazer?.(orgId).catch(() => undefined);
   }
 
   /** Os talhões mudaram: hectares, cobertura e turnos de HOJE são refeitos com o caminho que já está guardado. */

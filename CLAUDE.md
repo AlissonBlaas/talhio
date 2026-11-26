@@ -664,6 +664,23 @@ Backend (`apps/api/src`)
   No PDF: seção "Talhões trabalhados" em duas colunas (`desenharTalhao`, pdfkit com `clip`). Para a IA o relatório vai
   sem `contorno` e `miniatura` (`semDesenhos` em `assistente.service.ts`). A demonstração (`FakeProvedor`) não tem
   `tempoPorTalhaoNoDia`: lá a seção não aparece. NÃO testado com dado real.
+- Linhas antigas no mapa mesmo sem linha AB e sem largura (26/11, o Alisson: "nos talhões aparece a área, mas as linhas
+  antigas, do rastro do trator, não estão aparecendo"). Três causas: passada só era desenhada em talhão COM linha AB;
+  talhão novo ou editado não fazia os dias passados serem relidos; e sem largura de implemento não havia cobertura
+  nenhuma. Agora: (1) `coberturaDoCaminho` sem largura devolve o RASTRO (risco de 2 células por onde a máquina andou em
+  ritmo de serviço), marcado com `larguraM: 0` e `repassadas: 0`; `temArea(c)` (`packages/deere/cobertura.ts`) separa.
+  Rastro NUNCA vira hectare nem porcentagem: `coberturaNoPeriodo(orgId, de, ate, talhaoIds?, comRastro = false)` só o
+  devolve a quem pede (mapa do talhão e miniatura do relatório); relatório, andamento e planos seguem só com área.
+  (2) `CoberturaDoTalhao` ganhou `medido`, `miniatura { celM, colunas, linhas }` e, por operação, `medido` e `desenho`
+  (a união de tudo, rastro incluído, reduzida a até 160 células no lado); `mapa` e `cobertaPct` continuam só do que tem
+  largura (mapa vazio e 0 quando `medido` é falso: olhar `medido`, não o zero). No app, `areaFeita`
+  (`features/linhas/feitas.ts`) transforma o `desenho` em retângulos GeoJSON e `CamadaAreaFeita` (motor de mapa) pinta
+  no talhão selecionado, na cor da operação, com ou sem linha AB; as passadas só são cortadas quando `medido`.
+  (3) `ArmazemDeUso.refazer(orgId)` (`UsoDiarioRepository`): marca os últimos 45 dias com caminho para a busca do
+  passado reler (`por_turno = null`), sem apagar nada; chamado ao importar talhões, mudar largura e em `mapaMudou`
+  (talhão criado ou editado). Substitui o `limpar` nesses casos: o fechamento antigo fica valendo até o novo chegar.
+  A releitura anda 8 leituras por rodada: talhão novo leva alguns minutos a horas para ganhar o passado, e só dos
+  últimos 45 dias (a John Deere não devolve caminho mais antigo). NÃO testado no aparelho nem com dado real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { DeereProvedor, coberturaDoCaminho, somarCoberturas, usoPorTurno, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe, DeereErro } from '@talhio/deere';
+import { DeereProvedor, coberturaDoCaminho, temArea, somarCoberturas, usoPorTurno, areaDoCaminho, areasDoCaminho, capacidadeDoTanqueL, litrosPelaQuedaDoTanque, combustivelDaFrota, horasPorEstado, paradasDe, tanqueTravado, categoriaDe, lerExportacao, resumoDoExport, maquinaDe, maquinasDoMeta, motorLigadoDe, posicaoDe, talhaoDe, DeereErro } from '@talhio/deere';
 
 /**
  * ATENÇÃO: as respostas abaixo seguem a documentação da John Deere, não o sandbox real.
@@ -268,8 +268,15 @@ describe('DeereProvedor', () => {
     expect(duas!.cobertas / uma!.cobertas).toBeGreaterThan(1.9);
     expect(duas!.repassadas / duas!.cobertas).toBeLessThan(0.08);
 
-    // Sem largura (nem da máquina nem das linhas do talhão) não há cobertura: nada de largura padrão.
-    expect(coberturaDoCaminho(passada(0, -51.995), [talhao])).toEqual([]);
+    // Sem largura (nem da máquina nem das linhas do talhão) não há ÁREA, nada de largura padrão: fica só o rastro,
+    // um risco fino por onde a máquina andou, marcado com largura 0 para nunca entrar em hectares.
+    const rastro = coberturaDoCaminho(passada(0, -51.995), [talhao]);
+    expect(rastro).toHaveLength(1);
+    expect(rastro[0]).toMatchObject({ talhaoId: 't1', larguraM: 0, repassadas: 0 });
+    expect(rastro[0]!.cobertas).toBeGreaterThan(0);
+    expect(rastro[0]!.cobertas).toBeLessThan(uma!.cobertas);
+    expect(temArea(rastro[0]!)).toBe(false);
+    expect(temArea(uma!)).toBe(true);
     expect(coberturaDoCaminho(passada(0, -51.995), [talhao], new Map([['t1', 12]]))[0]!.cobertas).toBe(uma!.cobertas);
     // Buraco de sinal de mais de 30 s não vira trecho; transporte e parada também não.
     expect(coberturaDoCaminho([{ t: 0, lng: -51.995, lat: -30.999, kmh: 7 }, { t: 60_000, lng: -51.995, lat: -30.995, kmh: 7 }], [talhao], new Map(), 12)).toEqual([]);
@@ -1030,9 +1037,10 @@ describe('formato atual do export e horas de motor ligado', () => {
     expect(await provedor.recuperarPassado('org', 8, 3)).toEqual({ fechados: 0, faltam: 0 });
     expect(pedidos.filter((u) => u.includes('/breadcrumbs')).length).toBe(pedidos.slice(0, antes).filter((u) => u.includes('/breadcrumbs')).length);
 
-    // O fechamento novo já traz os turnos e a cobertura (vazia aqui: ninguém informou a largura do implemento).
+    // O fechamento novo já traz os turnos e a cobertura (aqui só o rastro: ninguém informou a largura do implemento).
     expect(guardados.get(`m1|${ontem}`).porTurno).toHaveLength(1);
-    expect(guardados.get(`m1|${ontem}`).cobertura).toEqual([]);
+    expect(guardados.get(`m1|${ontem}`).cobertura).toHaveLength(1);
+    expect(guardados.get(`m1|${ontem}`).cobertura[0]).toMatchObject({ talhaoId: 'T1', larguraM: 0, repassadas: 0 });
     // Dia fechado ANTES de existirem turnos e cobertura (tem caminho, não tem os dois): é relido uma vez para completar.
     const { porTurno: _turnos, cobertura: _cobertura, ...antigo } = guardados.get(`m1|${ontem}`);
     guardados.set(`m1|${ontem}`, antigo);

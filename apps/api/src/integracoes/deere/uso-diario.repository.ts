@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, lte } from 'drizzle-orm';
 import type { ArmazemDeUso, CoberturaGuardada, UsoDoDiaGuardado } from '@talhio/deere';
 import type { Banco } from '../../banco/banco.js';
 import { BANCO } from '../../banco/banco.module.js';
@@ -83,6 +83,17 @@ export class UsoDiarioRepository implements ArmazemDeUso {
   }
 
   /** Trocou de organização na Deere, ou os talhões mudaram: os fechamentos são refeitos na próxima busca. */
+  /**
+   * Os talhões ou a largura de um implemento mudaram: os fechamentos dos últimos 45 dias ficam marcados para a busca
+   * do passado reler (é o mesmo sinal de `incompletos`: `por_turno` nulo). NADA é apagado: cada dia continua valendo
+   * como estava até a releitura dele chegar, e se a John Deere não devolver mais o caminho, o antigo fica.
+   */
+  async refazer(orgId: string, agora = Date.now()): Promise<void> {
+    this.recentes.delete(orgId);
+    const desde = new Date(agora - 3 * 3_600_000 - DIAS_QUE_DA_PARA_REFAZER * 86_400_000).toISOString().slice(0, 10);
+    await this.db.update(usoDiario).set({ porTurno: null }).where(and(eq(usoDiario.orgId, orgId), gte(usoDiario.dia, desde), gt(usoDiario.pontos, 0)));
+  }
+
   async limpar(orgId: string, agora = Date.now()): Promise<void> {
     this.recentes.delete(orgId);
     // Só sai o que a busca do passado consegue REFAZER: a John Deere devolve o caminho de uns 45 dias. Fechamento mais

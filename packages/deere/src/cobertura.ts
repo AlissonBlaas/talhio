@@ -59,13 +59,15 @@ interface Grade {
   lng0: number;
   lat0: number;
   mPorLng: number;
+  /** Sem largura conhecida: a grade guarda só o RASTRO (uma trilha fina por onde a máquina passou), não a área. */
+  rastro: boolean;
   /** 1 = célula do talhão. Só é montada quando o caminho chega perto. */
   mascara: Uint8Array | null;
   vezes: Uint8Array | null;
   ultima: Float64Array | null;
 }
 
-function gradeDe(talhao: TalhaoExterno, larguraM: number): Grade | null {
+function gradeDe(talhao: TalhaoExterno, larguraM: number | null): Grade | null {
   if (talhao.contorno.length < 3) return null;
   const lngs = talhao.contorno.map((p) => p[0]);
   const lats = talhao.contorno.map((p) => p[1]);
@@ -76,7 +78,8 @@ function gradeDe(talhao: TalhaoExterno, larguraM: number): Grade | null {
   const alturaDaGrade = (Math.max(...lats) - lat0) * M_POR_GRAU;
   if (!(larguraDaGrade > 0) || !(alturaDaGrade > 0)) return null;
   const celM = Math.max(CELULA_M, Math.ceil(Math.sqrt((larguraDaGrade * alturaDaGrade) / MAXIMO_DE_CELULAS)));
-  return { talhao, larguraM, celM, colunas: Math.ceil(larguraDaGrade / celM), linhas: Math.ceil(alturaDaGrade / celM), lng0, lat0, mPorLng, mascara: null, vezes: null, ultima: null };
+  // Sem largura, a trilha tem duas células: é o mínimo para a linha sair contínua em qualquer direção.
+  return { talhao, larguraM: larguraM ?? celM * 2, rastro: larguraM === null, celM, colunas: Math.ceil(larguraDaGrade / celM), linhas: Math.ceil(alturaDaGrade / celM), lng0, lat0, mPorLng, mascara: null, vezes: null, ultima: null };
 }
 
 function montar(g: Grade): void {
@@ -95,14 +98,16 @@ function montar(g: Grade): void {
 /**
  * Cobertura de cada talhão pelo caminho de UMA máquina num dia. Só entram trechos em ritmo de serviço (0,5 a 16 km/h)
  * entre dois pontos com até 30 s de intervalo. A largura é a informada para a máquina ou, sem ela, a das linhas do
- * talhão; talhão sem nenhuma das duas fica de fora (não se usa largura padrão aqui: seria inventar a cobertura).
+ * talhão. Talhão sem nenhuma das duas não tem ÁREA coberta (não se usa largura padrão: seria inventar): dele sai só
+ * o RASTRO, uma trilha fina por onde a máquina passou, marcado com `larguraM: 0`. O rastro serve para DESENHAR; quem
+ * soma área tem de deixar de fora os itens com `larguraM` 0 (`temArea`).
  * Devolve só os talhões em que alguma célula foi coberta.
  */
 export function coberturaDoCaminho(pontos: Ponto[], talhoes: TalhaoExterno[], larguras: Map<string, number> = new Map(), larguraDaMaquina?: number | null): CoberturaDoTalhao[] {
   const grades = talhoes
     .map((t) => {
       const largura = larguraDaMaquina && larguraDaMaquina > 0 ? larguraDaMaquina : larguras.get(t.id);
-      return largura && largura > 0 ? gradeDe(t, largura) : null;
+      return gradeDe(t, largura && largura > 0 ? largura : null);
     })
     .filter((g): g is Grade => g !== null);
   if (grades.length === 0) return [];
@@ -160,10 +165,13 @@ export function coberturaDoCaminho(pontos: Ponto[], talhoes: TalhaoExterno[], la
       }
     }
     if (cobertas === 0) continue;
-    saida.push({ talhaoId: g.talhao.id, nome: g.talhao.nome, celM: g.celM, colunas: g.colunas, linhas: g.linhas, lng0: g.lng0, lat0: g.lat0, celulas, cobertas, repassadas, larguraM: g.larguraM, mapa: Buffer.from(bits).toString('base64') });
+    saida.push({ talhaoId: g.talhao.id, nome: g.talhao.nome, celM: g.celM, colunas: g.colunas, linhas: g.linhas, lng0: g.lng0, lat0: g.lat0, celulas, cobertas, repassadas: g.rastro ? 0 : repassadas, larguraM: g.rastro ? 0 : g.larguraM, mapa: Buffer.from(bits).toString('base64') });
   }
   return saida;
 }
+
+/** A cobertura tem ÁREA (largura conhecida)? Falso = é só o rastro da máquina, que serve para desenhar e não para somar hectares. */
+export const temArea = (c: { larguraM: number }) => c.larguraM > 0;
 
 export interface CoberturaSomada {
   talhaoId: string;

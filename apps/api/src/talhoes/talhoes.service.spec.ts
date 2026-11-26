@@ -79,6 +79,17 @@ describe('TalhoesService.cobertura', () => {
     return { service: modulo.get(TalhoesService), talhaoId };
   };
 
+  it('talhão sem largura de implemento: não tem área nem porcentagem, mas devolve o desenho de por onde a máquina passou', async () => {
+    const { service, talhaoId } = await montar((id) => [{ ...dia(id, ontem, 0b0000_1111), larguraM: 0 }]);
+    const cobertura = await service.cobertura('org', talhaoId);
+    expect(cobertura).toMatchObject({ medido: false, cobertaPct: 0, desde: ontem, ate: ontem, miniatura: { colunas: 8, linhas: 2 } });
+    // O mapa que corta as passadas e dá a porcentagem fica vazio: rastro nunca vira hectare.
+    expect([...Buffer.from(cobertura!.mapa, 'base64')]).toEqual([0, 0]);
+    expect(cobertura!.porOperacao).toHaveLength(1);
+    expect(cobertura!.porOperacao[0]).toMatchObject({ operacao: 'plantio', medido: false, cobertaPct: 0 });
+    expect([...Buffer.from(cobertura!.porOperacao[0]!.desenho!, 'base64')]).toEqual([0b0000_1111, 0]);
+  });
+
   it('junta os dias num mapa só: o que foi feito ontem continua valendo hoje', async () => {
     const { service, talhaoId } = await montar((id) => [dia(id, hoje, 0b0011_0000), dia(id, ontem, 0b0000_1111), dia('outro-talhao', hoje, 0b1111_1111)]);
     const cobertura = await service.cobertura('org', talhaoId);
@@ -86,7 +97,7 @@ describe('TalhoesService.cobertura', () => {
     expect([...Buffer.from(cobertura!.mapa, 'base64')]).toEqual([0b0011_1111, 0]);
     expect(cobertura!.mPorLng).toBeGreaterThan(0);
     // A máquina m1 não está na lista: conta como trator, e trator é plantio.
-    expect(cobertura!.porOperacao).toEqual([{ operacao: 'plantio', cobertaPct: 37.5, desde: ontem, ate: hoje, mapa: cobertura!.mapa }]);
+    expect(cobertura!.porOperacao).toEqual([{ operacao: 'plantio', medido: true, cobertaPct: 37.5, desde: ontem, ate: hoje, mapa: cobertura!.mapa, desenho: cobertura!.mapa }]);
   });
 
   it('separa as passadas por operação pelo tipo da máquina: trator, pulverizador e colheitadeira', async () => {

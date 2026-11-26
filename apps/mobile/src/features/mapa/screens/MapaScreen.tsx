@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { limitesDosTalhoes } from '@/features/talhoes';
-import { BotoesDeZoom, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
+import { BotoesDeZoom, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -102,6 +102,7 @@ export function MapaScreen() {
     <View style={styles.tela}>
       <MapaBase ref={controle} limites={mapa.limites} margem={{ top: top + 90, right: 40, bottom: 230, left: 40 }} permitirGirar aoTocar={aoTocarNoFundo} aoParar={foraDaTela.recalcular}>
         <CamadaTalhoes geo={mapa.talhoesGeo} selecionadoId={mapa.talhaoSelecionadoId} rotulos={mapa.rotulos} aoTocar={irParaTalhao} />
+        <CamadaAreaFeita geo={mapa.areaFeitaGeo} />
         <CamadaPassadas geo={mapa.linhaGeo} />
         <CamadaRastros geo={filtros.caminhoDeHoje ? mapa.rastrosGeo : SEM_RASTROS} paradas={filtros.caminhoDeHoje ? mapa.paradasGeo : SEM_PARADAS} selecionadaId={mapa.maquinaSelecionadaId} />
         <CamadaMaquinas geo={maquinasNoMapa} selecionadaId={mapa.maquinaSelecionadaId} aoTocar={irParaMaquina} aoTocarGrupo={setGrupo} />

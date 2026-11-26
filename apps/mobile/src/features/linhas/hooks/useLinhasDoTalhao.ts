@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { useCoberturaDoTalhao } from '@/features/talhoes';
 
 import { linhasApi } from '../api/linhasApi';
-import { juntar, separarPorCobertura } from '../feitas';
+import { areaFeita, juntar, SEM_AREA, separarPorCobertura, type AreaFeita } from '../feitas';
 import { linhasKeys } from '../linhas.keys';
 
 export type LinhasDoTalhao = {
@@ -20,9 +20,15 @@ export type LinhasDoTalhao = {
   feitasPor: 'caminho' | 'andamento';
   /**
    * Quanto do talhão cada operação já cobriu (do servidor, pelo caminho real), para a legenda do painel. `ligada` =
-   * a operação está aparecendo no mapa (filtro). Vazio sem cobertura do talhão.
+   * a operação está aparecendo no mapa (filtro); `medido` falso = só há o rastro (falta a largura do implemento), sem
+   * porcentagem. Vazio sem cobertura do talhão.
    */
-  feitoPorOperacao: { operacao: OperacaoNoMapa; cobertaPct: number; ligada: boolean }[];
+  feitoPorOperacao: { operacao: OperacaoNoMapa; cobertaPct: number; ligada: boolean; medido: boolean }[];
+  /**
+   * O chão por onde as máquinas passaram, pintado (um conjunto de retângulos por operação ligada no filtro). Existe
+   * mesmo sem linha AB no talhão e sem largura de implemento (aí é só o rastro, mais fino). Vazio sem cobertura.
+   */
+  areaFeitaGeo: AreaFeita;
   /** reta = linha AB com passadas calculadas; curva = passadas prontas vindas da John Deere. */
   tipo: 'reta' | 'curva' | null;
   /** true quando a linha foi criada para este talhão; false quando é a padrão da fazenda. */
@@ -58,10 +64,20 @@ export function useLinhasDoTalhao(talhao: Talhao | null, larguraM: number | null
 
   // As passadas só são recalculadas quando muda o talhão ou as linhas, não a cada desenho da tela.
   const cobertura = useCoberturaDoTalhao(talhao?.id ?? null);
-  return useMemo(() => calcular(talhao, todas ?? [], larguraM && larguraM > 0 ? larguraM : LARGURA_SEM_MAQUINA_M, cobertura, mostrar), [talhao, todas, larguraM, cobertura, mostrar]);
+  const doTalhao = cobertura && talhao && cobertura.talhaoId === talhao.id ? cobertura : null;
+  const passadas = useMemo(() => calcular(talhao, todas ?? [], larguraM && larguraM > 0 ? larguraM : LARGURA_SEM_MAQUINA_M, doTalhao, mostrar), [talhao, todas, larguraM, doTalhao, mostrar]);
+  // A área feita e a legenda não dependem de o talhão ter linha: saem direto da cobertura.
+  return useMemo(
+    () => ({
+      ...passadas,
+      areaFeitaGeo: doTalhao ? areaFeita(doTalhao, (operacao) => mostrar?.operacoes[operacao] ?? true) : SEM_AREA,
+      feitoPorOperacao: (doTalhao?.porOperacao ?? []).map((p) => ({ operacao: p.operacao, cobertaPct: p.cobertaPct, ligada: mostrar?.operacoes[p.operacao] ?? true, medido: p.medido })),
+    }),
+    [passadas, doTalhao, mostrar],
+  );
 }
 
-const SEM_LINHAS: LinhasDoTalhao = { geo: { type: 'FeatureCollection', features: [] }, nome: null, direcaoGraus: null, tipo: null, propria: false, total: 0, feitas: 0, feitasPor: 'andamento', feitoPorOperacao: [] };
+const SEM_LINHAS: LinhasDoTalhao = { geo: { type: 'FeatureCollection', features: [] }, nome: null, direcaoGraus: null, tipo: null, propria: false, total: 0, feitas: 0, feitasPor: 'andamento', feitoPorOperacao: [], areaFeitaGeo: SEM_AREA };
 
 function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cobertura: CoberturaDoTalhao | null, mostrar: OQueMostrarDasPassadas | null): LinhasDoTalhao {
   const propria = talhao ? (todas.filter((l) => l.talhaoId === talhao.id).at(-1) ?? null) : null;
@@ -76,7 +92,8 @@ function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cober
   const passadas: number[][][] = curvas ?? trechos(gerarPassadas(talhao.contorno, a, b, larguraM));
   // Com o caminho real, cada passada é cortada onde a máquina já passou; sem ele, o percentual da operação, na ordem.
   const pelaOrdem = Math.round((passadas.length * (talhao.percentualFeito ?? 0)) / 100);
-  const doTalhao = cobertura && cobertura.talhaoId === talhao.id ? cobertura : null;
+  // Só a cobertura com ÁREA corta as passadas: o rastro sozinho (sem largura) não diz que a passada inteira foi feita.
+  const doTalhao = cobertura && cobertura.medido ? cobertura : null;
   // Por operação (cada uma na sua cor) quando o servidor separa; senão, tudo junto na cor da operação do talhão.
   const partes = doTalhao ? partesFeitas(passadas, doTalhao, talhao.operacao ?? 'nenhuma', mostrar) : null;
   const separadas = partes?.geral ?? null;
@@ -101,7 +118,8 @@ function calcular(talhao: Talhao | null, todas: Linha[], larguraM: number, cober
     total: passadas.length,
     feitas,
     feitasPor: separadas ? 'caminho' : 'andamento',
-    feitoPorOperacao: (doTalhao?.porOperacao ?? []).map((p) => ({ operacao: p.operacao, cobertaPct: p.cobertaPct, ligada: mostrar?.operacoes[p.operacao] ?? true })),
+    feitoPorOperacao: [],
+    areaFeitaGeo: SEM_AREA,
   };
 }
 
@@ -113,11 +131,11 @@ const ORDEM: OperacaoNoMapa[] = ['plantio', 'pulverizacao', 'colheita'];
  * Servidor que não separa por operação: um grupo só, na cor da operação do talhão.
  */
 function partesFeitas(passadas: number[][][], cobertura: CoberturaDoTalhao, operacaoDoTalhao: string, mostrar: OQueMostrarDasPassadas | null) {
-  if (cobertura.porOperacao.length === 0) {
+  if (cobertura.porOperacao.every((p) => !p.medido)) {
     const geral = separarPorCobertura(passadas, cobertura);
     return { geral, porOperacao: [{ operacao: operacaoDoTalhao, feitas: geral.feitas }] };
   }
-  const ligadas = cobertura.porOperacao.filter((p) => mostrar?.operacoes[p.operacao] ?? true).sort((a, b) => ORDEM.indexOf(a.operacao) - ORDEM.indexOf(b.operacao));
+  const ligadas = cobertura.porOperacao.filter((p) => p.medido && (mostrar?.operacoes[p.operacao] ?? true)).sort((a, b) => ORDEM.indexOf(a.operacao) - ORDEM.indexOf(b.operacao));
   const geral = separarPorCobertura(passadas, { ...cobertura, mapa: juntar(ligadas.map((p) => p.mapa)) });
   // Uma operação só: os trechos feitos são os do geral (não refaz a conta).
   const porOperacao = ligadas.length === 1 ? [{ operacao: ligadas[0]!.operacao as string, feitas: geral.feitas }] : ligadas.map((p) => ({ operacao: p.operacao as string, feitas: separarPorCobertura(passadas, { ...cobertura, mapa: p.mapa }).feitas }));

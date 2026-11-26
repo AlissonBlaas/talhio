@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
-import { metrosPorGrauDeLngDaGrade, unirCoberturas, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type ResumoFazendaExterno } from '@talhio/deere';
+import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, temArea, unirCoberturas, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type ResumoFazendaExterno } from '@talhio/deere';
 import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { ImportacoesRepository } from '../importacoes/importacoes.repository.js';
@@ -19,6 +19,8 @@ const DIAS_DA_COBERTURA = 184;
 /** A operação de cada passada sai do tipo da máquina (o trator também aduba: sem plano não dá para separar). */
 const OPERACAO_DA_CATEGORIA = { tractor: 'plantio', sprayer: 'pulverizacao', combine: 'colheita' } as const;
 const ORDEM_DAS_OPERACOES = ['plantio', 'pulverizacao', 'colheita'] as const;
+/** O desenho da área feita vai ao app reduzido a no máximo este tanto de células no lado maior (leve para o mapa). */
+const LADO_DO_DESENHO = 160;
 /** Um mapa de cobertura com a máquina e o dia dele, como o provedor entrega. */
 type DiaDeCobertura = MapaDeCobertura & { maquinaId: string; dia: string };
 const METROS_POR_GRAU = 111_320;
@@ -74,7 +76,7 @@ export class TalhoesService {
     const chave = `${orgId}/${talhaoId}`;
     const guardado = this.passados.get(chave);
     if (guardado && guardado.dia === hoje && guardado.ate > agora) return guardado.dado;
-    const dado = this.provedor.coberturaNoPeriodo!(orgId, diaNaFazenda(agora - (DIAS_DA_COBERTURA - 1) * 86_400_000), diaNaFazenda(agora - 86_400_000), ids).catch((erro) => {
+    const dado = this.provedor.coberturaNoPeriodo!(orgId, diaNaFazenda(agora - (DIAS_DA_COBERTURA - 1) * 86_400_000), diaNaFazenda(agora - 86_400_000), ids, true).catch((erro) => {
       this.passados.delete(chave);
       throw erro;
     });
@@ -92,34 +94,46 @@ export class TalhoesService {
     const hoje = diaNaFazenda(agora);
     const [passados, deHoje, maquinas] = await Promise.all([
       this.diasPassados(orgId, talhao.id, [...ids], hoje, agora),
-      this.provedor.coberturaNoPeriodo!(orgId, hoje, hoje, [...ids]),
+      // Com o rastro: talhão sem largura de implemento não tem área, mas tem por onde a máquina passou, para desenhar.
+      this.provedor.coberturaNoPeriodo!(orgId, hoje, hoje, [...ids], true),
       this.provedor.listarMaquinas(orgId).catch(() => []),
     ]);
     const dias = [...passados, ...deHoje].filter((c) => ids.has(c.talhaoId)).sort((a, b) => a.dia.localeCompare(b.dia));
-    const uniao = unirCoberturas(dias);
-    if (!uniao) return null;
-    // Por operação, pela máquina que passou. Só entram os dias da MESMA grade do mapa geral (contorno atual do talhão).
+    const tudo = unirCoberturas(dias);
+    if (!tudo) return null;
+    // Só os dias da MESMA grade (contorno atual do talhão). `medidos` têm largura conhecida: é deles que saem a
+    // porcentagem e o corte das passadas; o desenho usa todos, rastro incluído.
+    const naGrade = dias.filter((d) => d.celM === tudo.celM && d.colunas === tudo.colunas && d.linhas === tudo.linhas && d.lng0 === tudo.lng0 && d.lat0 === tudo.lat0);
+    const vazio = Buffer.alloc(Math.ceil((tudo.colunas * tudo.linhas) / 8)).toString('base64');
+    const medida = (lista: typeof naGrade) => unirCoberturas(lista.filter(temArea));
+    const geral = medida(naGrade);
+    const mini = miniaturaDaCobertura(tudo, LADO_DO_DESENHO);
+    // Por operação, pela máquina que passou.
     const categoria = new Map(maquinas.map((m) => [m.id, m.categoria]));
-    const naGrade = dias.filter((d) => d.celM === uniao.celM && d.colunas === uniao.colunas && d.linhas === uniao.linhas && d.lng0 === uniao.lng0 && d.lat0 === uniao.lat0);
     const porOperacao = ORDEM_DAS_OPERACOES.flatMap((operacao) => {
-      const parte = unirCoberturas(naGrade.filter((d) => OPERACAO_DA_CATEGORIA[categoria.get(d.maquinaId) ?? 'tractor'] === operacao));
-      return parte && parte.colunas === uniao.colunas && parte.linhas === uniao.linhas ? [{ operacao, cobertaPct: Math.round(parte.parteCoberta * 1000) / 10, desde: parte.desde, ate: parte.ate, mapa: parte.mapa }] : [];
+      const daOperacao = naGrade.filter((d) => OPERACAO_DA_CATEGORIA[categoria.get(d.maquinaId) ?? 'tractor'] === operacao);
+      const todas = unirCoberturas(daOperacao);
+      if (!todas) return [];
+      const comArea = medida(daOperacao);
+      return [{ operacao, medido: comArea !== null, cobertaPct: comArea ? Math.round(comArea.parteCoberta * 1000) / 10 : 0, desde: todas.desde, ate: todas.ate, mapa: comArea?.mapa ?? vazio, desenho: miniaturaDaCobertura(todas, LADO_DO_DESENHO).mapa }];
     });
     const anel = (talhao.contorno.coordinates[0] ?? []) as [number, number][];
     return {
       talhaoId: talhao.id,
-      desde: uniao.desde,
-      ate: uniao.ate,
+      desde: tudo.desde,
+      ate: tudo.ate,
       diasOlhados: DIAS_DA_COBERTURA,
-      celM: uniao.celM,
-      colunas: uniao.colunas,
-      linhas: uniao.linhas,
-      lng0: uniao.lng0,
-      lat0: uniao.lat0,
+      celM: tudo.celM,
+      colunas: tudo.colunas,
+      linhas: tudo.linhas,
+      lng0: tudo.lng0,
+      lat0: tudo.lat0,
       mPorLng: metrosPorGrauDeLngDaGrade(anel),
       mPorLat: METROS_POR_GRAU,
-      cobertaPct: Math.round(uniao.parteCoberta * 1000) / 10,
-      mapa: uniao.mapa,
+      medido: geral !== null,
+      cobertaPct: geral ? Math.round(geral.parteCoberta * 1000) / 10 : 0,
+      mapa: geral?.mapa ?? vazio,
+      miniatura: { celM: mini.celM, colunas: mini.colunas, linhas: mini.linhas },
       porOperacao,
     };
   }

@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional, Logger } from '@nestjs/common';
-import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, somarCoberturas, unirCoberturas, type AtividadeDiariaExterna, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type TalhaoExterno } from '@talhio/deere';
+import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, somarCoberturas, temArea, unirCoberturas, type AtividadeDiariaExterna, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type TalhaoExterno } from '@talhio/deere';
 import { DIAS_MAXIMOS_DO_INTERVALO, type Operacao, type Periodo, type Relatorio } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -241,9 +241,10 @@ export class RelatoriosService {
         const doRelatorio = new Set(maquinas.map((m) => m.id));
         const planosRecentes = (await this.planos.comecadosEntre(orgId, somarDias(fim, -PLANO_QUE_IMPORTA_DIAS), fim)).filter((p) => p.maquinaIds.some((id) => doRelatorio.has(id)));
         const desde = planosRecentes.reduce((menor, p) => (p.dataInicio < menor ? p.dataInicio : menor), inicio);
-        const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
-        const doFiltro = coberturas.filter((c) => doRelatorio.has(c.maquinaId));
-        coberturasDoPeriodo = doFiltro.filter((c) => c.dia >= inicio);
+        const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim, undefined, true).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
+        // O rastro (talhão sem largura de implemento) só entra no DESENHO dos talhões trabalhados; área e planos somam só o que tem largura.
+        coberturasDoPeriodo = coberturas.filter((c) => doRelatorio.has(c.maquinaId) && c.dia >= inicio);
+        const doFiltro = coberturas.filter((c) => doRelatorio.has(c.maquinaId) && temArea(c));
         talhoesDoProvedor = talhoes;
         const areaDe = new Map(talhoes.map((t) => [t.id, t.areaHa]));
         const nomeDe = new Map(talhoes.map((t) => [t.id, t.nome]));
@@ -350,8 +351,11 @@ export class RelatoriosService {
         .flatMap(([talhaoId, t]) => {
           const talhao = contornos.find((c) => c.id === talhaoId);
           if (!talhao || talhao.contorno.length < 3) return [];
-          const uniao = unirCoberturas(coberturasDoPeriodo.filter((c) => c.talhaoId === talhaoId).sort((a, b) => a.dia.localeCompare(b.dia)));
-          const mini = uniao ? miniaturaDaCobertura(uniao) : null;
+          const doTalhao = coberturasDoPeriodo.filter((c) => c.talhaoId === talhaoId).sort((a, b) => a.dia.localeCompare(b.dia));
+          // O desenho mostra por onde passaram (rastro incluído); a área só existe com largura conhecida.
+          const desenho = unirCoberturas(doTalhao);
+          const uniao = unirCoberturas(doTalhao.filter(temArea));
+          const mini = desenho ? miniaturaDaCobertura(desenho) : null;
           // No máximo 80 pontos no contorno: é um desenho pequeno.
           const passo = Math.max(1, Math.ceil(talhao.contorno.length / 80));
           return [
@@ -365,7 +369,7 @@ export class RelatoriosService {
               cobertaHa: uniao ? arredondar(talhao.areaHa * uniao.parteCoberta) : null,
               cobertaPct: uniao ? Math.round(uniao.parteCoberta * 100) : null,
               contorno: talhao.contorno.filter((_, i) => i % passo === 0),
-              miniatura: uniao && mini ? { lng0: uniao.lng0, lat0: uniao.lat0, lngPorCelula: mini.celM / metrosPorGrauDeLngDaGrade(talhao.contorno), latPorCelula: mini.celM / 111_320, colunas: mini.colunas, linhas: mini.linhas, mapa: mini.mapa } : null,
+              miniatura: desenho && mini ? { lng0: desenho.lng0, lat0: desenho.lat0, lngPorCelula: mini.celM / metrosPorGrauDeLngDaGrade(talhao.contorno), latPorCelula: mini.celM / 111_320, colunas: mini.colunas, linhas: mini.linhas, mapa: mini.mapa } : null,
             },
           ];
         })

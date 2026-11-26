@@ -123,11 +123,12 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
                   <View style={[styles.feitoCor, { backgroundColor: FEITO[p.operacao].cor }]} />
                   <Text style={styles.feitoNome}>{FEITO[p.operacao].rotulo}</Text>
                   <View style={styles.feitoTrilho}>
-                    <View style={[styles.barra, { width: `${Math.min(100, p.cobertaPct)}%`, backgroundColor: FEITO[p.operacao].cor }]} />
+                    <View style={[styles.barra, { width: `${p.medido ? Math.min(100, p.cobertaPct) : 0}%`, backgroundColor: FEITO[p.operacao].cor }]} />
                   </View>
-                  <Text style={styles.feitoPct}>{p.ligada ? `${Math.round(p.cobertaPct)}%` : 'oculto'}</Text>
+                  <Text style={styles.feitoPct}>{!p.ligada ? 'oculto' : p.medido ? `${Math.round(p.cobertaPct)}%` : 's/ medida'}</Text>
                 </View>
               ))}
+              {selecao.linhas.feitoPorOperacao.some((p) => !p.medido) ? <Text style={styles.feitoNota}>Sem medida: o mapa mostra por onde a máquina passou, mas falta a largura do implemento dela para calcular a área.</Text> : null}
             </View>
           ) : null}
           {selecao.linhas.direcaoGraus !== null ? (
@@ -262,7 +263,8 @@ const styles = StyleSheet.create({
   feitoCor: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: cores.passadaBorda },
   feitoNome: { width: 96, fontFamily: fontes.medio, fontSize: 13, color: cores.texto },
   feitoTrilho: { flex: 1, height: 8, borderRadius: 4, backgroundColor: cores.fundo, overflow: 'hidden' },
-  feitoPct: { width: 48, textAlign: 'right', fontFamily: fontes.semi, fontSize: 13, color: cores.texto },
+  feitoNota: { fontFamily: fontes.regular, fontSize: 11, lineHeight: 15, color: cores.textoSuave },
+  feitoPct: { width: 64, textAlign: 'right', fontFamily: fontes.semi, fontSize: 13, color: cores.texto },
   progresso: { gap: 6 },
   progressoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   progressoTitulo: { fontFamily: fontes.semi, fontSize: 14, lineHeight: 18, color: cores.texto },

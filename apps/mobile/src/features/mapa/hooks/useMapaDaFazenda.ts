@@ -121,6 +121,8 @@ export function useMapaDaFazenda() {
     rastrosGeo,
     paradasGeo,
     linhaGeo: linhas.geo,
+    /** O chão por onde as máquinas passaram no talhão selecionado (ou no da máquina selecionada). */
+    areaFeitaGeo: linhas.areaFeitaGeo,
     limites,
     rotulos,
     talhaoSelecionadoId: selecionado?.tipo === 'talhao' ? selecionado.id : null,

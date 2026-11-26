@@ -120,16 +120,36 @@ export const CoberturaDoTalhaoSchema = z.object({
   lat0: z.number(),
   mPorLng: z.number().positive(),
   mPorLat: z.number().positive(),
-  /** Parte do talhão coberta, em %. */
+  /**
+   * Há cobertura com ÁREA (largura do implemento conhecida)? Falso = só o rastro das máquinas: `cobertaPct` é 0 e
+   * `mapa` vem vazio, e o que existe para mostrar é o `desenho` de cada operação. API antiga não manda (vale true).
+   */
+  medido: z.boolean().default(true),
+  /** Parte do talhão coberta, em % (só o que tem área). */
   cobertaPct: z.number().min(0).max(100),
   mapa: z.string(),
+  /**
+   * A grade do `desenho` de cada operação: a mesma origem (`lng0`, `lat0`), com células de `celM` metros (maiores que
+   * as de `mapa`, para o desenho ficar leve). Nulo em API antiga.
+   */
+  miniatura: z.object({ celM: z.number().positive(), colunas: z.number().int().positive(), linhas: z.number().int().positive() }).nullable().default(null),
   /**
    * O mesmo chão separado por operação, pelo TIPO da máquina que passou: colheitadeira = colheita, pulverizador =
    * pulverização, trator = plantio (o trator também aduba; o Talhio não distingue os dois sem plano). Cada item tem o
    * mapa na MESMA grade. Só vêm as operações com alguma passada; API antiga não manda (vale `mapa`, tudo junto).
    */
   porOperacao: z
-    .array(z.object({ operacao: z.enum(['plantio', 'pulverizacao', 'colheita']), cobertaPct: z.number().min(0).max(100), desde: z.string(), ate: z.string(), mapa: z.string() }))
+    .array(z.object({
+        operacao: z.enum(['plantio', 'pulverizacao', 'colheita']),
+        /** Tem área (largura conhecida)? Falso = só o rastro: `cobertaPct` 0 e `mapa` vazio. */
+        medido: z.boolean().default(true),
+        cobertaPct: z.number().min(0).max(100),
+        desde: z.string(),
+        ate: z.string(),
+        mapa: z.string(),
+        /** Por onde as máquinas dessa operação passaram, rastro incluído, na grade de `miniatura` (um bit por célula, base64). */
+        desenho: z.string().nullable().default(null),
+      }))
     .default([]),
 });
 export type CoberturaDoTalhao = z.infer<typeof CoberturaDoTalhaoSchema>;
