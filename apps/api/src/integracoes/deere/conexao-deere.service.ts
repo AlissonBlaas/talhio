@@ -287,6 +287,7 @@ export class ConexaoDeereService {
       await consultar(`implementos${em}`, `${this.deere.equipamentosUrl}/equipment?organizationIds=${org}&categories=Implement&archived=false&itemLimit=10`, 'application/json');
       await consultar(`todos os equipamentos (sem filtro)${em}`, `${this.deere.equipamentosUrl}/equipment?organizationIds=${org}&itemLimit=10`, 'application/json', true);
       saida.push(...(await this.diagnosticarMaquinas(org, token, em)));
+      saida.push(await this.diagnosticarArquivos(org, token, em));
     }
     saida.push(await this.conferirAviso(orgId, token));
     // Quais avisos a John Deere oferece para este aplicativo (a lista dela, não a nossa suposição).
@@ -299,6 +300,33 @@ export class ConexaoDeereService {
       saida.push({ passo: 'tipos de aviso que a Deere oferece', status: 'sem resposta', total: null });
     }
     return saida;
+  }
+
+  /**
+   * Arquivos guardados na conta (Files API: os que os monitores mandaram e os que alguém subiu). Só conta por tipo e
+   * diz de quando são: é para saber SE existe o que ler (Setup com talhões, Doc com o que a máquina gravou) antes de
+   * construir a leitura. Nada é baixado. Sem o escopo `files` a John Deere responde 403 e o texto dela vai na nota.
+   */
+  private async diagnosticarArquivos(org: string, token: string, em: string): Promise<{ passo: string; status: number | string; total: number | null; nota?: string }> {
+    const passo = `arquivos da conta (Files)${em}`;
+    try {
+      const r = await this.http(`${this.deere.baseUrl}/organizations/${org}/files?itemLimit=100`, { headers: { Authorization: `Bearer ${token}`, Accept: ACEITA } });
+      if (!r.ok) return { passo, status: r.status, total: null, nota: (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300) || undefined };
+      type Arquivo = { type?: string; source?: string; createdTime?: string; status?: string };
+      const corpo = (await r.json()) as { total?: number; values?: Arquivo[] | { values?: Arquivo[] } };
+      // A documentação mostra a lista dentro de `values.values`; aceita as duas formas.
+      const lista = Array.isArray(corpo.values) ? corpo.values : (corpo.values?.values ?? []);
+      const porTipo = new Map<string, number>();
+      for (const a of lista) porTipo.set(a.type ?? '?', (porTipo.get(a.type ?? '?') ?? 0) + 1);
+      const datas = lista.map((a) => a.createdTime?.slice(0, 10)).filter((d): d is string => !!d).sort();
+      const total = typeof corpo.total === 'number' ? corpo.total : lista.length;
+      const nota = lista.length
+        ? `nos ${lista.length} primeiros: ${[...porTipo].map(([tipo, n]) => `${tipo} ${n}`).join(', ')}; de ${datas[0] ?? '?'} a ${datas[datas.length - 1] ?? '?'}`
+        : 'nenhum arquivo guardado na conta';
+      return { passo, status: r.status, total, nota };
+    } catch {
+      return { passo, status: 'sem resposta', total: null };
+    }
   }
 
   /**
