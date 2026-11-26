@@ -704,6 +704,20 @@ Backend (`apps/api/src`)
   ligada; a correção ainda não foi conferida em produção). A IA diz "ficou ligado X h", não "trabalhou". O diagnóstico
   da John Deere (Config) ganhou o passo "arquivos da conta (Files)": só conta por tipo; sem o escopo `files` vem 403.
   NADA disto foi testado no aparelho nem com a John Deere real.
+- Largura no painel do mapa, diesel por máquina, Shapefile e contorno cruzado (26/11, pedido do Alisson depois de ver o
+  agrônomo da Mangueira fechar o diesel máquina por máquina na mão). (1) `LarguraNoMapa` (feature `maquinas`, usada pelo
+  `PainelSelecao` do mapa): máquina sem largura mostra o aviso e o campo ali mesmo; o painel sobe com o teclado
+  (`useAlturaDoTeclado`). (2) `GET /v1/fechamento-diesel` e `/planilha` (`FechamentoDeDieselService`, contrato em
+  `packages/shared/src/diesel.ts`, até 62 dias): uma linha por máquina e dia; L/h e L/ha usam SÓ as horas e a área dos
+  dias COM litros (dia sem leitura fica nulo e fora da média, nunca zero). Planilha .csv com BOM, `;` e vírgula decimal.
+  Tela `FechamentoDeDieselScreen` (rota `/fechamento-diesel`), aberta pelo botão abaixo do `CartaoDiesel`. (3)
+  `lerShapefile` em `packages/deere/src/shapefile.ts` (zip ou arquivos soltos; `.prj` projetado = erro
+  `SHAPEFILE_EM_METROS`, não reprojetamos). Soma aos talhões existentes, como o KML. (4) `contornoSeCruza` em
+  `packages/shared/src/geo.ts`: a API recusa talhão desenhado (`CONTORNO_CRUZADO`) e a importação deixa o talhão de fora
+  e devolve em `recusados` (campo opcional do `ResultadoImportacaoSchema`). Talhões que JÁ existem cruzados não são
+  mexidos. (5) Busca do passado: `caminhoNoPeriodo` marca a máquina aberta (`naFrente`, 30 min) e empurra uma rodada
+  (no máximo uma a cada 45 s); `recuperarPassado` lê primeiro todos os dias dela e não roda duas vezes ao mesmo tempo na
+  mesma fazenda. Nada disso foi testado em aparelho nem com a conta real da John Deere.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

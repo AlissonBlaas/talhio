@@ -1,4 +1,5 @@
 import { pontasDoIntervalo, type Periodo } from '@talhio/shared';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -31,6 +32,7 @@ import { hojeIso, intervalo, intervaloPadrao, mover } from '../datas';
 import { indicadoresDe, rotuloDoPeriodo, textoParaCompartilhar } from '../textos';
 
 export function RelatoriosScreen() {
+  const router = useRouter();
   const alturaBarra = useAlturaDaBarra();
   const [periodo, setPeriodo] = useState<Periodo>('dia');
   // null = o período corrente (hoje, últimos 7 dias, mês atual); senão AAAA-MM-DD.
@@ -106,6 +108,10 @@ export function RelatoriosScreen() {
             </Surgir>
             <CartaoTalhoes key={`talhoes-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoDiesel key={`diesel-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
+            {/* A conta que se fazia na mão: cada máquina, dia a dia, com planilha para conferir e guardar. */}
+            <Pressable accessibilityRole="button" onPress={() => router.navigate('/fechamento-diesel')} style={[styles.botao, styles.botaoContorno]}>
+              <Text style={styles.botaoContornoTexto}>Diesel por máquina, dia a dia</Text>
+            </Pressable>
             <CartaoOperadores key={`operadores-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoTurnos key={`turnos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoPlanos key={`planos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />

@@ -1,4 +1,4 @@
-import { areaHaDoPoligono, type Poligono } from '@talhio/shared';
+import { areaHaDoPoligono, contornoSeCruza, type Poligono } from '@talhio/shared';
 import { useMemo, useState } from 'react';
 
 import { arredondarCanto } from '../arredondar';
@@ -43,6 +43,8 @@ export function useDesenhoTalhao() {
     geo,
     selecionado,
     areaHa: contorno ? areaHaDoPoligono(contorno) : 0,
+    /** A borda se atravessa (cantos tocados fora de ordem): a área sairia errada, então não dá para salvar assim. */
+    cruzado: cantos.length >= 4 && contornoSeCruza(cantos),
     /** O meio de cada lado, na ordem dos cantos: `meios[i]` fica entre o canto `i` e o seguinte. */
     meios,
     adicionar: (canto: Canto) => setCantos((atuais) => [...atuais, canto]),

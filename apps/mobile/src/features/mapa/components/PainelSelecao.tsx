@@ -3,12 +3,13 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { StatusPill } from '@/features/maquinas';
+import { LarguraNoMapa, StatusPill } from '@/features/maquinas';
 import { ArquivarTalhao, CriarNaDeere } from '@/features/talhoes';
 import { Icone } from '@/shared/components/Icone';
 import { hectares, horaDoDia, horasMinutos, minusculaInicial, siglaTalhao } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
 
+import { useAlturaDoTeclado } from '../hooks/useAlturaDoTeclado';
 import type { Selecao } from '../hooks/useMapaDaFazenda';
 
 /** As operações que o mapa pinta nas passadas feitas, com a MESMA cor da linha no mapa. */
@@ -38,8 +39,10 @@ type Props = {
 /** Painel inferior do mapa: legenda quando nada está selecionado, detalhes quando há seleção. */
 export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoLinhaAb, aoEditarTalhao }: Props) {
   const { bottom } = useSafeAreaInsets();
+  // Com o teclado aberto (largura do implemento), o painel sobe junto: senão o campo ficaria atrás do teclado.
+  const teclado = useAlturaDoTeclado();
   return (
-    <View style={[styles.painel, { paddingBottom: Math.max(bottom, 22) + 8 }]}>
+    <View style={[styles.painel, teclado > 0 ? { bottom: teclado, paddingBottom: 16 } : { paddingBottom: Math.max(bottom, 22) + 8 }]}>
       <View style={styles.alca} />
       {selecao === null ? (
         <View style={styles.bloco}>
@@ -78,6 +81,8 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
                   .filter(Boolean)
                   .join(' · ')}
           </Text>
+          {/* Sem largura a máquina não tem hectares: o aviso e o campo ficam aqui, antes de entrar nos detalhes. */}
+          <LarguraNoMapa key={selecao.maquina.id} maquina={selecao.maquina} />
           <Botao rotulo="Ver máquina" onPress={() => aoVerMaquina(selecao.maquina.id)} />
         </View>
       ) : (

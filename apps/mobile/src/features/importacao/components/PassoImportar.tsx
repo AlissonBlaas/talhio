@@ -4,9 +4,10 @@ import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { useImportarArquivos } from '../hooks/useImportarArquivos';
+import { TalhoesRecusados } from './TalhoesRecusados';
 
 const PASSOS = [
-  'Tenha os talhões em um arquivo .kml ou .kmz (Google Earth e outros programas de mapa), ou a pasta exportada para o monitor John Deere Geração 4 compactada em .zip.',
+  'Tenha os talhões em um arquivo .kml ou .kmz (Google Earth e outros programas de mapa), em Shapefile (o .zip que o Operations Center exporta, com .shp e .dbf), ou a pasta exportada para o monitor John Deere Geração 4 compactada em .zip.',
   'Deixe o arquivo no celular (Arquivos, WhatsApp ou e-mail).',
   'Toque em "Escolher arquivo" e selecione. KML entra junto com os talhões que já existem; a pasta do monitor substitui a importação anterior.',
 ];
@@ -25,6 +26,7 @@ export function PassoImportar() {
           <Text style={styles.sucessoTexto}>
             {resultado.fazendaNome} · {resultado.talhoes.length} {resultado.talhoes.length === 1 ? 'talhão' : 'talhões'} · {resultado.totalPassadas} linhas de plantio
           </Text>
+          <TalhoesRecusados recusados={resultado.recusados} />
         </View>
       ) : (
         PASSOS.map((passo, indice) => (

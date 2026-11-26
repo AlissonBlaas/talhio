@@ -10,3 +10,4 @@ export { useParadasDaMaquina, useParadasDasMaquinas, useRastrosDasMaquinas, type
 export { useMaquinas } from './hooks/useMaquinas';
 export { maquinasKeys } from './maquinas.keys';
 export { useMaquinasAoVivo } from './hooks/useMaquinasAoVivo';
+export { LarguraNoMapa } from './components/LarguraNoMapa';

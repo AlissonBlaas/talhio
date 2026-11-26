@@ -16,3 +16,4 @@ export * from './emojis';
 export * from './analise';
 export * from './notificacoes';
 export * from './ajustes';
+export * from './diesel';

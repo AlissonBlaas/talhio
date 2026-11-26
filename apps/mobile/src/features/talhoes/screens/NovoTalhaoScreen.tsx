@@ -134,12 +134,17 @@ export function NovoTalhaoScreen() {
   const limites = carregado?.limites ?? arredores(limitesDosTalhoes(talhoes.slice(0, 1))) ?? [oeste, sul, leste, norte];
 
   const nomeVazio = nome.trim() === '';
-  const erro = tentouSalvar && nomeVazio ? 'Dê um nome ao talhão' : (erroSalvar?.message ?? null);
+  // Contorno que se atravessa aparece na hora, sem esperar o "salvar": a área que a tela mostra já está errada.
+  const erro = desenho.cruzado
+    ? 'O contorno está cruzando a si mesmo. Arraste os cantos ou desfaça os últimos até a borda dar a volta sem se atravessar.'
+    : tentouSalvar && nomeVazio
+      ? 'Dê um nome ao talhão'
+      : (erroSalvar?.message ?? null);
 
   const salvar = () => {
     setTentouSalvar(true);
     const contorno = desenho.contorno;
-    if (nomeVazio || !contorno) return;
+    if (nomeVazio || !contorno || desenho.cruzado) return;
     const aoSalvar = {
       onSuccess: (talhao: { envioDeere?: 'enviado' | 'recusado' | 'nao-pedido' }) => {
         if (talhao.envioDeere !== 'recusado') return;

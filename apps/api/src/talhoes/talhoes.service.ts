@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, temArea, unirCoberturas, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type ResumoFazendaExterno } from '@talhio/deere';
-import { areaHaDoPoligono, EditarTalhaoSchema, NovoTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
+import { areaHaDoPoligono, contornoSeCruza, EditarTalhaoSchema, NovoTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { ImportacoesRepository } from '../importacoes/importacoes.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
@@ -328,6 +328,9 @@ export class TalhoesService {
     const ultimo = anel[anel.length - 1];
     // O contorno é sempre salvo fechado: o último ponto repete o primeiro.
     const fechado = primeiro && ultimo && (primeiro[0] !== ultimo[0] || primeiro[1] !== ultimo[1]) ? [...anel, primeiro] : anel;
+    if (contornoSeCruza(fechado as [number, number][])) {
+      throw new BadRequestException({ codigo: 'CONTORNO_CRUZADO', mensagem: 'O contorno está cruzando a si mesmo. Ajuste os cantos até a borda dar a volta sem se atravessar.' });
+    }
     const contorno = { type: 'Polygon' as const, coordinates: [fechado] };
     const areaHa = areaHaDoPoligono(contorno);
     if (areaHa < AREA_MINIMA_HA) {

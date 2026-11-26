@@ -15,5 +15,10 @@ export const ResultadoImportacaoSchema = z.object({
   talhoes: z.array(z.object({ id: z.string(), nome: z.string(), areaHa: z.number(), passadas: z.number().int().nonnegative() })),
   totalLinhas: z.number().int().nonnegative(),
   totalPassadas: z.number().int().nonnegative(),
+  /**
+   * Talhões do arquivo que NÃO entraram, com o motivo em uma frase (hoje: contorno que cruza a si mesmo). Ausente em
+   * servidor antigo.
+   */
+  recusados: z.array(z.object({ nome: z.string(), motivo: z.string() })).optional(),
 });
 export type ResultadoImportacao = z.infer<typeof ResultadoImportacaoSchema>;

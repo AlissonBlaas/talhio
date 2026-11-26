@@ -1166,7 +1166,23 @@ export class DeereProvedor implements ProvedorMaquinas {
    * e hectares. Vai aos poucos: no máximo `limite` leituras por chamada, para não sobrecarregar a Deere nem o
    * servidor. Dia em que a máquina nem ligou é fechado zerado, sem consultar. Hoje nunca entra (ainda está aberto).
    */
+  /** A máquina cujo histórico alguém está olhando: a busca do passado começa por ela (vale 30 min depois do último pedido). */
+  private readonly naFrente = new Map<string, { maquinaId: string; ate: number }>();
+  /** Fazendas com uma busca do passado em andamento: duas ao mesmo tempo leriam os mesmos dias em dobro. */
+  private readonly recuperando = new Set<string>();
+  private readonly ultimoEmpurrao = new Map<string, number>();
+
   async recuperarPassado(orgId: string, limite = 8, diasAtras = 45): Promise<{ fechados: number; faltam: number }> {
+    if (this.recuperando.has(orgId)) return { fechados: 0, faltam: 0 };
+    this.recuperando.add(orgId);
+    try {
+      return await this.recuperar(orgId, limite, diasAtras);
+    } finally {
+      this.recuperando.delete(orgId);
+    }
+  }
+
+  private async recuperar(orgId: string, limite: number, diasAtras: number): Promise<{ fechados: number; faltam: number }> {
     const diario = this.config.diario;
     if (!diario) return { fechados: 0, faltam: 0 };
     const incompletos = (await diario.incompletos?.(orgId).catch(() => new Set<string>())) ?? new Set<string>();
@@ -1183,8 +1199,16 @@ export class DeereProvedor implements ProvedorMaquinas {
     let fechados = 0;
     let lidos = 0;
     let faltam = 0;
-    for (const dia of dias) {
-      for (const m of maquinas) {
+    // A ordem do trabalho: primeiro TODOS os dias da máquina que alguém está olhando (se houver), depois o resto, do
+    // dia mais recente ao mais antigo. Sem isso, com seis máquinas, o histórico da que está na tela levava uma hora.
+    const frente = this.naFrente.get(orgId);
+    const preferida = frente && frente.ate > Date.now() ? maquinas.find((m) => m.id === frente.maquinaId) : undefined;
+    const pares: [string, (typeof maquinas)[number]][] = [
+      ...(preferida ? dias.map((dia): [string, (typeof maquinas)[number]] => [dia, preferida]) : []),
+      ...dias.flatMap((dia) => maquinas.filter((m) => m !== preferida).map((m): [string, (typeof maquinas)[number]] => [dia, m])),
+    ];
+    {
+      for (const [dia, m] of pares) {
         const completar = incompletos.has(`${m.id}|${dia}`);
         if (!m.telemetriaAtiva || (jaFechados.has(`${m.id}|${dia}`) && !completar) || this.semAcesso(orgId, m.id)) continue;
         if (lidos >= limite) {
@@ -1241,11 +1265,24 @@ export class DeereProvedor implements ProvedorMaquinas {
   async caminhoNoPeriodo(orgId: string, maquinaId: string, de: string, ate: string): Promise<{ dia: string; trechos: TrechoDoCaminho[] }[]> {
     const hoje = hojeNaFazenda();
     const guardados = ((await this.config.diario?.caminhos?.(orgId, maquinaId, de, ate).catch(() => [])) ?? []).filter((d) => d.dia !== hoje && d.trechos.length > 0);
+    this.passarNaFrente(orgId, maquinaId);
     if (hoje < de || hoje > ate) return guardados;
     void this.rastroDeHoje(orgId, maquinaId).catch(() => undefined);
     const emMemoria = this.caminhos.get(`${orgId}/${maquinaId}`);
     const deHoje = emMemoria?.dia === hoje ? simplificarCaminho(emMemoria.pontos) : [];
     return deHoje.length ? [...guardados, { dia: hoje, trechos: deHoje }] : guardados;
+  }
+
+  /**
+   * Alguém abriu o histórico desta máquina: a busca do passado passa a começar por ela e roda já uma vez, por trás
+   * (no máximo uma a cada 45 s por fazenda), em vez de esperar a rodada de 2 min. Com a tela aberta, os 45 dias da
+   * máquina entram em poucos minutos.
+   */
+  private passarNaFrente(orgId: string, maquinaId: string): void {
+    this.naFrente.set(orgId, { maquinaId, ate: Date.now() + 30 * 60_000 });
+    if (!this.config.diario || Date.now() - (this.ultimoEmpurrao.get(orgId) ?? 0) < 45_000) return;
+    this.ultimoEmpurrao.set(orgId, Date.now());
+    void this.recuperarPassado(orgId).catch(() => undefined);
   }
 
   /** Caminho de uma máquina num dia inteiro. Lido em 4 janelas de 6 h: um dia de trabalho passa de 5 mil pontos, o teto de uma leitura. */
@@ -1693,6 +1730,8 @@ export class DeereProvedor implements ProvedorMaquinas {
     for (const mapa of [this.guardados, this.ultimos, this.cacheRastro, this.ultimosRastros, this.caminhos, this.areasPeloCaminho, this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo, this.apelidosDeMaquina]) {
       for (const chave of [...mapa.keys()]) if (dela(chave)) mapa.delete(chave);
     }
+    this.naFrente.delete(orgId);
+    this.ultimoEmpurrao.delete(orgId);
   }
 
   /**

@@ -1002,6 +1002,36 @@ describe('formato atual do export e horas de motor ligado', () => {
     expect([...mapa]).toEqual([['1', '637795'], ['2', '5001']]);
   });
 
+  it('busca do passado: a máquina que alguém abriu no histórico passa na frente das outras', async () => {
+    const dia = (n: number) => new Date(Date.now() - 3 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
+    const guardados = new Map<string, any>();
+    const diario = {
+      buscar: async (_o: string, m: string, d: string) => guardados.get(`${m}|${d}`) ?? null,
+      fechados: async () => new Set(guardados.keys()),
+      guardar: async (_o: string, m: string, d: string, uso: any) => void guardados.set(`${m}|${d}`, uso),
+      caminhos: async () => [],
+    };
+    const http = (async (url: string) => {
+      let values: unknown[] = [];
+      if (url.includes('/equipment?')) values = ['m1', 'm2'].map((id) => ({ principalId: id, name: id, type: { name: 'Tractor' }, telematicsCapable: true }));
+      else if (url.includes('/hoursOfOperation')) values = [1, 2, 3].map((n) => ({ startDate: `${dia(n)}T12:00:00.000Z`, endDate: `${dia(n)}T14:00:00.000Z`, engineState: 1 }));
+      return new Response(JSON.stringify({ values }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, diario });
+
+    // Sem ninguém olhando: do dia mais recente ao mais antigo, uma máquina depois da outra.
+    expect(await provedor.recuperarPassado('org', 2, 3)).toEqual({ fechados: 2, faltam: 4 });
+    expect([...guardados.keys()].sort()).toEqual([`m1|${dia(1)}`, `m2|${dia(1)}`]);
+    // Alguém abre o histórico da m2: os dias dela vêm primeiro.
+    (provedor as any).naFrente.set('org', { maquinaId: 'm2', ate: Date.now() + 60_000 });
+    expect(await provedor.recuperarPassado('org', 2, 3)).toEqual({ fechados: 2, faltam: 2 });
+    expect([...guardados.keys()].filter((c) => c.startsWith('m2')).sort()).toEqual([`m2|${dia(3)}`, `m2|${dia(2)}`, `m2|${dia(1)}`]);
+    expect([...guardados.keys()].filter((c) => c.startsWith('m1'))).toEqual([`m1|${dia(1)}`]);
+    // Duas buscas ao mesmo tempo na mesma fazenda: a segunda não lê nada em dobro.
+    const [a, b] = await Promise.all([provedor.recuperarPassado('org', 8, 3), provedor.recuperarPassado('org', 8, 3)]);
+    expect(a.fechados + b.fechados).toBe(2);
+  });
+
   it('busca do passado: fecha os dias pelo caminho, aos poucos, e o relatório passa a ter hectares', async () => {
     const dia = (n: number) => new Date(Date.now() - 3 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
     const ontem = dia(1);

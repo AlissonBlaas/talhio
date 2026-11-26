@@ -13,3 +13,4 @@ export * from './medicoes-analise';
 export * from './alertas';
 export * from './cobertura';
 export * from './caminho';
+export * from './shapefile';
