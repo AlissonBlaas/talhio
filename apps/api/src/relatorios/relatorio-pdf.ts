@@ -135,7 +135,11 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   desenharMarca(doc, M, 30, 30);
   doc.font('titulo').fontSize(22).fillColor(COR.algodao).text('talhio', M + 40, 34, { lineBreak: false });
   doc.font('semi').fontSize(10).fillColor('#CFDCC9').text(TITULO_DO_PERIODO[r.periodo], M, 38, { width: largura, align: 'right' });
-  doc.font('titulo').fontSize(30).fillColor(COR.algodao).text(r.fazendaNome, M, 80, { width: largura, lineBreak: false, ellipsis: true });
+  // Nome comprido ("Granja Mangueira Agropecuária") não é cortado: a letra diminui até caber. Só abaixo de 16 entra "…".
+  doc.font('titulo');
+  let corpoDoNome = 30;
+  while (corpoDoNome > 16 && doc.fontSize(corpoDoNome).widthOfString(r.fazendaNome) > largura) corpoDoNome -= 1;
+  doc.fontSize(corpoDoNome).fillColor(COR.algodao).text(r.fazendaNome, M, 80 + (30 - corpoDoNome) * 0.6, { width: largura, lineBreak: false, ellipsis: true });
   const rotulo = rotuloDoPeriodoPdf(r);
   // Relatório só de algumas máquinas: o período divide a linha com a lista delas.
   const soMaquinas = r.soMaquinas ? ` · Só: ${r.soMaquinas.map((m) => m.nome).join(', ')}` : '';

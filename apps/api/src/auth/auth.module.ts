@@ -5,6 +5,9 @@ import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
 import { BloqueioService } from './bloqueio.service.js';
+import { EquipeController } from './equipe.controller.js';
+import { EquipeRepository } from './equipe.repository.js';
+import { EquipeService } from './equipe.service.js';
 import { SessoesRepository } from './sessoes.repository.js';
 import { TokenService } from './token.service.js';
 import { UsuariosRepository } from './usuarios.repository.js';
@@ -23,13 +26,15 @@ import { UsuariosRepository } from './usuarios.repository.js';
     }),
   ],
   exports: [TokenService],
-  controllers: [AuthController],
+  controllers: [AuthController, EquipeController],
   providers: [
     AuthService,
     TokenService,
     UsuariosRepository,
     SessoesRepository,
     BloqueioService,
+    EquipeRepository,
+    EquipeService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

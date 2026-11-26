@@ -14,7 +14,7 @@ const DURACAO_RENOVACAO_MS = 30 * 24 * 60 * 60 * 1000;
 /** Senha certa, mas a conta ainda não foi aprovada por nós. */
 const emAnalise = () => new ForbiddenException({ codigo: 'CONTA_AGUARDANDO_APROVACAO', mensagem: 'Seu cadastro está em análise. Vamos entrar em contato e avisar por e-mail quando a conta for ativada.' });
 
-const publico = ({ id, nome, email, orgId, papel }: UsuarioGuardado): Usuario => ({ id, nome, email, orgId, papel });
+const publico = ({ id, nome, email, orgId, papel, dono }: UsuarioGuardado): Usuario => ({ id, nome, email, orgId, papel, dono });
 
 @Injectable()
 export class AuthService {
@@ -109,7 +109,8 @@ export class AuthService {
     return publico(usuario);
   }
 
-  private async abrirSessao(usuario: UsuarioGuardado): Promise<Sessao> {
+  /** Pública para o convite aceito abrir a sessão da conta que acabou de nascer. */
+  async abrirSessao(usuario: UsuarioGuardado): Promise<Sessao> {
     return {
       tokenAcesso: await this.tokens.assinar({ usuarioId: usuario.id, orgId: usuario.orgId, papel: usuario.papel }),
       tokenRenovacao: await this.sessoes.criar(usuario.id, DURACAO_RENOVACAO_MS),

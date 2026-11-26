@@ -28,9 +28,28 @@ export const usuarios = pgTable(
     papel: text('papel', { enum: ['admin', 'leitura'] }).notNull().default('admin'),
     /** false = conta nova esperando a nossa aprovação: existe, mas não consegue entrar. */
     ativo: boolean('ativo').notNull().default(true),
+    /** Dono da fazenda (um por organização): o único que convida, remove e muda o acesso das pessoas. */
+    dono: boolean('dono').notNull().default(false),
     criadoEm: criadoEm(),
   },
   (t) => [index('usuarios_org_idx').on(t.orgId)],
+);
+
+/** Convites para entrar numa fazenda. Somem ao serem aceitos, cancelados ou vencidos. */
+export const convites = pgTable(
+  'convites',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id),
+    /** Sempre em minúsculas. A conta criada pelo convite usa este e-mail. */
+    email: text('email').notNull(),
+    papel: text('papel', { enum: ['admin', 'leitura'] }).notNull(),
+    /** SHA-256 do código. O código em si não fica no banco. */
+    codigoHash: text('codigo_hash').notNull().unique(),
+    expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('convites_org_idx').on(t.orgId)],
 );
 
 export const sessoes = pgTable(

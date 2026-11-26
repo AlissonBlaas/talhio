@@ -109,6 +109,10 @@ export function LoginScreen() {
           <Text style={styles.criarTexto}>Primeira vez aqui? Criar conta</Text>
         </Pressable>
 
+        <Pressable accessibilityRole="button" onPress={() => router.navigate('/convite')} style={styles.criar}>
+          <Text style={styles.criarTexto}>Tenho um convite</Text>
+        </Pressable>
+
         <Text style={styles.rodape}>Esqueceu a senha? Fale com o administrador da fazenda.</Text>
       </ScrollView>
     </KeyboardAvoidingView>

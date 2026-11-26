@@ -34,7 +34,7 @@ describe('AuthService', () => {
   it('entra com a senha certa e o token carrega usuário e organização', async () => {
     const { auth, tokens } = await montar();
     const sessao = await auth.entrar('admin@teste.com', 'senha-de-teste-1');
-    expect(sessao.usuario).toEqual({ id: 'u-admin', nome: 'Admin', email: 'admin@teste.com', orgId: 'org-demo', papel: 'admin' });
+    expect(sessao.usuario).toEqual({ id: 'u-admin', nome: 'Admin', email: 'admin@teste.com', orgId: 'org-demo', papel: 'admin', dono: true });
     expect(sessao).not.toHaveProperty('usuario.senhaHash');
     expect(await tokens.ler(sessao.tokenAcesso)).toEqual({ usuarioId: 'u-admin', orgId: 'org-demo', papel: 'admin' });
   });

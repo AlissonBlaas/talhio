@@ -44,8 +44,15 @@ export function ConfigScreen() {
           <Secao titulo="Conta">
             <Linha rotulo="Nome" valor={usuario?.nome ?? '—'} />
             <Linha rotulo="E-mail" valor={usuario?.email ?? '—'} />
-            <Linha rotulo="Acesso" valor={usuario ? PAPEL[usuario.papel] : '—'} ultima />
+            <Linha rotulo="Acesso" valor={usuario ? (usuario.dono ? 'Dono da fazenda' : PAPEL[usuario.papel]) : '—'} ultima />
           </Secao>
+
+          {admin ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push('/equipe')} style={styles.passos}>
+              <Text style={styles.passosTexto}>Pessoas da fazenda</Text>
+              <Text style={styles.passosApoio}>Cada pessoa com o seu login: convidar, mudar o acesso, remover</Text>
+            </Pressable>
+          ) : null}
 
           <Secao titulo="Relatórios">
             <PrecoDoDiesel />

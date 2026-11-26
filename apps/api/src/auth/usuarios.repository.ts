@@ -13,6 +13,7 @@ export interface UsuarioGuardado extends Usuario {
   senhaHash: string;
   /** false = esperando aprovação. */
   ativo: boolean;
+  dono: boolean;
 }
 
 const ID_ADMIN = 'u-admin';
@@ -30,6 +31,7 @@ export class UsuariosRepository implements OnModuleInit {
   /**
    * Garante a organização e o administrador definidos na configuração (ADMIN_EMAIL / ADMIN_SENHA).
    * A senha do .env vale a cada subida: é o jeito de recuperar o acesso enquanto não há "esqueci a senha".
+   * Ele nasce dono da fazenda; nas subidas seguintes a marca de dono não é mexida (a fazenda pode ter sido passada).
    */
   async onModuleInit(): Promise<void> {
     const { adminEmail, adminSenha, adminNome, orgId } = this.config;
@@ -37,7 +39,7 @@ export class UsuariosRepository implements OnModuleInit {
     await this.db.insert(organizacoes).values({ id: orgId, nome: 'Minha fazenda' }).onConflictDoNothing();
     await this.db
       .insert(usuarios)
-      .values({ id: ID_ADMIN, orgId, nome: adminNome, email: adminEmail, senhaHash, papel: 'admin', ativo: true })
+      .values({ id: ID_ADMIN, orgId, nome: adminNome, email: adminEmail, senhaHash, papel: 'admin', ativo: true, dono: true })
       .onConflictDoUpdate({ target: usuarios.id, set: { orgId, nome: adminNome, email: adminEmail, senhaHash, papel: 'admin', ativo: true } });
     this.hashDeIsca = await gerarHash('senha-que-ninguem-usa');
   }
@@ -58,7 +60,7 @@ export class UsuariosRepository implements OnModuleInit {
    */
   async criarContaNova(dados: { nome: string; fazenda: string; email: string; senhaHash: string; ativo: boolean }): Promise<UsuarioGuardado | null> {
     const orgId = `org-${randomUUID()}`;
-    const usuario: UsuarioGuardado = { id: `u-${randomUUID()}`, orgId, nome: dados.nome, email: dados.email, senhaHash: dados.senhaHash, papel: 'admin', ativo: dados.ativo };
+    const usuario: UsuarioGuardado = { id: `u-${randomUUID()}`, orgId, nome: dados.nome, email: dados.email, senhaHash: dados.senhaHash, papel: 'admin', ativo: dados.ativo, dono: true };
     try {
       await this.db.transaction(async (tx) => {
         await tx.insert(organizacoes).values({ id: orgId, nome: dados.fazenda });

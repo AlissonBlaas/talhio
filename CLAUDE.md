@@ -718,6 +718,23 @@ Backend (`apps/api/src`)
   mexidos. (5) Busca do passado: `caminhoNoPeriodo` marca a máquina aberta (`naFrente`, 30 min) e empurra uma rodada
   (no máximo uma a cada 45 s); `recuperarPassado` lê primeiro todos os dias dela e não roda duas vezes ao mesmo tempo na
   mesma fazenda. Nada disso foi testado em aparelho nem com a conta real da John Deere.
+- Pessoas da fazenda: dono, convites e um login por pessoa (26/11, pedido do Alisson: "em vez de todo mundo logar na
+  mesma conta"; o dono da granja convida o agrônomo e pode apagar a conta dele se sair). `usuarios.dono` (migração
+  0039, que marca como dono o admin mais antigo de cada fazenda) é uma MARCA, não um papel: o papel continua
+  `admin | leitura` porque builds antigos validam esse enum fechado; `Usuario.dono` é opcional no contrato. Tabela
+  `convites` (org, e-mail, papel, SHA-256 do código, vence em 7 dias; um por e-mail por fazenda). Tudo em
+  `apps/api/src/auth/equipe.*` (`/v1/equipe`): listar é de qualquer admin; convidar, cancelar, mudar papel, remover e
+  passar a fazenda são SÓ do dono, conferido no serviço pelo banco (a marca não vai no token). Passar a fazenda pede a
+  senha de quem passa; o antigo dono fica admin. Convite: código de 8 letras/números sem 0/O/1/I/L, mostrado UMA vez
+  (`ABCD-EFGH`); `POST /v1/equipe/convite/consultar` e `/aceitar` são públicas com limite apertado; aceitar cria a
+  conta já ativa (não passa pelo cadastro fechado nem pela nossa aprovação) e abre a sessão. E-mail é único no
+  sistema: quem já tem conta em outra fazenda precisa de outro e-mail (trocar de fazenda no app não existe). Remover
+  APAGA a linha do usuário (sessões e conversas com a IA vão em cascata) e `TokenService.cortar` invalida na hora os
+  tokens de acesso já emitidos (mapa em memória por usuário; claim `em` em ms; some se a API reinicia, aí vale o prazo
+  de 15 min). Mudar papel também corta, e a renovação já traz o papel novo. O canal ao vivo (websocket) já aberto não
+  é derrubado. App: feature `equipe` (`EquipeScreen`, rota `/equipe`, aberta em Config > "Pessoas da fazenda", só
+  admin) e `ConviteScreen` na feature `auth` (rota `/convite`, botão "Tenho um convite" no login). PDF do relatório: o
+  nome da fazenda na capa diminui a letra até caber (30 → 16) em vez de ser cortado. Nada disso testado em aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

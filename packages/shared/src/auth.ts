@@ -17,6 +17,8 @@ export const UsuarioSchema = z.object({
   orgId: z.string(),
   /** admin = pode tudo na fazenda; leitura = só consulta. */
   papel: z.enum(['admin', 'leitura']),
+  /** Dono da fazenda: o único que convida, remove e muda o acesso das pessoas. Ausente em API antiga. */
+  dono: z.boolean().optional(),
 });
 export type Usuario = z.infer<typeof UsuarioSchema>;
 

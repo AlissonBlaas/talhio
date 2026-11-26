@@ -74,11 +74,13 @@ export default function RootLayout() {
           <Stack.Screen name="importar" />
           <Stack.Screen name="onboarding" />
           <Stack.Screen name="config" />
+          <Stack.Screen name="equipe" />
           <Stack.Screen name="notificacoes" />
         </Stack.Protected>
         <Stack.Protected guard={!logado}>
           <Stack.Screen name="login" />
           <Stack.Screen name="cadastro" />
+          <Stack.Screen name="convite" />
         </Stack.Protected>
       </Stack>
     </QueryClientProvider>
