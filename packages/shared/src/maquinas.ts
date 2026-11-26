@@ -110,3 +110,19 @@ export type ManutencaoDaMaquina = z.infer<typeof ManutencaoDaMaquinaSchema>;
 export const FalhaRepetidaSchema = z.object({ texto: z.string(), vezes: z.number().int().positive(), ultimaEm: z.string(), severidade: z.enum(['alta', 'media', 'baixa']) });
 export const FalhasDaMaquinaSchema = z.object({ dias: z.number().int().positive(), falhas: z.array(FalhaRepetidaSchema) });
 export type FalhasDaMaquina = z.infer<typeof FalhasDaMaquinaSchema>;
+
+/** Quantos dias, no máximo, o histórico do caminho devolve de uma vez. */
+export const DIAS_MAXIMOS_DO_CAMINHO = 62;
+
+/**
+ * Por onde a máquina andou num período (o "Histórico de Localização"): um item por dia que tem caminho. Cada trecho é
+ * uma lista corrida de números, quatro por ponto: segundos desde 1970, longitude, latitude e km/h. Um trecho acaba
+ * onde a máquina ficou mais de 5 min sem mandar posição.
+ */
+export const CaminhoDaMaquinaSchema = z.object({
+  maquinaId: z.string(),
+  de: z.string(),
+  ate: z.string(),
+  dias: z.array(z.object({ dia: z.string(), trechos: z.array(z.array(z.number())) })),
+});
+export type CaminhoDaMaquina = z.infer<typeof CaminhoDaMaquinaSchema>;

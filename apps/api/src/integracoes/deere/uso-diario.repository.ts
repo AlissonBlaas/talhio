@@ -3,7 +3,7 @@ import { and, asc, eq, gt, gte, inArray, lte } from 'drizzle-orm';
 import type { ArmazemDeUso, CoberturaGuardada, UsoDoDiaGuardado } from '@talhio/deere';
 import type { Banco } from '../../banco/banco.js';
 import { BANCO } from '../../banco/banco.module.js';
-import { coberturaDiaria, usoDiario } from '../../banco/schema.js';
+import { caminhoDiario, coberturaDiaria, usoDiario } from '../../banco/schema.js';
 
 /** Quantos dias para trás a busca do passado relê na John Deere (o mesmo `diasAtras` de `recuperarPassado`). */
 const DIAS_QUE_DA_PARA_REFAZER = 45;
@@ -53,19 +53,40 @@ export class UsoDiarioRepository implements ArmazemDeUso {
   }
 
   /** Dias com caminho fechados antes de existirem turnos e cobertura: a busca do passado os completa. */
-  async incompletos(orgId: string): Promise<Set<string>> {
-    return new Set([...(await this.recentesDe(orgId))].filter(([, uso]) => uso.pontos > 0 && uso.porTurno == null).map(([chave]) => chave));
+  async incompletos(orgId: string, agora = Date.now()): Promise<Set<string>> {
+    // Também os dias com caminho que ainda não têm a LINHA guardada (`caminho_diario`), dentro do que a John Deere
+    // ainda devolve: fechados antes de o Talhio guardar o caminho. Cada um é relido uma vez (a releitura sempre grava
+    // a linha, mesmo vazia).
+    const desde = new Date(agora - 3 * 3_600_000 - DIAS_QUE_DA_PARA_REFAZER * 86_400_000).toISOString().slice(0, 10);
+    const comLinha = new Set(
+      (await this.db.select({ maquinaId: caminhoDiario.maquinaId, dia: caminhoDiario.dia }).from(caminhoDiario).where(and(eq(caminhoDiario.orgId, orgId), gte(caminhoDiario.dia, desde)))).map((l) => `${l.maquinaId}|${l.dia}`),
+    );
+    return new Set(
+      [...(await this.recentesDe(orgId))]
+        .filter(([chave, uso]) => uso.pontos > 0 && (uso.porTurno == null || ((chave.split('|')[1] ?? '') >= desde && !comLinha.has(chave))))
+        .map(([chave]) => chave),
+    );
   }
 
-  async guardar(orgId: string, maquinaId: string, dia: string, { cobertura, ...uso }: UsoDoDiaGuardado): Promise<void> {
+  async guardar(orgId: string, maquinaId: string, dia: string, { cobertura, caminho, ...uso }: UsoDoDiaGuardado): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx
         .insert(usoDiario)
         .values({ orgId, maquinaId, dia, ...uso, porTurno: uso.porTurno ?? null })
         .onConflictDoUpdate({ target: [usoDiario.orgId, usoDiario.maquinaId, usoDiario.dia], set: { ...uso, porTurno: uso.porTurno ?? null, fechadoEm: new Date() } });
-      // A cobertura do dia é trocada inteira: o que valia antes (outros talhões, outra largura) sai.
-      await tx.delete(coberturaDiaria).where(and(eq(coberturaDiaria.orgId, orgId), eq(coberturaDiaria.maquinaId, maquinaId), eq(coberturaDiaria.dia, dia)));
-      if (cobertura?.length) await tx.insert(coberturaDiaria).values(cobertura.map((c) => ({ orgId, maquinaId, dia, ...c })));
+      // A cobertura do dia é trocada inteira: o que valia antes (outros talhões, outra largura) sai. Sem cobertura no
+      // pedido (dia que a John Deere não devolve mais inteiro), a que estava guardada fica.
+      if (cobertura !== undefined) {
+        await tx.delete(coberturaDiaria).where(and(eq(coberturaDiaria.orgId, orgId), eq(coberturaDiaria.maquinaId, maquinaId), eq(coberturaDiaria.dia, dia)));
+        if (cobertura?.length) await tx.insert(coberturaDiaria).values(cobertura.map((c) => ({ orgId, maquinaId, dia, ...c })));
+      }
+      if (caminho !== undefined) {
+        const pontos = caminho.reduce((n, t) => n + t.length / 4, 0);
+        // Releitura que veio menor do que a guardada (a John Deere já cortou parte do dia) não troca a linha boa.
+        const [guardada] = await tx.select({ pontos: caminhoDiario.pontos }).from(caminhoDiario).where(and(eq(caminhoDiario.orgId, orgId), eq(caminhoDiario.maquinaId, maquinaId), eq(caminhoDiario.dia, dia)));
+        if (!guardada) await tx.insert(caminhoDiario).values({ orgId, maquinaId, dia, trechos: caminho, pontos });
+        else if (pontos >= guardada.pontos) await tx.update(caminhoDiario).set({ trechos: caminho, pontos }).where(and(eq(caminhoDiario.orgId, orgId), eq(caminhoDiario.maquinaId, maquinaId), eq(caminhoDiario.dia, dia)));
+      }
     });
     this.recentes.delete(orgId);
   }
@@ -80,6 +101,15 @@ export class UsoDiarioRepository implements ArmazemDeUso {
       .where(and(eq(coberturaDiaria.orgId, orgId), gte(coberturaDiaria.dia, de), lte(coberturaDiaria.dia, ate), ...(talhaoIds ? [inArray(coberturaDiaria.talhaoId, talhaoIds)] : [])))
       .orderBy(asc(coberturaDiaria.dia));
     return linhas.map(({ orgId: _org, ...c }) => c);
+  }
+
+  /** A linha guardada de uma máquina entre dois dias (inclusive), do mais antigo ao mais novo. */
+  async caminhos(orgId: string, maquinaId: string, de: string, ate: string): Promise<{ dia: string; trechos: number[][] }[]> {
+    return this.db
+      .select({ dia: caminhoDiario.dia, trechos: caminhoDiario.trechos })
+      .from(caminhoDiario)
+      .where(and(eq(caminhoDiario.orgId, orgId), eq(caminhoDiario.maquinaId, maquinaId), gte(caminhoDiario.dia, de), lte(caminhoDiario.dia, ate), gt(caminhoDiario.pontos, 0)))
+      .orderBy(asc(caminhoDiario.dia));
   }
 
   /** Trocou de organização na Deere, ou os talhões mudaram: os fechamentos são refeitos na próxima busca. */

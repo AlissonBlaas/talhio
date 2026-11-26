@@ -14,6 +14,8 @@ type Props = {
   ate: string;
   aoFechar: () => void;
   aoEscolher: (de: string, ate: string) => void;
+  /** Para usar o mesmo calendário fora do relatório (ex.: histórico do caminho da máquina). Sem isto, vale o do relatório. */
+  textos?: { titulo: string; botao: string; maximoDeDias: number };
 };
 
 const DIAS_DA_SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
@@ -41,17 +43,18 @@ function mudarMes(mes: string, passo: -1 | 1): string {
  * (em qualquer ordem). Dia depois de hoje não entra, e o período só vale até o máximo que o servidor aceita. A
  * escolha só passa para a tela ao tocar em "Ver relatório".
  */
-export function CalendarioDePeriodo({ aberto, de, ate, aoFechar, aoEscolher }: Props) {
+export function CalendarioDePeriodo({ aberto, de, ate, aoFechar, aoEscolher, textos }: Props) {
   return (
     <Modal visible={aberto} animationType="slide" presentationStyle="pageSheet" onRequestClose={aoFechar}>
       {/* Montado só enquanto aberto: cada abertura começa do período que está na tela. */}
-      {aberto ? <Folha de={de} ate={ate} aoFechar={aoFechar} aoEscolher={aoEscolher} /> : null}
+      {aberto ? <Folha de={de} ate={ate} aoFechar={aoFechar} aoEscolher={aoEscolher} textos={textos} /> : null}
     </Modal>
   );
 }
 
-function Folha({ de, ate, aoFechar, aoEscolher }: Omit<Props, 'aberto'>) {
+function Folha({ de, ate, aoFechar, aoEscolher, textos }: Omit<Props, 'aberto'>) {
   const { bottom } = useSafeAreaInsets();
+  const maximo = textos?.maximoDeDias ?? MAXIMO_DE_DIAS;
   const hoje = hojeIso();
   const [inicio, setInicio] = useState<string | null>(de);
   const [fim, setFim] = useState<string | null>(ate);
@@ -71,14 +74,14 @@ function Folha({ de, ate, aoFechar, aoEscolher }: Omit<Props, 'aberto'>) {
   };
 
   const dias = inicio && fim ? diasEntre(inicio, fim) : null;
-  const longo = dias !== null && dias > MAXIMO_DE_DIAS;
+  const longo = dias !== null && dias > maximo;
   const titulo = new Date(`${mes}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   const noMesAtual = mes >= hoje.slice(0, 7);
 
   return (
     <View style={[styles.folha, { paddingBottom: Math.max(bottom, 16) }]}>
       <View style={styles.topo}>
-        <Text style={styles.titulo}>Período do relatório</Text>
+        <Text style={styles.titulo}>{textos?.titulo ?? 'Período do relatório'}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={aoFechar} style={styles.redondo}>
           <Icone nome="fechar" cor={cores.texto} tamanho={18} espessura={2.2} />
         </Pressable>
@@ -86,7 +89,7 @@ function Folha({ de, ate, aoFechar, aoEscolher }: Omit<Props, 'aberto'>) {
 
       <Text style={styles.escolha}>{inicio ? `${dataCurta(inicio)}  até  ${fim ? dataCurta(fim) : '…'}` : 'Toque no primeiro dia'}</Text>
       <Text style={[styles.apoio, longo && styles.aviso]}>
-        {longo ? `O período pode ter até ${MAXIMO_DE_DIAS} dias. Este tem ${dias}.` : dias ? `${dias} ${dias === 1 ? 'dia' : 'dias'}, comparados com os ${dias === 1 ? 'do dia' : `${dias} dias`} logo antes.` : 'Agora toque no último dia.'}
+        {longo ? `O período pode ter até ${maximo} dias. Este tem ${dias}.` : dias ? (textos ? `${dias} ${dias === 1 ? 'dia' : 'dias'}.` : `${dias} ${dias === 1 ? 'dia' : 'dias'}, comparados com os ${dias === 1 ? 'do dia' : `${dias} dias`} logo antes.`) : 'Agora toque no último dia.'}
       </Text>
 
       <View style={styles.mes}>
@@ -140,7 +143,7 @@ function Folha({ de, ate, aoFechar, aoEscolher }: Omit<Props, 'aberto'>) {
         disabled={!inicio || !fim || longo}
         onPress={() => inicio && fim && aoEscolher(inicio, fim)}
         style={[styles.botao, (!inicio || !fim || longo) && styles.apagado]}>
-        <Text style={styles.botaoTexto}>Ver relatório</Text>
+        <Text style={styles.botaoTexto}>{textos?.botao ?? 'Ver relatório'}</Text>
       </Pressable>
     </View>
   );

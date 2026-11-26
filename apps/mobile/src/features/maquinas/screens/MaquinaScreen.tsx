@@ -75,6 +75,11 @@ export function MaquinaScreen() {
           ) : null}
 
           <MapaDaMaquina maquina={maquina} />
+          {/* O histórico de localização: por onde ela andou nos últimos dias, com a hora e a velocidade em cada lugar. */}
+          <Pressable accessibilityRole="button" onPress={() => router.navigate(`/caminho-da-maquina?id=${maquina.id}`)} style={styles.caminho}>
+            <Icone nome="calendario" cor={cores.texto} tamanho={18} espessura={2.2} />
+            <Text style={styles.caminhoTexto}>Ver por onde andou</Text>
+          </Pressable>
 
           <View style={styles.resumo}>
             <Resumo rotulo="Horas hoje" valor={horasMinutos(maquina.horasHoje)} />
@@ -147,6 +152,8 @@ function Resumo({ rotulo, valor }: { rotulo: string; valor: string }) {
 }
 
 const styles = StyleSheet.create({
+  caminho: { height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda },
+  caminhoTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.texto },
   tela: { flex: 1, backgroundColor: cores.fundo },
   topo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   redondo: { width: 44, height: 44, borderRadius: 22, backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda, alignItems: 'center', justifyContent: 'center' },

@@ -309,6 +309,23 @@ export const coberturaDiaria = pgTable(
   (t) => [primaryKey({ columns: [t.orgId, t.maquinaId, t.dia, t.talhaoId] })],
 );
 
+/**
+ * Por onde cada máquina andou em cada dia (o "Histórico de Localização" do Operations Center), já reduzido: cada trecho
+ * é uma lista corrida de números, quatro por ponto (segundos desde 1970, longitude, latitude, km/h). A John Deere só
+ * devolve o caminho de uns 45 dias; aqui ele fica guardado. `pontos` 0 = dia lido, sem caminho.
+ */
+export const caminhoDiario = pgTable(
+  'caminho_diario',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    maquinaId: text('maquina_id').notNull(),
+    dia: text('dia').notNull(),
+    trechos: jsonb('trechos').$type<number[][]>().notNull(),
+    pontos: integer('pontos').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.maquinaId, t.dia] })],
+);
+
 /** Fechamento do dia de cada máquina, calculado do caminho que ela fez (busca do passado). Um por máquina e dia. */
 export const usoDiario = pgTable(
   'uso_diario',

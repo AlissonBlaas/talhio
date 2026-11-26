@@ -681,6 +681,29 @@ Backend (`apps/api/src`)
   (talhão criado ou editado). Substitui o `limpar` nesses casos: o fechamento antigo fica valendo até o novo chegar.
   A releitura anda 8 leituras por rodada: talhão novo leva alguns minutos a horas para ganhar o passado, e só dos
   últimos 45 dias (a John Deere não devolve caminho mais antigo). NÃO testado no aparelho nem com dado real.
+- Histórico do caminho da máquina e horas do monitor (26/11, o Alisson, olhando o "Histórico de Localização" do Operations
+  Center: "por que a gente não pega esses dados se eles já têm?"). O Talhio já LIA esse caminho todo dia (Breadcrumbs),
+  calculava horas, área e cobertura e jogava a linha fora. Agora guarda: `simplificarCaminho` (`packages/deere/caminho.ts`:
+  trechos partidos onde há mais de 5 min sem posição, Douglas-Peucker de 3 m; quatro números por ponto: segundos desde
+  1970, lng, lat, km/h) grava na tabela `caminho_diario` (migração 0038; org + máquina + dia, `trechos` jsonb, `pontos`)
+  junto com o fechamento do dia (`UsoDoDiaGuardado.caminho`; lista vazia = dia lido sem caminho; releitura menor que a
+  guardada não troca a linha). `UsoDiarioRepository.incompletos` passou a incluir os dias dos últimos 45 com caminho e
+  SEM linha guardada: depois do deploy, a busca do passado relê tudo que a John Deere ainda devolve (8 leituras por
+  rodada; leva de minutos a horas). `guardar` sem `cobertura` no pedido não apaga mais a cobertura guardada.
+  `DeereProvedor.caminhoNoPeriodo` (dias guardados + hoje do caminho em memória) e `GET /v1/maquinas/:id/caminho?de=&ate=`
+  (`CaminhoDaMaquinaSchema`, até `DIAS_MAXIMOS_DO_CAMINHO` = 62 dias; sem datas, 7 dias). No app: tela da máquina >
+  "Ver por onde andou" abre `/caminho-da-maquina?id=` (`CaminhoDaMaquinaScreen`, `features/maquinas`): mapa com os
+  talhões e uma linha por dia (`CamadaRastros`, o `id` da linha é o dia), período pelo `CalendarioDePeriodo` (agora
+  exportado por `features/relatorios`, com `textos` para outro uso); tocar numa linha mostra dia, hora e velocidade
+  daquele lugar (`pontoMaisPerto`, `features/maquinas/caminho.ts`: interpola entre as pontas da reta; o alcance do toque
+  é medido na tela) e destaca o dia inteiro. A migração 0037 marca os últimos 45 dias para reler (rastro nos talhões).
+  HORAS: em `atividadeNoDia` de dia passado, quando existe a leitura do monitor (`combustivel_importado`, Machine
+  Measurements: trabalhando + marcha lenta + transporte), as horas e o tempo parado saem DELA; antes valia o maior entre
+  ela, a chave ligada (Hours of Operation) e o caminho, arredondado a 0,1 h por dia. Conferido com a IA da John Deere no
+  trator 24, outubro de 2026: combustível 9.658 L contra 9.657,67 L (bateu); horas 411,5 contra 408,91 (era a chave
+  ligada; a correção ainda não foi conferida em produção). A IA diz "ficou ligado X h", não "trabalhou". O diagnóstico
+  da John Deere (Config) ganhou o passo "arquivos da conta (Files)": só conta por tipo; sem o escopo `files` vem 403.
+  NADA disto foi testado no aparelho nem com a John Deere real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

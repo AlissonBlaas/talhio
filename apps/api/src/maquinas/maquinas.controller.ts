@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
-import { DiaSchema, LarguraDoImplementoSchema, ManutencaoDaMaquinaSchema, type ManutencaoDaMaquina, type AnaliseDaMaquina, type LarguraDoImplemento, type Maquina, type RastroDaMaquina } from '@talhio/shared';
+import { DiaSchema, LarguraDoImplementoSchema, ManutencaoDaMaquinaSchema, type ManutencaoDaMaquina, type AnaliseDaMaquina, type CaminhoDaMaquina, type LarguraDoImplemento, type Maquina, type RastroDaMaquina } from '@talhio/shared';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { MaquinasService } from './maquinas.service.js';
@@ -36,6 +36,17 @@ export class MaquinasController {
     @Query('ate', new ZodPipe(DiaSchema.optional())) ate?: string,
   ): Promise<AnaliseDaMaquina> {
     return this.maquinas.analise(orgId, id, de, ate);
+  }
+
+  /** Por onde a máquina andou de `?de=` a `?ate=` (AAAA-MM-DD, até 62 dias; sem datas, os últimos 7 dias). */
+  @Get(':id/caminho')
+  caminho(
+    @OrgAtual() orgId: string,
+    @Param('id', new ZodPipe(IdSchema)) id: string,
+    @Query('de', new ZodPipe(DiaSchema.optional())) de?: string,
+    @Query('ate', new ZodPipe(DiaSchema.optional())) ate?: string,
+  ): Promise<CaminhoDaMaquina> {
+    return this.maquinas.caminho(orgId, id, de, ate);
   }
 
   /** Largura do implemento que a máquina está puxando, em metros: entra na conta dos hectares. Só o administrador. */

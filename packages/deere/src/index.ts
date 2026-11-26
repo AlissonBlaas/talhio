@@ -12,3 +12,4 @@ export * from './medicoes';
 export * from './medicoes-analise';
 export * from './alertas';
 export * from './cobertura';
+export * from './caminho';

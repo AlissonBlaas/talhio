@@ -1041,6 +1041,9 @@ describe('formato atual do export e horas de motor ligado', () => {
     expect(guardados.get(`m1|${ontem}`).porTurno).toHaveLength(1);
     expect(guardados.get(`m1|${ontem}`).cobertura).toHaveLength(1);
     expect(guardados.get(`m1|${ontem}`).cobertura[0]).toMatchObject({ talhaoId: 'T1', larguraM: 0, repassadas: 0 });
+    // E a linha do caminho, reduzida, para o histórico da máquina no mapa.
+    expect(guardados.get(`m1|${ontem}`).caminho.length).toBeGreaterThan(0);
+    expect(guardados.get(`m1|${ontem}`).caminho[0].length % 4).toBe(0);
     // Dia fechado ANTES de existirem turnos e cobertura (tem caminho, não tem os dois): é relido uma vez para completar.
     const { porTurno: _turnos, cobertura: _cobertura, ...antigo } = guardados.get(`m1|${ontem}`);
     guardados.set(`m1|${ontem}`, antigo);

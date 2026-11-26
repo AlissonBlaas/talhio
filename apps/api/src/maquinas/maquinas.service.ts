@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { MaquinaExterna, PosicaoExterna, ProvedorMaquinas } from '@talhio/deere';
-import { turnoDaHora, type AnaliseDaMaquina, type Maquina, type StatusMaquina, type Talhao, type RastroDaMaquina } from '@talhio/shared';
+import { DIAS_MAXIMOS_DO_CAMINHO, turnoDaHora, type AnaliseDaMaquina, type CaminhoDaMaquina, type Maquina, type StatusMaquina, type Talhao, type RastroDaMaquina } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { paraTipoMaquina } from '../integracoes/deere/mapeadores.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -168,6 +168,19 @@ export class MaquinasService {
     if (dias > 30) throw new BadRequestException({ codigo: 'PERIODO_LONGO', mensagem: 'Escolha um período de até 30 dias.' });
     if (!this.provedor.analiseDaMaquina) return { maquinaId: id, de: inicio, ate: fim, grupos: [] };
     return this.provedor.analiseDaMaquina(orgId, id, inicio, fim);
+  }
+
+  /** Por onde a máquina andou de `de` a `ate` (AAAA-MM-DD; sem datas, os últimos 7 dias). Até 62 dias por pedido. */
+  async caminho(orgId: string, id: string, de?: string, ate?: string, agora: Date = new Date()): Promise<CaminhoDaMaquina> {
+    if (!(await this.provedor.listarMaquinas(orgId)).some((m) => m.id === id)) throw new NotFoundException({ codigo: 'MAQUINA_NAO_ENCONTRADA', mensagem: 'Máquina não encontrada' });
+    const hoje = diaLocal(agora);
+    const fim = ate ?? hoje;
+    const inicio = de ?? new Date(Date.parse(`${fim}T12:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
+    if (inicio > fim) throw new BadRequestException({ codigo: 'PERIODO_INVALIDO', mensagem: 'A data inicial é depois da final.' });
+    if (fim > hoje) throw new BadRequestException({ codigo: 'PERIODO_INVALIDO', mensagem: 'Não há dados de dias que ainda não aconteceram.' });
+    const dias = Math.round((Date.parse(`${fim}T12:00:00Z`) - Date.parse(`${inicio}T12:00:00Z`)) / 86_400_000) + 1;
+    if (dias > DIAS_MAXIMOS_DO_CAMINHO) throw new BadRequestException({ codigo: 'PERIODO_LONGO', mensagem: `Escolha um período de até ${DIAS_MAXIMOS_DO_CAMINHO} dias.` });
+    return { maquinaId: id, de: inicio, ate: fim, dias: (await this.provedor.caminhoNoPeriodo?.(orgId, id, inicio, fim)) ?? [] };
   }
 
   async buscar(orgId: string, id: string): Promise<Maquina> {

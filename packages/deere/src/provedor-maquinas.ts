@@ -47,6 +47,8 @@ export interface ProvedorMaquinas {
    */
   /** Chão coberto por talhão, máquina e dia, entre dois dias (ver `coberturaDoCaminho`). */
   coberturaNoPeriodo?(orgId: string, de: string, ate: string, talhaoIds?: string[], comRastro?: boolean): Promise<(import('./cobertura').CoberturaDoTalhao & { maquinaId: string; dia: string })[]>;
+  /** Por onde a máquina andou entre dois dias (ver `simplificarCaminho`): um item por dia que tem caminho. */
+  caminhoNoPeriodo?(orgId: string, maquinaId: string, de: string, ate: string): Promise<{ dia: string; trechos: number[][] }[]>;
   /** Tempo da máquina em cada talhão no dia (andando e parada), ou nulo se o dia ainda não foi fechado. */
   tempoPorTalhaoNoDia?(orgId: string, maquinaId: string, dia: string): Promise<{ talhaoId: string | null; nome: string; andandoH: number; paradoH: number }[] | null>;
   usoPorTurnoNoDia?(orgId: string, maquinaId: string, dia: string): Promise<{ turno: 'manha' | 'tarde' | 'noite'; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }[] | null>;

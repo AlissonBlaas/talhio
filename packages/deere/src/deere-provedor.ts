@@ -1,3 +1,4 @@
+import { simplificarCaminho, type TrechoDoCaminho } from './caminho';
 import { coberturaDoCaminho, temArea, type CoberturaDoTalhao } from './cobertura';
 import { ClienteDeere, DeereErro } from './deere-cliente';
 import { lerExportacao, resumoDoExport, type DiaDeMaquina } from './exportacao';
@@ -80,6 +81,11 @@ export interface UsoDoDiaGuardado {
   porTurno?: UsoDoTurno[] | null;
   /** O chão de cada talhão que a máquina cobriu no dia (ver `coberturaDoCaminho`). Ausente nos dias fechados antes de isso existir. */
   cobertura?: CoberturaDoTalhao[] | null;
+  /**
+   * O caminho do dia, reduzido (ver `simplificarCaminho`). Só na gravação: `buscar` não o devolve (é grande), quem lê
+   * é `caminhos`. Lista vazia = o dia foi lido e não há caminho; ausente = não mexer no que está guardado.
+   */
+  caminho?: TrechoDoCaminho[];
 }
 
 /** A cobertura de um talhão por uma máquina num dia. */
@@ -109,6 +115,8 @@ export interface ArmazemDeUso {
   incompletos?(orgId: string): Promise<Set<string>>;
   /** Coberturas guardadas da fazenda entre dois dias (inclusive), da mais antiga à mais nova. */
   coberturas?(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]>;
+  /** O caminho guardado de uma máquina entre dois dias (inclusive), do dia mais antigo ao mais novo. */
+  caminhos?(orgId: string, maquinaId: string, de: string, ate: string): Promise<{ dia: string; trechos: TrechoDoCaminho[] }[]>;
   /** Marca os fechamentos que ainda dá para refazer (últimos 45 dias) para a busca do passado RELER, sem apagar nada. */
   refazer?(orgId: string): Promise<void>;
   /** Apaga os fechamentos da fazenda, para serem refeitos (os talhões mudaram). */
@@ -1199,7 +1207,8 @@ export class DeereProvedor implements ProvedorMaquinas {
           const antigo = await diario.buscar(orgId, m.id, dia).catch(() => null);
           if (!antigo) continue;
           if (pontos.length < 2 || pontos.length < antigo.pontos * 0.9) {
-            await diario.guardar(orgId, m.id, dia, { ...antigo, porTurno: [] });
+            // O que veio do caminho é guardado mesmo assim (e marca o dia como lido, para não ser relido toda rodada).
+            await diario.guardar(orgId, m.id, dia, { ...antigo, porTurno: antigo.porTurno ?? [], caminho: simplificarCaminho(pontos) });
             continue;
           }
         }
@@ -1215,12 +1224,28 @@ export class DeereProvedor implements ProvedorMaquinas {
           pontos: pontos.length,
           porTurno: usoPorTurno(pontos, talhoes, larguras, larguraPorMaquina.get(m.id)),
           cobertura: coberturaDoCaminho(pontos, talhoes, larguras, larguraPorMaquina.get(m.id)),
+          caminho: simplificarCaminho(pontos),
         });
         fechados++;
       }
     }
     if (fechados || faltam) this.config.registrar?.(`busca do passado: ${fechados} dia(s) de máquina fechados agora (${lidos} lidos na Deere), faltam ${faltam}`);
     return { fechados, faltam };
+  }
+
+  /**
+   * Por onde a máquina andou entre dois dias (inclusive), um item por dia com caminho: os dias fechados vêm do que
+   * foi guardado; hoje vem do caminho em memória. É o "Histórico de Localização" do Operations Center, sem o limite
+   * de 45 dias dele para o que o Talhio já guardou.
+   */
+  async caminhoNoPeriodo(orgId: string, maquinaId: string, de: string, ate: string): Promise<{ dia: string; trechos: TrechoDoCaminho[] }[]> {
+    const hoje = hojeNaFazenda();
+    const guardados = ((await this.config.diario?.caminhos?.(orgId, maquinaId, de, ate).catch(() => [])) ?? []).filter((d) => d.dia !== hoje && d.trechos.length > 0);
+    if (hoje < de || hoje > ate) return guardados;
+    void this.rastroDeHoje(orgId, maquinaId).catch(() => undefined);
+    const emMemoria = this.caminhos.get(`${orgId}/${maquinaId}`);
+    const deHoje = emMemoria?.dia === hoje ? simplificarCaminho(emMemoria.pontos) : [];
+    return deHoje.length ? [...guardados, { dia: hoje, trechos: deHoje }] : guardados;
   }
 
   /** Caminho de uma máquina num dia inteiro. Lido em 4 janelas de 6 h: um dia de trabalho passa de 5 mil pontos, o teto de uma leitura. */

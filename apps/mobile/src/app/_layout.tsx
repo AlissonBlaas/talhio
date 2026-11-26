@@ -69,6 +69,7 @@ export default function RootLayout() {
           <Stack.Screen name="talhoes-arquivados" />
           <Stack.Screen name="ao-vivo" />
           <Stack.Screen name="maquina/[id]" />
+          <Stack.Screen name="caminho-da-maquina" />
           <Stack.Screen name="importar" />
           <Stack.Screen name="onboarding" />
           <Stack.Screen name="config" />

@@ -496,7 +496,8 @@ describe('a cobertura dos talhões no relatório', () => {
     // Fechar o mesmo dia de novo troca a cobertura inteira; o mapa fica na tabela própria.
     await repo.guardar('org-a', 'm1', '2026-11-08', { ...uso, cobertura: [c('t3')] });
     expect((await repo.coberturas('org-a', '2026-11-08', '2026-11-08')).map((x) => x.talhaoId)).toEqual(['t3']);
-    expect((await repo.incompletos('org-a')).size).toBe(0);
+    // Com turnos guardados não há o que completar (a linha do caminho só é cobrada dos últimos 45 dias: ver caminho.spec).
+    expect((await repo.incompletos('org-a', Date.parse('2027-06-01T12:00:00Z'))).size).toBe(0);
     await repo.limpar('org-a');
     expect(await repo.coberturas('org-a', '2026-11-01', '2026-11-30')).toEqual([]);
     expect(await repo.coberturas('org-b', '2026-11-01', '2026-11-30')).toHaveLength(1);
