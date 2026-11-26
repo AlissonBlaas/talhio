@@ -79,3 +79,39 @@ describe('tempoPorTalhao', () => {
     ]);
   });
 });
+
+describe('MaquinasService.passagensNosTalhoes', () => {
+  const montar = async () => {
+    const provedor = new FakeProvedor(() => AGORA);
+    const [m1, m2] = await provedor.listarMaquinas();
+    // O que o fechamento de cada dia guarda: tempo da máquina em cada talhão (nulo = dia ainda não lido).
+    const lido: Record<string, { talhaoId: string | null; nome: string; andandoH: number; paradoH: number }[]> = {
+      [`${m1!.id}|2026-11-07`]: [{ talhaoId: 't7', nome: 'Talhão 7', andandoH: 4.254, paradoH: 0.6 }, { talhaoId: null, nome: 'Fora', andandoH: 0.5, paradoH: 0 }],
+      [`${m1!.id}|2026-11-08`]: [{ talhaoId: 't9', nome: 'Várzea', andandoH: 0.01, paradoH: 0.01 }],
+      [`${m2!.id}|2026-11-08`]: [{ talhaoId: 't7', nome: 'Talhão 7', andandoH: 2, paradoH: 0 }],
+    };
+    Object.assign(provedor, { tempoPorTalhaoNoDia: async (_org: string, id: string, dia: string) => lido[`${id}|${dia}`] ?? null });
+    const modulo = await Test.createTestingModule({
+      providers: [MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, EscalaRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    return { service: modulo.get(MaquinasService), m1: m1!, m2: m2! };
+  };
+
+  it('diz, dia a dia, em que talhão cada máquina esteve; quem ficou menos de 3 min não entra', async () => {
+    const { service, m1, m2 } = await montar();
+    const r = await service.passagensNosTalhoes('org-demo', '2026-11-07', '2026-11-08', {}, AGORA);
+    expect(r.dias).toEqual([
+      { dia: '2026-11-07', passagens: [{ maquina: m1.nome, talhao: 'Talhão 7', horas: 4.25, paradoMin: 36 }, { maquina: m1.nome, talhao: 'Fora dos talhões', horas: 0.5, paradoMin: 0 }] },
+      { dia: '2026-11-08', passagens: [{ maquina: m2.nome, talhao: 'Talhão 7', horas: 2, paradoMin: 0 }] },
+    ]);
+    expect(r.diasDeMaquinaSemLeitura).toBeGreaterThan(0);
+  });
+
+  it('filtra por máquina e pelo nome do talhão, sem ligar para acento; recusa período longo e máquina de fora', async () => {
+    const { service, m2 } = await montar();
+    const doTalhao = await service.passagensNosTalhoes('org-demo', '2026-11-01', '2026-11-09', { talhao: 'talhao 7', maquinaIds: [m2.id] }, AGORA);
+    expect(doTalhao.dias).toEqual([{ dia: '2026-11-08', passagens: [{ maquina: m2.nome, talhao: 'Talhão 7', horas: 2, paradoMin: 0 }] }]);
+    await expect(service.passagensNosTalhoes('org-demo', '2026-09-01', '2026-11-09', {}, AGORA)).rejects.toMatchObject({ response: { codigo: 'PERIODO_LONGO' } });
+    await expect(service.passagensNosTalhoes('org-demo', '2026-11-08', '2026-11-08', { maquinaIds: ['nao-existe'] }, AGORA)).rejects.toMatchObject({ response: { codigo: 'MAQUINA_NAO_ENCONTRADA' } });
+  });
+});

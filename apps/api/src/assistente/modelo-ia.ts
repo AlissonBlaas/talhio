@@ -26,6 +26,8 @@ export interface Ferramentas {
   consultarHistoricoMensal?(pedido: unknown): Promise<unknown>;
   /** Todas as medições do Analisador da Máquina de uma máquina num período de até 30 dias. Devolve a análise ou `{ erro }`. */
   consultarAnaliseDaMaquina?(pedido: unknown): Promise<unknown>;
+  /** Em que talhões cada máquina esteve, dia a dia, num período de até 45 dias. Devolve as passagens ou `{ erro }`. */
+  consultarPassagensNosTalhoes?(pedido: unknown): Promise<unknown>;
   /** Faz uma conta (+ - * /) com números que já vieram dos dados ou da pergunta. Devolve o resultado ou `{ erro }`. */
   calcular?(pedido: unknown): Promise<unknown>;
   /** ENVIA o PDF de um relatório ao grupo do WhatsApp da fazenda. É a única ferramenta que age; só existe quando quem pergunta pode enviar. Devolve `{ enviado, grupo }` ou `{ erro }`. */
@@ -83,6 +85,22 @@ const FERRAMENTA_ANALISE = {
   },
 };
 
+const FERRAMENTA_PASSAGENS = {
+  name: 'consultar_passagens_nos_talhoes',
+  description:
+    'Diz em que talhões cada máquina esteve, DIA A DIA, num período de até 45 dias: para cada dia, a máquina, o talhão, as horas andando dentro dele e os minutos parada nele. Vem do caminho real da máquina. Use para "que dia o trator 24 passou no talhão X", "em que talhões o trator esteve ontem", "quais máquinas passaram no talhão X este mês", "quando foi a última vez que alguém entrou no talhão X". "Fora dos talhões" é o tempo fora de qualquer contorno cadastrado. Dia que não aparece = ninguém ficou 3 min ou mais em talhão nenhum (ou o dia ainda não foi lido: veja diasDeMaquinaSemLeitura).',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      de: { type: 'string', description: 'Primeiro dia, AAAA-MM-DD.' },
+      ate: { type: 'string', description: 'Último dia, AAAA-MM-DD (no máximo 45 dias depois de `de`). Sem ele vale o mesmo dia de `de`.' },
+      maquinas: { type: 'array', items: { type: 'string' }, description: 'Opcional: ids das máquinas (campo "id" nos DADOS). Sem ele, todas.' },
+      talhao: { type: 'string', description: 'Opcional: nome (ou parte do nome) do talhão, para trazer só as passagens nele.' },
+    },
+    required: ['de'],
+  },
+};
+
 const FERRAMENTA_CALCULAR = {
   name: 'calcular',
   description:
@@ -116,11 +134,12 @@ const FERRAMENTA_ENVIAR = {
 
 /** As ferramentas que o servidor oferece nesta resposta e quem atende cada uma. */
 function ferramentasOferecidas(ferramentas: Ferramentas) {
-  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
+  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_PASSAGENS | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
     { definicao: FERRAMENTA_RELATORIO, atender: (p) => ferramentas.consultarRelatorio(p) },
   ];
   if (ferramentas.consultarHistoricoMensal) lista.push({ definicao: FERRAMENTA_HISTORICO, atender: (p) => ferramentas.consultarHistoricoMensal!(p) });
   if (ferramentas.consultarAnaliseDaMaquina) lista.push({ definicao: FERRAMENTA_ANALISE, atender: (p) => ferramentas.consultarAnaliseDaMaquina!(p) });
+  if (ferramentas.consultarPassagensNosTalhoes) lista.push({ definicao: FERRAMENTA_PASSAGENS, atender: (p) => ferramentas.consultarPassagensNosTalhoes!(p) });
   if (ferramentas.calcular) lista.push({ definicao: FERRAMENTA_CALCULAR, atender: (p) => ferramentas.calcular!(p) });
   if (ferramentas.enviarRelatorioAoGrupo) lista.push({ definicao: FERRAMENTA_ENVIAR, atender: (p) => ferramentas.enviarRelatorioAoGrupo!(p) });
   return lista;

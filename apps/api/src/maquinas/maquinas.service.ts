@@ -183,6 +183,45 @@ export class MaquinasService {
     return { maquinaId: id, de: inicio, ate: fim, dias: (await this.provedor.caminhoNoPeriodo?.(orgId, id, inicio, fim)) ?? [] };
   }
 
+  /**
+   * Em que talhões cada máquina esteve, dia a dia, de `de` a `ate` (até 45 dias): horas andando dentro do talhão e
+   * minutos parada nele. Vem do caminho da máquina (o fechamento de cada dia; hoje, do caminho em memória). Só entra
+   * quem ficou 3 min ou mais. "Fora dos talhões" é o tempo fora de qualquer contorno cadastrado. É a resposta para
+   * "que dia o trator passou no talhão tal" e "onde o trator esteve no dia tal".
+   */
+  async passagensNosTalhoes(orgId: string, de: string, ate: string, filtro: { maquinaIds?: string[]; talhao?: string } = {}, agora: Date = new Date()) {
+    const hoje = diaLocal(agora);
+    if (de > ate) throw new BadRequestException({ codigo: 'PERIODO_INVALIDO', mensagem: 'A data inicial é depois da final.' });
+    if (ate > hoje) throw new BadRequestException({ codigo: 'PERIODO_INVALIDO', mensagem: 'Não há dados de dias que ainda não aconteceram.' });
+    const total = Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86_400_000) + 1;
+    if (total > 45) throw new BadRequestException({ codigo: 'PERIODO_LONGO', mensagem: 'Escolha um período de até 45 dias.' });
+    const maquinas = (await this.provedor.listarMaquinas(orgId)).filter((m) => !filtro.maquinaIds || filtro.maquinaIds.includes(m.id));
+    if (filtro.maquinaIds && maquinas.length === 0) throw new NotFoundException({ codigo: 'MAQUINA_NAO_ENCONTRADA', mensagem: 'Máquina não encontrada' });
+    const simples = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const procurado = filtro.talhao ? simples(filtro.talhao) : null;
+    const ler = this.provedor.tempoPorTalhaoNoDia?.bind(this.provedor);
+    const dias: { dia: string; passagens: { maquina: string; talhao: string; horas: number; paradoMin: number }[] }[] = [];
+    let diasDeMaquinaSemLeitura = 0;
+    for (let i = 0; i < total; i++) {
+      const dia = new Date(Date.parse(`${de}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10);
+      const passagens: { maquina: string; talhao: string; horas: number; paradoMin: number }[] = [];
+      for (const m of maquinas) {
+        const lido = ler ? await ler(orgId, m.id, dia).catch(() => null) : null;
+        if (!lido) {
+          diasDeMaquinaSemLeitura++;
+          continue;
+        }
+        for (const t of lido) {
+          if (t.andandoH + t.paradoH < 0.05) continue;
+          if (procurado && !simples(t.nome).includes(procurado)) continue;
+          passagens.push({ maquina: m.nome, talhao: t.talhaoId === null ? 'Fora dos talhões' : t.nome, horas: Math.round(t.andandoH * 100) / 100, paradoMin: Math.round(t.paradoH * 60) });
+        }
+      }
+      if (passagens.length) dias.push({ dia, passagens });
+    }
+    return { de, ate, dias, diasDeMaquinaSemLeitura };
+  }
+
   async buscar(orgId: string, id: string): Promise<Maquina> {
     const maquina = (await this.listar(orgId)).find((m) => m.id === id);
     if (!maquina) throw new NotFoundException({ codigo: 'MAQUINA_NAO_ENCONTRADA', mensagem: 'Máquina não encontrada' });

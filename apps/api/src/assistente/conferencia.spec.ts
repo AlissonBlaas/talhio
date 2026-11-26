@@ -160,3 +160,25 @@ describe('conversa de continuação e jeito de falar do campo', () => {
     expect(conferirResposta('Foram 9,9 L.', { ...base, pergunta: 'E os 7,3 L?', ditoPelaPessoa: ['E os 7,3 L?'] })).not.toEqual([]);
   });
 });
+
+describe('passagens nos talhões, dia a dia', () => {
+  const PASSAGENS = {
+    de: '2026-11-10',
+    ate: '2026-11-12',
+    dias: [
+      { dia: '2026-11-10', passagens: [{ maquina: '8270R - 23', talhao: 'Talhão 3', horas: 4.25, paradoMin: 36 }] },
+      { dia: '2026-11-12', passagens: [{ maquina: '8270R - 23', talhao: 'Talhão 3', horas: 2.1, paradoMin: 12 }, { maquina: '8270R - 29', talhao: 'Fora dos talhões', horas: 1.3, paradoMin: 0 }] },
+    ],
+    diasDeMaquinaSemLeitura: 2,
+  };
+  const conferirPassagens = (resposta: string, pergunta: string) => conferirResposta(resposta, { dados: [RETRATO, PASSAGENS], textos: [pergunta], pergunta, hoje: HOJE });
+
+  it('aceita a tabela com o dia, a máquina e o talhão certos', () => {
+    const tabela = ['| Dia | Máquina | Talhão | Horas |', '|---|---|---|---|', '| 10/11 | 8270R - 23 | Talhão 3 | 4,25 h |', '| 12/11 | 8270R - 23 | Talhão 3 | 2,1 h |'].join('\n');
+    expect(conferirPassagens(`O 8270R - 23 esteve no Talhão 3 em dois dias.\n\n${tabela}`, 'Que dias o trator 23 passou no talhão 3?')).toEqual([]);
+  });
+
+  it('recusa as horas de uma máquina ditas como de outra', () => {
+    expect(conferirPassagens('O 8270R - 29 ficou 4,25 h no Talhão 3 em 10/11.', 'E o trator 29?')).not.toEqual([]);
+  });
+});

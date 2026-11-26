@@ -285,6 +285,7 @@ export class AssistenteService {
     const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), de: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
     const PedidoDeHistorico = z.object({ meses: z.number().int().min(1).max(24).optional() });
     const PedidoDeAnalise = z.object({ maquina: z.string().min(1).max(100), de: DiaSchema, ate: DiaSchema.optional() });
+    const PedidoDePassagens = z.object({ de: DiaSchema, ate: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional(), talhao: z.string().min(1).max(100).optional() });
     // Par { valor, anterior } sai com diferença e variação prontas; e todo resultado é anotado para a conferência.
     const entregar = async (resultado: Promise<unknown>) => {
       const pronto = comVariacoes(await resultado);
@@ -312,8 +313,14 @@ export class AssistenteService {
         if (analise.grupos.length === 0) return { ...base, medicoes: [], aviso: 'A máquina não tem medições nesse período (sem telemetria ou não reportou).' };
         return { ...base, medicoes: analise.grupos.flatMap((g) => g.itens.map(({ id: _id, nome, ...item }) => ({ grupo: g.nome, medicao: nome, ...item }))) };
       },
+      consultarPassagensNosTalhoes: async (pedido) => {
+        const lido = PedidoDePassagens.safeParse(pedido);
+        if (!lido.success) return { erro: 'Pedido inválido: informe de (AAAA-MM-DD); ate, maquinas (lista de ids) e talhao (nome) são opcionais.' };
+        return this.maquinas.passagensNosTalhoes(orgId, lido.data.de, lido.data.ate ?? lido.data.de, { maquinaIds: lido.data.maquinas, talhao: lido.data.talhao }, agora);
+      },
     };
     return {
+      consultarPassagensNosTalhoes: (pedido) => entregar(consultas.consultarPassagensNosTalhoes(pedido)),
       consultarRelatorio: (pedido) => entregar(consultas.consultarRelatorio(pedido)),
       consultarHistoricoMensal: (pedido) => entregar(consultas.consultarHistoricoMensal(pedido)),
       consultarAnaliseDaMaquina: (pedido) => entregar(consultas.consultarAnaliseDaMaquina(pedido)),
