@@ -70,11 +70,12 @@ export function MenuDaConta({ aberto, aoFechar }: { aberto: boolean; aoFechar: (
             <Text style={styles.email} numberOfLines={1}>
               {usuario?.email ?? ''}
             </Text>
-            {usuario ? <Text style={styles.papel}>{PAPEL[usuario.papel]}</Text> : null}
+            {usuario ? <Text style={styles.papel}>{usuario.dono ? 'Dono da fazenda' : PAPEL[usuario.papel]}</Text> : null}
           </View>
         </View>
 
         <View style={styles.itens}>
+          {usuario?.papel === 'admin' ? <Item icone="pessoas" rotulo="Pessoas da fazenda" apoio="Convidar, mudar o acesso, remover" aoTocar={ir(() => router.navigate('/equipe'))} /> : null}
           <Item icone="ajustes" rotulo="Configurações" apoio="Conta e conexão com a John Deere" aoTocar={ir(() => router.navigate('/config'))} />
         </View>
 

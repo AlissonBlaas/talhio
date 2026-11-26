@@ -133,6 +133,14 @@ const DESENHOS = {
       <Path d="M17 16h6" />
     </>
   ),
+  pessoas: (
+    <>
+      <Circle cx={9} cy={8} r={3.5} />
+      <Path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+      <Path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
+      <Path d="M18.5 14.2A6.5 6.5 0 0 1 21.5 20" />
+    </>
+  ),
   voltar: <Path d="m15 18-6-6 6-6" />,
   confere: <Path d="M20 6 9 17l-5-5" />,
   fechar: (

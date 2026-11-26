@@ -732,7 +732,7 @@ Backend (`apps/api/src`)
   APAGA a linha do usuário (sessões e conversas com a IA vão em cascata) e `TokenService.cortar` invalida na hora os
   tokens de acesso já emitidos (mapa em memória por usuário; claim `em` em ms; some se a API reinicia, aí vale o prazo
   de 15 min). Mudar papel também corta, e a renovação já traz o papel novo. O canal ao vivo (websocket) já aberto não
-  é derrubado. App: feature `equipe` (`EquipeScreen`, rota `/equipe`, aberta em Config > "Pessoas da fazenda", só
+  é derrubado. App: feature `equipe` (`EquipeScreen`, rota `/equipe`, aberta pelo menu lateral da conta (`MenuDaConta`), só
   admin) e `ConviteScreen` na feature `auth` (rota `/convite`, botão "Tenho um convite" no login). PDF do relatório: o
   nome da fazenda na capa diminui a letra até caber (30 → 16) em vez de ser cortado. Nada disso testado em aparelho.
 
