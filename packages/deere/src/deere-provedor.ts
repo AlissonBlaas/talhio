@@ -935,8 +935,17 @@ export class DeereProvedor implements ProvedorMaquinas {
       // caminho só existe desde que o Talhio acompanha a fazenda. As horas de motor e o tempo ocioso do Analisador da
       // Máquina (a mesma leitura dos litros) completam o que faltar, para o relatório de outros meses não vir zerado.
       if (dia !== hojeNaFazenda() && lido && !lido.estimado && (lido.horasMotor ?? 0) > 0) {
-        if (atividade.horas === 0) atividade.horas = Math.round((lido.horasMotor ?? 0) * 10) / 10;
-        if (!temFechamento && atividade.paradoMin === 0 && (lido.ociosoH ?? 0) > 0) atividade.paradoMin = Math.round((lido.ociosoH ?? 0) * 60);
+        if (lido.doMonitor) {
+          // Leitura do Analisador da Máquina (trabalhando + marcha lenta + transporte, a conta do monitor e do
+          // Operations Center): é ELA que vale como horas do dia, junto com os litros da mesma leitura. Antes entrava o
+          // maior entre ela, a chave ligada (Hours of Operation) e o caminho, cada um arredondado a 0,1 h por dia: num
+          // mês isso somou 411,5 h onde a John Deere mostra 408,91 h (trator 24, outubro de 2026).
+          atividade.horas = Math.round((lido.horasMotor ?? 0) * 100) / 100;
+          if (typeof lido.ociosoH === 'number') atividade.paradoMin = Math.min(Math.round(lido.ociosoH * 60), Math.round(atividade.horas * 60));
+        } else {
+          if (atividade.horas === 0) atividade.horas = Math.round((lido.horasMotor ?? 0) * 10) / 10;
+          if (!temFechamento && atividade.paradoMin === 0 && (lido.ociosoH ?? 0) > 0) atividade.paradoMin = Math.round((lido.ociosoH ?? 0) * 60);
+        }
       }
       if (lido?.estimado && atividade.combustivelL > 0) atividade.combustivelEstimado = true;
       if (lido?.desde && atividade.combustivelL > 0) atividade.combustivelDesde = lido.desde;
@@ -1399,14 +1408,14 @@ export class DeereProvedor implements ProvedorMaquinas {
    * A estimativa pela queda do tanque só entra se `combustivelPeloTanque` estiver ligado, e sai marcada como `estimado`
    * (o relatório avisa que aquele número não é o do motor).
    */
-  private async litrosDoDia(orgId: string, maquinaId: string, dia: string): Promise<{ litros: number; estimado: boolean; desde?: string; horasMotor?: number; ociosoH?: number } | null> {
+  private async litrosDoDia(orgId: string, maquinaId: string, dia: string): Promise<{ litros: number; estimado: boolean; desde?: string; horasMotor?: number; ociosoH?: number; doMonitor?: boolean } | null> {
     const armazem = this.config.combustivel;
     // Consumo importado do Operations Center: é o número do monitor, com as horas do mesmo dia. Vem antes da ISO e antes
     // de qualquer chamada à John Deere: só precisa do banco, e o relatório só espera 300 ms por este número.
     const importado = await armazem?.importado?.(orgId, maquinaId, dia).catch(() => null);
     if (importado) {
       const ociosoH = importado.horasOcioso;
-      return { litros: Math.round(importado.litros * 10) / 10, estimado: false, ...(importado.horasMotor !== null ? { horasMotor: Math.round(importado.horasMotor * 100) / 100 } : {}), ...(typeof ociosoH === 'number' ? { ociosoH } : {}) };
+      return { litros: Math.round(importado.litros * 10) / 10, estimado: false, doMonitor: true, ...(importado.horasMotor !== null ? { horasMotor: Math.round(importado.horasMotor * 100) / 100 } : {}), ...(typeof ociosoH === 'number' ? { ociosoH } : {}) };
     }
     const maquina = (await this.listarMaquinas(orgId).catch(() => [] as MaquinaExterna[])).find((m) => m.id === maquinaId);
     const hoje = dia === hojeNaFazenda();

@@ -144,12 +144,31 @@ describe('litros do dia pelo combustível acumulado do motor (ISO 15143-3)', () 
     (armazem.importados as Map<string, { litros: number; horasMotor: number | null; horasOcioso?: number | null }>).set(`org|7|${dia(-200)}`, { litros: 357.49, horasMotor: 16.09, horasOcioso: 2.97 });
     const r = await provedorCom(armazem, 63_000, {}, 5000).atividadeNoDia('org', '7', dia(-200));
     expect(r.combustivelL).toBe(357.5);
-    expect(r.horas).toBe(16.1);
+    expect(r.horas).toBe(16.09);
     expect(r.paradoMin).toBe(178);
     expect(r.horasMotorLeitura).toBe(16.09);
     // Hoje não é completado por aqui: as horas e a parada de hoje saem do caminho do dia.
     armazem.importados.set(`org|7|${dia()}`, { litros: 50, horasMotor: 3 });
     expect((await provedorCom(armazem, 63_000, {}, 5000).atividadeNoDia('org', '7', dia())).paradoMin).toBe(0);
+  });
+
+  it('as horas do dia passado são as do monitor, não a chave ligada: o mês fecha igual ao Operations Center', async () => {
+    // Trator 24, outubro de 2026: a John Deere mostra 408,91 h (trabalho + marcha lenta + transporte) e o Talhio
+    // somava 411,5 h, porque ficava com o MAIOR entre essa leitura e a chave ligada, arredondado a 0,1 h por dia.
+    const armazem = memoria();
+    (armazem.importados as Map<string, { litros: number; horasMotor: number | null; horasOcioso?: number | null }>).set(`org|7|${dia(-5)}`, { litros: 311.5, horasMotor: 13.19, horasOcioso: 2.48 });
+    const inicio = Date.parse(`${dia(-5)}T06:00:00-03:00`);
+    const http = (async (url: string) => {
+      if (url === EQUIP) return new Response(JSON.stringify({ values: [{ id: 7, name: '8270R - 24', type: { name: 'Tractor' }, model: { name: '8270R' }, serialNumber: SERIE }] }), { status: 200 });
+      // Chave ligada por 13 h 24 min nesse dia: mais que o motor trabalhou.
+      if (url.includes('/hoursOfOperation')) return new Response(JSON.stringify({ values: [{ startDate: new Date(inicio).toISOString(), endDate: new Date(inicio + 13.4 * 3_600_000).toISOString(), engineState: 1 }] }), { status: 200 });
+      return new Response(JSON.stringify({ values: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, aempUrl: AEMP, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, combustivel: armazem });
+    const r = await provedor.atividadeNoDia('org', '7', dia(-5));
+    expect(r.horas).toBe(13.19);
+    expect(r.paradoMin).toBe(149);
+    expect(r.combustivelL).toBe(311.5);
   });
 
   it('o consumo importado não depende da lista de máquinas da Deere (que pode demorar mais que o prazo do relatório)', async () => {
