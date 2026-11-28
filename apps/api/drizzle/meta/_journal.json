@@ -281,6 +281,13 @@
       "when": 1795730266446,
       "tag": "0039_equipe",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795831533921,
+      "tag": "0040_resumo_semanal",
+      "breakpoints": true
     }
   ]
 }

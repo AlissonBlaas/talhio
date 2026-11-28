@@ -735,6 +735,18 @@ Backend (`apps/api/src`)
   é derrubado. App: feature `equipe` (`EquipeScreen`, rota `/equipe`, aberta pelo menu lateral da conta (`MenuDaConta`), só
   admin) e `ConviteScreen` na feature `auth` (rota `/convite`, botão "Tenho um convite" no login). PDF do relatório: o
   nome da fazenda na capa diminui a letra até caber (30 → 16) em vez de ser cortado. Nada disso testado em aparelho.
+- Resumo da semana automático no WhatsApp (27/11, pedido do Alisson: "automático o disparo, o agrônomo pode desativar
+  nas config"). É o PRIMEIRO envio que sai sozinho. `ResumoSemanalService` (`relatorios/resumo-semanal.service.ts`):
+  relógio de 10 min, só com `DEERE_PROVEDOR=deere`; na segunda-feira, das 7h às 20h de Brasília, manda a cada fazenda
+  com grupo escolhido (`WhatsappService.fazendasComGrupo`) o relatório `semana` com `data` = domingo (segunda a
+  domingo), o mesmo PDF e texto do botão, mais um rodapé dizendo onde desligar. Uma vez por semana por fazenda:
+  `ajustes_da_fazenda.resumo_semanal_em` guarda a segunda já tratada (migração 0040). Semana sem hora de máquina é
+  marcada e NÃO manda nada; envio que falha não é marcado e a rodada seguinte tenta de novo, até as 20h. A fazenda de
+  demonstração fica de fora. Ajuste `resumoSemanal` (ligado por padrão, coluna `resumo_semanal`): `Ajustes.resumoSemanal`
+  é opcional no contrato e `MudarAjustesSchema` passou a ter os dois campos opcionais; `AjustesRepository.gravar` grava
+  SÓ o que veio (o app antigo manda só o preço e não mexe no resumo). App: `ResumoSemanal` (feature `ajustes`), um
+  interruptor em Config > Relatórios, só admin muda; com API antiga não aparece. Não é notificação push (a regra de
+  não criar tipo novo continua valendo). Relógio na memória de UMA cópia da API. NÃO testado com o WhatsApp real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

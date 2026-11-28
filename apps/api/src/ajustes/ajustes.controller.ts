@@ -4,7 +4,7 @@ import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { ZodPipe } from '../shared/zod.pipe.js';
 import { AjustesRepository } from './ajustes.repository.js';
 
-/** Ajustes da fazenda (hoje, o preço do diesel). Qualquer usuário lê; só o administrador muda. */
+/** Ajustes da fazenda (preço do diesel e resumo semanal no WhatsApp). Qualquer usuário lê; só o administrador muda. */
 @Controller('ajustes')
 export class AjustesController {
   constructor(@Inject(AjustesRepository) private readonly ajustes: AjustesRepository) {}

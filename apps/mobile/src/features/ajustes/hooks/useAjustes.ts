@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ajustesApi } from '../api/ajustesApi';
 import { ajustesKeys } from '../ajustes.keys';
 
-/** Ajustes da fazenda (hoje, o preço do diesel). Mudar o preço muda os custos de todos os relatórios: eles são buscados de novo. */
+/** Ajustes da fazenda (preço do diesel e resumo semanal no WhatsApp). Mudar o preço muda os custos de todos os relatórios: eles são buscados de novo. */
 export function useAjustes() {
   const queryClient = useQueryClient();
   const consulta = useQuery({ queryKey: ajustesKeys.daFazenda(), queryFn: ajustesApi.ler, staleTime: 5 * 60_000 });

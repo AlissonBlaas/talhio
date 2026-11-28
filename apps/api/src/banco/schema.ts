@@ -544,6 +544,10 @@ export const ajustesDaFazenda = pgTable('ajustes_da_fazenda', {
   orgId: text('org_id').primaryKey().references(() => organizacoes.id, { onDelete: 'cascade' }),
   /** R$ por litro. Nulo = não informado. */
   precoDoDiesel: doublePrecision('preco_do_diesel'),
+  /** Resumo da semana automático no grupo do WhatsApp (segunda de manhã). */
+  resumoSemanal: boolean('resumo_semanal').notNull().default(true),
+  /** A segunda-feira (AAAA-MM-DD) do último resumo semanal tratado: é o que impede mandar duas vezes. */
+  resumoSemanalEm: text('resumo_semanal_em'),
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 });
 

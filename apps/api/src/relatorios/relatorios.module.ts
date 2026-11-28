@@ -9,6 +9,7 @@ import { FechamentoDeDieselService } from './fechamento-diesel.service.js';
 import { RelatoriosEnvioService } from './relatorios-envio.service.js';
 import { RelatoriosController } from './relatorios.controller.js';
 import { RelatoriosService } from './relatorios.service.js';
+import { ResumoSemanalService } from './resumo-semanal.service.js';
 
-@Module({ imports: [MaquinasModule, WhatsappModule, AjustesModule], controllers: [RelatoriosController, FechamentoDeDieselController], providers: [RelatoriosService, RelatoriosEnvioService, FechamentoDeDieselService, PlanosRepository, EscalaRepository], exports: [RelatoriosService, RelatoriosEnvioService] })
+@Module({ imports: [MaquinasModule, WhatsappModule, AjustesModule], controllers: [RelatoriosController, FechamentoDeDieselController], providers: [RelatoriosService, RelatoriosEnvioService, ResumoSemanalService, FechamentoDeDieselService, PlanosRepository, EscalaRepository], exports: [RelatoriosService, RelatoriosEnvioService] })
 export class RelatoriosModule {}

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, isNotNull } from 'drizzle-orm';
 import type { Banco } from '../banco/banco.js';
 import { BANCO } from '../banco/banco.module.js';
 import { conexoesWhatsapp } from '../banco/schema.js';
@@ -19,6 +19,12 @@ export class WhatsappRepository {
   /** Fazendas que já foram conectadas: voltam sozinhas quando a API sobe. */
   async pareadas(): Promise<string[]> {
     const linhas = await this.db.select({ orgId: conexoesWhatsapp.orgId }).from(conexoesWhatsapp).where(eq(conexoesWhatsapp.pareado, true));
+    return linhas.map((l) => l.orgId);
+  }
+
+  /** Fazendas com grupo escolhido: são as que podem receber o que sai sozinho (resumo da semana). */
+  async comGrupo(): Promise<string[]> {
+    const linhas = await this.db.select({ orgId: conexoesWhatsapp.orgId }).from(conexoesWhatsapp).where(isNotNull(conexoesWhatsapp.grupoId));
     return linhas.map((l) => l.orgId);
   }
 

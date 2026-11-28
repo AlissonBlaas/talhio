@@ -62,6 +62,11 @@ export class WhatsappService {
   }
 
   /** Para os outros módulos (escala, relatório, alertas): manda para o grupo escolhido, ou diz com clareza por que não deu. */
+  /** Fazendas com grupo escolhido (para o que roda sozinho, como o resumo da semana). */
+  fazendasComGrupo(): Promise<string[]> {
+    return this.repo.comGrupo();
+  }
+
   /** Conectado e com grupo escolhido, ou erro de negócio dizendo o que falta. */
   async exigirGrupo(orgId: string): Promise<{ id: string; nome: string }> {
     await this.exigirConectado(orgId);

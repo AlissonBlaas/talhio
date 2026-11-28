@@ -329,7 +329,7 @@ describe('marcha lenta, rendimento e custo do diesel', () => {
     const depois = await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-7r330', 'm-6m195']);
     expect(depois.precoDoDiesel).toBe(7);
     expect(depois.indicadores.custo.marchaLenta).toBe(420);
-    expect(await ajustes.ler('org-outra')).toEqual({ precoDoDiesel: null });
+    expect(await ajustes.ler('org-outra')).toEqual({ precoDoDiesel: null, resumoSemanal: true });
   });
 });
 
