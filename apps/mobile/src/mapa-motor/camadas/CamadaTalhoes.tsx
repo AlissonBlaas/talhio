@@ -62,7 +62,9 @@ const Interna = memo(function CamadaTalhoesInterna({ geo, selecionadoId = null, 
           id="talhoes-contorno"
           source="talhoes"
           layout={{ 'line-join': 'round' }}
-          paint={{ 'line-color': ['case', ativo, '#FFFFFF', cores.talhaoContorno], 'line-width': ['case', ativo, 4, ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 2.5]] }}
+          // Mais fino de longe. A conta pelo zoom TEM de ser a expressão de fora: o MapLibre nativo derruba o app
+          // (exceção em setLineWidth) se o `interpolate` de zoom vier dentro de um `case`.
+          paint={{ 'line-color': ['case', ativo, '#FFFFFF', cores.talhaoContorno], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ativo, 4, 0.8], 14, ['case', ativo, 4, 2.5]] }}
         />
       </GeoJSONSource>
 
