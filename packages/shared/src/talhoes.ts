@@ -26,8 +26,17 @@ export const TalhaoSchema = z.object({
   deArquivo: z.boolean().optional(),
   /** Talhão do aplicativo ou de arquivo que tem cópia no Operations Center da fazenda. */
   naDeere: z.boolean().optional(),
+  /** Grupo em que o administrador pôs o talhão (quarteirão, fazenda...). Nulo = sem grupo. Ausente em API antiga. */
+  grupo: z.string().nullable().optional(),
 });
 export type Talhao = z.infer<typeof TalhaoSchema>;
+
+/** Põe os talhões no grupo, ou tira de qualquer grupo com `grupo: null`. */
+export const AgruparTalhoesSchema = z.object({
+  ids: z.array(z.string().min(1).max(200)).min(1).max(1000),
+  grupo: z.string().trim().min(1, 'Dê um nome ao grupo').max(40, 'Nome de grupo com até 40 letras').nullable(),
+});
+export type AgruparTalhoes = z.input<typeof AgruparTalhoesSchema>;
 
 export const ListaTalhoesSchema = z.array(TalhaoSchema);
 

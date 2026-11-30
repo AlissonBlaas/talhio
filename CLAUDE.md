@@ -764,6 +764,26 @@ Backend (`apps/api/src`)
   (transformação afim) em vez de uma por talhão; até 12 talhões nada muda. Contorno mais fino de longe (`line-width`
   pelo zoom). FALTA: agrupar por quarteirão (mostrar/esconder grupo nos Filtros) e uma forma de ver e limpar os
   talhões que o Talhio já criou errado na John Deere. Nada testado no aparelho.
+- Talhão novo já nasce com o passado, grupos e limpeza (30/11, o Alisson: "toda vez que alguém upar um talhão, deve
+  sincronizar onde os tratores passaram"). (1) `DeereProvedor.refazerPeloCaminho(orgId)`: para TODO dia com caminho
+  guardado (`caminho_diario`, qualquer idade; `ArmazemDeUso.diasComCaminho`), refaz o que depende dos talhões e das
+  larguras (tempo por talhão, hectares dentro/fora, hectares por turno, cobertura) a partir da linha guardada
+  (`densificarCaminho`, `packages/deere/caminho.ts`: um ponto a cada 10 s na reta entre dois guardados), SEM pedir nada
+  à John Deere. Horas por estado, paradas, combustível e horas de cada turno NÃO são mexidos (ficam como fechados com o
+  caminho inteiro). Disparado 15 s depois de `importarFazenda`, `mapaMudou` e `larguraMudou` (as mudanças em sequência
+  viram uma conta só; mudou durante a conta, roda de novo). `simplificarCaminho` passou a guardar também os dois pontos
+  de cada virada de ritmo (parado / serviço / transporte, cortes de 0,5 e 16 km/h), senão uma parada no meio da reta
+  virava "andando devagar"; linhas guardadas ANTES disto não têm esses pontos (o tempo andando/parado por talhão delas
+  é aproximado; hectares e cobertura não mudam). `UsoDiarioRepository.refazer` agora marca para reler na John Deere só
+  os dias SEM linha guardada. Os mapas de cobertura ficam até 10 min guardados no `TalhoesService`, então o talhão novo
+  pode levar isso para aparecer pintado. (2) Grupos: tabela `grupos_de_talhao` (migração 0041; org + talhão -> nome,
+  vale para talhão de qualquer origem), `Talhao.grupo` (opcional), `POST /v1/talhoes/grupo { ids, grupo | null }`
+  (`@SoAdmin`). App: "Agrupar" na barra da tela Talhões; lista ordenada por grupo; `FiltrosDoMapa.gruposEscondidos`
+  (`''` = sem grupo) e a seção "Grupos de talhões" nos Filtros; `useMapaDaFazenda` tira os escondidos de tudo. Nada de
+  grupo automático pelo nome do arquivo (não sabemos se cada arquivo é um quarteirão ou um talhão). (3) Filtro "Só os
+  que o Talhio criou na John Deere" na tela Talhões (`doApp`/`deArquivo` com `naDeere`). (4) Lição do dia: `interpolate`
+  de `['zoom']` tem de ser a expressão DE FORA no estilo; dentro de `case` o MapLibre nativo derruba o app e o
+  typecheck não acusa. Nada disto testado no aparelho nem com dado real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

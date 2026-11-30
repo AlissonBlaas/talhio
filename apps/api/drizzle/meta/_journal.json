@@ -288,6 +288,13 @@
       "when": 1795831533921,
       "tag": "0040_resumo_semanal",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796066356883,
+      "tag": "0041_grupos_de_talhao",
+      "breakpoints": true
     }
   ]
 }

@@ -42,10 +42,20 @@ export class TalhoesService {
 
   /** Os talhões que valem: os do provedor mais os criados no app, SEM os arquivados. */
   async listar(orgId: string): Promise<Talhao[]> {
-    const [todos, arquivados] = await Promise.all([this.todos(orgId), this.repositorio.arquivados(orgId)]);
-    if (arquivados.length === 0) return todos;
+    const [todos, arquivados, grupos] = await Promise.all([this.todos(orgId), this.repositorio.arquivados(orgId), this.repositorio.grupos(orgId)]);
     const fora = new Set(arquivados.map((a) => a.id));
-    return todos.filter((t) => !fora.has(t.id));
+    return todos.filter((t) => !fora.has(t.id)).map((t) => ({ ...t, grupo: grupos.get(t.id) ?? null }));
+  }
+
+  /**
+   * Põe talhões num grupo (quarteirão, fazenda...) ou tira (`grupo: null`). Só organiza o Talhio: a lista e os
+   * filtros do mapa. Ids que não são talhões da fazenda são ignorados.
+   */
+  async agrupar(orgId: string, ids: string[], grupo: string | null): Promise<{ mudados: number }> {
+    const existentes = new Set((await this.listar(orgId)).map((t) => t.id));
+    const validos = [...new Set(ids)].filter((id) => existentes.has(id));
+    await this.repositorio.agrupar(orgId, validos, grupo);
+    return { mudados: validos.length };
   }
 
   /**

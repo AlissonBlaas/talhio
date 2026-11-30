@@ -23,7 +23,7 @@ export type Selecao = { tipo: 'talhao'; talhao: Talhao; maquinasNoTalhao: number
  * e controla o que está selecionado. A tela só desenha.
  */
 export function useMapaDaFazenda() {
-  const { talhoes, carregando: carregandoTalhoes, erro: erroTalhoes, atualizar: atualizarTalhoes } = useTalhoes();
+  const { talhoes: todosOsTalhoes, carregando: carregandoTalhoes, erro: erroTalhoes, atualizar: atualizarTalhoes } = useTalhoes();
   const { maquinas, carregando: carregandoMaquinas, erro: erroMaquinas, atualizar: atualizarMaquinas } = useMaquinas();
   const [selecionado, setSelecionado] = useState<{ tipo: 'talhao' | 'maquina'; id: string } | null>(null);
 
@@ -33,6 +33,8 @@ export function useMapaDaFazenda() {
   // talhão, arredondado de 5 em 5 (para o mapa só ser refeito quando a cor muda de verdade).
   const andamento = useAndamentoDosTalhoes();
   const { filtros } = useFiltrosDoMapa();
+  // Grupos (quarteirões) escondidos nos Filtros saem de tudo: contorno, nome, enquadramento e toque.
+  const talhoes = useMemo(() => (filtros.gruposEscondidos.length === 0 ? todosOsTalhoes : todosOsTalhoes.filter((t) => !filtros.gruposEscondidos.includes(t.grupo ?? ''))), [todosOsTalhoes, filtros.gruposEscondidos]);
   const feitoPorTalhao = useMemo(() => {
     const mapa = new Map<string, { feita: string; feito: number; pct: number }>();
     for (const t of andamento) {

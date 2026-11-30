@@ -234,6 +234,19 @@ describe('talhão desenhado no app e a John Deere', () => {
     escondidos.clear();
   });
 
+  it('grupos: põe vários talhões num grupo, troca, tira; id de fora é ignorado e o resto fica sem grupo', async () => {
+    const ids = (await talhoes.listar(ORG)).slice(0, 3).map((t) => t.id);
+    expect(ids).toHaveLength(3);
+    expect(await talhoes.agrupar(ORG, [ids[0]!, ids[1]!, 'nao-existe'], 'Quarteirão 3')).toEqual({ mudados: 2 });
+    const grupoDe = async (org = ORG) => new Map((await talhoes.listar(org)).map((t) => [t.id, t.grupo]));
+    expect((await grupoDe()).get(ids[0]!)).toBe('Quarteirão 3');
+    expect((await grupoDe()).get(ids[2]!)).toBeNull();
+    await talhoes.agrupar(ORG, [ids[1]!, ids[2]!], 'Quarteirão 4');
+    expect([...(await grupoDe()).entries()].filter(([id]) => ids.includes(id)).map(([, g]) => g)).toEqual(['Quarteirão 3', 'Quarteirão 4', 'Quarteirão 4']);
+    await talhoes.agrupar(ORG, [ids[0]!], null);
+    expect((await grupoDe()).get(ids[0]!)).toBeNull();
+  });
+
   it('se a John Deere recusa, o talhão continua salvo', async () => {
     provedor.enviarTalhao = async () => {
       throw new Error('403');

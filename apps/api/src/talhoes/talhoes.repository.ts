@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Talhao } from '@talhio/shared';
-import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { BANCO } from '../banco/banco.module.js';
 import type { Banco } from '../banco/banco.js';
-import { linhas, talhoes, talhoesArquivados, talhoesDeArquivoNaDeere } from '../banco/schema.js';
+import { gruposDeTalhao, linhas, talhoes, talhoesArquivados, talhoesDeArquivoNaDeere } from '../banco/schema.js';
 
 /** Talhões criados no app. Sempre filtrados pela organização. */
 @Injectable()
@@ -52,6 +52,25 @@ export class TalhoesRepository {
       .insert(talhoesArquivados)
       .values({ orgId, talhaoId: talhao.id, nome: talhao.nome, areaHa: talhao.areaHa, origem: talhao.origem, deereId: talhao.deereId })
       .onConflictDoNothing();
+  }
+
+  /** O grupo de cada talhão que tem um (id do talhão -> nome do grupo). */
+  async grupos(orgId: string): Promise<Map<string, string>> {
+    const linhasDoBanco = await this.db.select({ id: gruposDeTalhao.talhaoId, grupo: gruposDeTalhao.grupo }).from(gruposDeTalhao).where(eq(gruposDeTalhao.orgId, orgId));
+    return new Map(linhasDoBanco.map((l) => [l.id, l.grupo]));
+  }
+
+  /** Põe os talhões no grupo (trocando o que tinham), ou tira de qualquer grupo com `null`. */
+  async agrupar(orgId: string, ids: string[], grupo: string | null): Promise<void> {
+    if (ids.length === 0) return;
+    if (grupo === null) {
+      await this.db.delete(gruposDeTalhao).where(and(eq(gruposDeTalhao.orgId, orgId), inArray(gruposDeTalhao.talhaoId, ids)));
+      return;
+    }
+    await this.db
+      .insert(gruposDeTalhao)
+      .values(ids.map((talhaoId) => ({ orgId, talhaoId, grupo })))
+      .onConflictDoUpdate({ target: [gruposDeTalhao.orgId, gruposDeTalhao.talhaoId], set: { grupo } });
   }
 
   /** Os arquivados da fazenda, do mais recente ao mais antigo. */

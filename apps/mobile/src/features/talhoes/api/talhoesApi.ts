@@ -42,6 +42,8 @@ export const talhoesApi = {
   envioParaDeere: async (): Promise<EnvioDosTalhoes> => EnvioDosTalhoesSchema.parse(await apiClient.get('/talhoes/deere')),
   /** Começa a criar na John Deere todos os que faltam. O servidor responde na hora e segue por trás. */
   enviarTodosParaDeere: async (): Promise<EnvioDosTalhoes> => EnvioDosTalhoesSchema.parse(await apiClient.post('/talhoes/deere', {})),
+  /** Põe os talhões num grupo (quarteirão, fazenda...) ou tira do grupo (`grupo: null`). */
+  agrupar: (dados: { ids: string[]; grupo: string | null }) => apiClient.post('/talhoes/grupo', dados),
   arquivados: async (): Promise<TalhaoArquivado[]> => ListaDeTalhoesArquivadosSchema.parse(await apiClient.get('/talhoes/arquivados')),
   arquivar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/arquivar`, {})),
   restaurar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/restaurar`, {})),

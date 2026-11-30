@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lte, notExists } from 'drizzle-orm';
 import type { ArmazemDeUso, CoberturaGuardada, UsoDoDiaGuardado } from '@talhio/deere';
 import type { Banco } from '../../banco/banco.js';
 import { BANCO } from '../../banco/banco.module.js';
@@ -112,16 +112,26 @@ export class UsoDiarioRepository implements ArmazemDeUso {
       .orderBy(asc(caminhoDiario.dia));
   }
 
-  /** Trocou de organização na Deere, ou os talhões mudaram: os fechamentos são refeitos na próxima busca. */
+  /** Todos os dias com linha guardada, de qualquer idade. */
+  async diasComCaminho(orgId: string): Promise<{ maquinaId: string; dia: string }[]> {
+    return this.db.select({ maquinaId: caminhoDiario.maquinaId, dia: caminhoDiario.dia }).from(caminhoDiario).where(and(eq(caminhoDiario.orgId, orgId), gt(caminhoDiario.pontos, 0))).orderBy(desc(caminhoDiario.dia));
+  }
+
   /**
-   * Os talhões ou a largura de um implemento mudaram: os fechamentos dos últimos 45 dias ficam marcados para a busca
+   * Os talhões ou a largura de um implemento mudaram: os fechamentos dos últimos 45 dias SEM caminho guardado ficam marcados para a busca
    * do passado reler (é o mesmo sinal de `incompletos`: `por_turno` nulo). NADA é apagado: cada dia continua valendo
    * como estava até a releitura dele chegar, e se a John Deere não devolver mais o caminho, o antigo fica.
    */
   async refazer(orgId: string, agora = Date.now()): Promise<void> {
     this.recentes.delete(orgId);
     const desde = new Date(agora - 3 * 3_600_000 - DIAS_QUE_DA_PARA_REFAZER * 86_400_000).toISOString().slice(0, 10);
-    await this.db.update(usoDiario).set({ porTurno: null }).where(and(eq(usoDiario.orgId, orgId), gte(usoDiario.dia, desde), gt(usoDiario.pontos, 0)));
+    // Dia que tem o caminho guardado não precisa da John Deere: o provedor refaz as contas dele na hora, com a linha
+    // guardada (`refazerPeloCaminho`). Só os que não têm é que ficam marcados para reler.
+    const comLinha = this.db
+      .select({ dia: caminhoDiario.dia })
+      .from(caminhoDiario)
+      .where(and(eq(caminhoDiario.orgId, usoDiario.orgId), eq(caminhoDiario.maquinaId, usoDiario.maquinaId), eq(caminhoDiario.dia, usoDiario.dia), gt(caminhoDiario.pontos, 0)));
+    await this.db.update(usoDiario).set({ porTurno: null }).where(and(eq(usoDiario.orgId, orgId), gte(usoDiario.dia, desde), gt(usoDiario.pontos, 0), notExists(comLinha)));
   }
 
   async limpar(orgId: string, agora = Date.now()): Promise<void> {

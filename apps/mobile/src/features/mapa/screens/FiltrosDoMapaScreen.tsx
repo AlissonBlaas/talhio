@@ -3,6 +3,7 @@ import { ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMaquinas } from '@/features/maquinas';
+import { useTalhoes } from '@/features/talhoes';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
@@ -43,7 +44,10 @@ function Linha({ rotulo, apoio, cor, ligado, aoTocar }: { rotulo: string; apoio?
  */
 export function FiltrosDoMapaScreen() {
   const { bottom } = useSafeAreaInsets();
-  const { filtros, escondidos, alternarOperacao, alternarMaquinas, alternarCaminhoDeHoje, alternarPassadasQueFaltam, mostrarTudo } = useFiltrosDoMapa();
+  const { filtros, escondidos, alternarOperacao, alternarMaquinas, alternarCaminhoDeHoje, alternarPassadasQueFaltam, alternarGrupo, mostrarTudo } = useFiltrosDoMapa();
+  const { talhoes } = useTalhoes();
+  // Os grupos que existem, com quantos talhões cada um; '' = os que não estão em grupo nenhum.
+  const grupos = [...talhoes.reduce((soma, t) => soma.set(t.grupo ?? '', (soma.get(t.grupo ?? '') ?? 0) + 1), new Map<string, number>())].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'pt-BR', { numeric: true })));
   const { maquinas } = useMaquinas();
   const quantas = (estado: string) => maquinas.filter((m) => m.status === estado).length;
 
@@ -68,6 +72,16 @@ export function FiltrosDoMapaScreen() {
             ))}
             <Linha rotulo="Caminho de hoje" apoio="A linha do que cada máquina andou hoje e onde parou." ligado={filtros.caminhoDeHoje} aoTocar={alternarCaminhoDeHoje} />
           </View>
+
+          {grupos.some(([nome]) => nome !== '') ? (
+            <View style={styles.bloco}>
+              <Text style={styles.titulo}>Grupos de talhões</Text>
+              {grupos.map(([nome, quantos]) => (
+                <Linha key={nome || 'sem-grupo'} rotulo={`${nome || 'Sem grupo'} · ${quantos}`} ligado={!filtros.gruposEscondidos.includes(nome)} aoTocar={() => alternarGrupo(nome)} />
+              ))}
+              <Text style={styles.apoio}>Os grupos são montados em "Talhões", no menu: marque os talhões e toque em "Agrupar".</Text>
+            </View>
+          ) : null}
 
           {escondidos > 0 ? (
             <Pressable accessibilityRole="button" onPress={mostrarTudo} style={styles.botao}>

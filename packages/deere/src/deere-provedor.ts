@@ -1,4 +1,4 @@
-import { simplificarCaminho, type TrechoDoCaminho } from './caminho';
+import { densificarCaminho, simplificarCaminho, type TrechoDoCaminho } from './caminho';
 import { coberturaDoCaminho, temArea, type CoberturaDoTalhao } from './cobertura';
 import { ClienteDeere, DeereErro } from './deere-cliente';
 import { lerExportacao, resumoDoExport, type DiaDeMaquina } from './exportacao';
@@ -117,6 +117,8 @@ export interface ArmazemDeUso {
   coberturas?(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]>;
   /** O caminho guardado de uma máquina entre dois dias (inclusive), do dia mais antigo ao mais novo. */
   caminhos?(orgId: string, maquinaId: string, de: string, ate: string): Promise<{ dia: string; trechos: TrechoDoCaminho[] }[]>;
+  /** Todos os dias que têm caminho guardado, de qualquer idade (para refazer as contas dos talhões sem a John Deere). */
+  diasComCaminho?(orgId: string): Promise<{ maquinaId: string; dia: string }[]>;
   /** Marca os fechamentos que ainda dá para refazer (últimos 45 dias) para a busca do passado RELER, sem apagar nada. */
   refazer?(orgId: string): Promise<void>;
   /** Apaga os fechamentos da fazenda, para serem refeitos (os talhões mudaram). */
@@ -739,6 +741,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     // Ao subir o servidor a fazenda só está sendo devolvida à memória, nada mudou.
     if (!opcoes.aoSubir) {
       await (this.config.diario?.refazer ?? this.config.diario?.limpar)?.call(this.config.diario, orgId).catch(() => undefined);
+      this.agendarRefazerPeloCaminho(orgId);
       this.guardados.delete(`larguras/${orgId}`);
       this.ultimos.delete(`larguras/${orgId}`);
     }
@@ -1166,6 +1169,78 @@ export class DeereProvedor implements ProvedorMaquinas {
    * e hectares. Vai aos poucos: no máximo `limite` leituras por chamada, para não sobrecarregar a Deere nem o
    * servidor. Dia em que a máquina nem ligou é fechado zerado, sem consultar. Hoje nunca entra (ainda está aberto).
    */
+  private readonly refazerEm = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly refazendo = new Map<string, { deNovo: boolean }>();
+
+  /**
+   * Os talhões (ou uma largura) mudaram: daqui a 15 s, refaz as contas dos dias passados com o caminho GUARDADO. A
+   * espera junta as mudanças em sequência (quem importa cem talhões dispara isto cem vezes) numa conta só.
+   */
+  private agendarRefazerPeloCaminho(orgId: string): void {
+    if (!this.config.diario?.diasComCaminho) return;
+    const marcado = this.refazerEm.get(orgId);
+    if (marcado) clearTimeout(marcado);
+    const relogio = setTimeout(() => {
+      this.refazerEm.delete(orgId);
+      void this.refazerPeloCaminho(orgId).catch((e) => this.config.registrar?.(`refazer pelo caminho guardado falhou: ${e instanceof Error ? e.message : String(e)}`));
+    }, 15_000);
+    (relogio as { unref?: () => void }).unref?.();
+    this.refazerEm.set(orgId, relogio);
+  }
+
+  /**
+   * Refaz, para todo dia que tem o caminho guardado (de qualquer idade, não só os 45 dias que a John Deere devolve), o
+   * que depende dos TALHÕES e das larguras: tempo em cada talhão, hectares dentro e fora, hectares por turno e o chão
+   * coberto. Não pede nada à John Deere, então termina em segundos e o talhão recém-importado já aparece com o
+   * que as máquinas fizeram nele. O que NÃO depende dos talhões (horas por estado, paradas, combustível, horas de
+   * cada turno) fica como foi fechado com o caminho inteiro. Devolve quantos dias de máquina refez.
+   */
+  async refazerPeloCaminho(orgId: string): Promise<number> {
+    const diario = this.config.diario;
+    if (!diario?.diasComCaminho || !diario.caminhos) return 0;
+    const emCurso = this.refazendo.get(orgId);
+    if (emCurso) {
+      // Mudou de novo enquanto refazia: termina esta e roda mais uma, com os talhões de agora.
+      emCurso.deNovo = true;
+      return 0;
+    }
+    const estado = { deNovo: false };
+    this.refazendo.set(orgId, estado);
+    let refeitos = 0;
+    try {
+      const [dias, talhoes, larguras, larguraPorMaquina] = await Promise.all([diario.diasComCaminho(orgId), this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
+      // Os fechamentos são lidos todos ANTES de gravar: cada gravação invalida a leitura em lote do armazém.
+      const antigos = await Promise.all(dias.map((d) => diario.buscar(orgId, d.maquinaId, d.dia).catch(() => null)));
+      for (const [i, { maquinaId, dia }] of dias.entries()) {
+        const antigo = antigos[i];
+        if (!antigo) continue;
+        const [guardado] = await diario.caminhos(orgId, maquinaId, dia, dia);
+        if (!guardado || guardado.trechos.length === 0) continue;
+        const pontos = densificarCaminho(guardado.trechos);
+        const largura = larguraPorMaquina.get(maquinaId);
+        const area = areasDoCaminho(pontos, talhoes, larguras, largura);
+        const areaDoTurno = new Map(usoPorTurno(pontos, talhoes, larguras, largura).map((t) => [t.turno, t.areaHa]));
+        await diario.guardar(orgId, maquinaId, dia, {
+          ...antigo,
+          areaHa: area.totalHa,
+          areaForaHa: area.foraHa,
+          porTalhao: tempoNosTalhoes(pontos, talhoes),
+          // As horas de cada turno ficam; só a área dele muda. Dia marcado para reler (turnos nulos) continua marcado.
+          porTurno: antigo.porTurno ? antigo.porTurno.map((t) => ({ ...t, areaHa: areaDoTurno.get(t.turno) ?? t.areaHa })) : antigo.porTurno,
+          cobertura: coberturaDoCaminho(pontos, talhoes, larguras, largura),
+        });
+        refeitos++;
+      }
+      // As contas de hoje e o que estava guardado em memória também valem para os talhões de antes.
+      this.refazerContasDeHoje(orgId);
+      this.config.registrar?.(`talhões ou larguras mudaram: ${refeitos} dia(s) de máquina refeitos pelo caminho guardado, sem consultar a John Deere`);
+    } finally {
+      this.refazendo.delete(orgId);
+    }
+    if (estado.deNovo) return refeitos + (await this.refazerPeloCaminho(orgId));
+    return refeitos;
+  }
+
   /** A máquina cujo histórico alguém está olhando: a busca do passado começa por ela (vale 30 min depois do último pedido). */
   private readonly naFrente = new Map<string, { maquinaId: string; ate: number }>();
   /** Fazendas com uma busca do passado em andamento: duas ao mesmo tempo leriam os mesmos dias em dobro. */
@@ -1433,6 +1508,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     for (const chave of [...this.coberturasDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.coberturasDeHoje.delete(chave);
     for (const chave of [...this.turnosDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.turnosDeHoje.delete(chave);
     await (this.config.diario?.refazer ?? this.config.diario?.limpar)?.call(this.config.diario, orgId).catch(() => undefined);
+    this.agendarRefazerPeloCaminho(orgId);
   }
 
   /** Pontos do caminho de hoje já guardados (a mesma lista em memória: quem lê não deve alterar). */
@@ -1752,6 +1828,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     // E os dias passados: o talhão novo (ou de contorno novo) só entra neles se o caminho for relido. Nada é apagado:
     // cada dia continua valendo como estava até a releitura dele chegar.
     void this.config.diario?.refazer?.(orgId).catch(() => undefined);
+    this.agendarRefazerPeloCaminho(orgId);
   }
 
   /** Os talhões mudaram: hectares, cobertura e turnos de HOJE são refeitos com o caminho que já está guardado. */

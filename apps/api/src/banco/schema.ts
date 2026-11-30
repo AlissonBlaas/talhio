@@ -155,6 +155,22 @@ export const escalas = pgTable(
 );
 
 /**
+ * Em que grupo cada talhão está. Só organiza o Talhio (lista e filtros do mapa): nada disto vai à John Deere.
+ * Fora da tabela `talhoes` porque vale também para talhão de arquivo e da John Deere, que não moram no banco.
+ */
+export const gruposDeTalhao = pgTable(
+  'grupos_de_talhao',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    /** Talhão de qualquer origem (app, arquivo ou John Deere), pelo id que o Talhio mostra. */
+    talhaoId: text('talhao_id').notNull(),
+    /** Nome do grupo, como o administrador escreveu (quarteirão, fazenda, arrendamento...). */
+    grupo: text('grupo').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.talhaoId] })],
+);
+
+/**
  * Talhões arquivados pelo aplicativo: somem do mapa e das listas, e ficam na tela "Talhões arquivados", de onde
  * voltam (restaurar) ou saem de vez (apagar). Vale para os três tipos (`origem`): desenhado no app, de arquivo e da
  * conta John Deere. O nome e a área ficam aqui porque o talhão arquivado na John Deere não volta mais na lista dela.

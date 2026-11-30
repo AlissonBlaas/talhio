@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 
 import { talhoesApi } from '../api/talhoesApi';
+import { talhoesKeys } from '../talhoes.keys';
 
 export type AcaoEmLote = 'enviar' | 'arquivar' | 'apagar';
 
@@ -51,5 +52,19 @@ export function useTalhoesEmLote() {
     [queryClient],
   );
 
-  return { andamento, rodando: andamento !== null && !andamento.terminou, rodar, fechar: () => setAndamento(null) };
+  /** Agrupar é uma chamada só para todos (não passa pela John Deere). Devolve a mensagem do erro, ou nulo se deu certo. */
+  const agrupar = useCallback(
+    async (talhoes: Talhao[], grupo: string | null): Promise<string | null> => {
+      try {
+        await talhoesApi.agrupar({ ids: talhoes.map((t) => t.id), grupo });
+        await queryClient.invalidateQueries({ queryKey: talhoesKeys.todas });
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : 'Não deu para agrupar.';
+      }
+    },
+    [queryClient],
+  );
+
+  return { andamento, rodando: andamento !== null && !andamento.terminou, rodar, agrupar, fechar: () => setAndamento(null) };
 }

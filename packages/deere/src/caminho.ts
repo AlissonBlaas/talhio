@@ -44,7 +44,43 @@ function reduzir(pontos: Ponto[]): Ponto[] {
       pilha.push([a, onde], [onde, b]);
     }
   }
+  // Onde a máquina muda de ritmo (para, volta a andar, entra em transporte) os dois pontos da virada ficam, mesmo em
+  // linha reta: uma parada no meio da passada não muda o desenho, mas muda as horas. Sem eles, o caminho guardado
+  // não serviria para refazer as contas do dia (ver `densificarCaminho`).
+  for (let i = 1; i < pontos.length; i++) {
+    if (ritmo(pontos[i]!.kmh) !== ritmo(pontos[i - 1]!.kmh)) {
+      fica[i - 1] = 1;
+      fica[i] = 1;
+    }
+  }
   return pontos.filter((_, i) => fica[i] === 1);
+}
+
+/** Parado, em serviço ou em transporte: os mesmos cortes de `horasPorEstado` (0,5 e 16 km/h). */
+const ritmo = (kmh: number) => (kmh < 0.5 ? 0 : kmh >= 16 ? 2 : 1);
+
+/**
+ * O caminho guardado de volta a pontos próximos uns dos outros (um a cada `passoS` segundos), para refazer as contas
+ * que dependem dos TALHÕES (em qual talhão, hectares, cobertura) sem pedir o dia de novo à John Deere. Cada ponto
+ * criado fica na reta entre dois guardados, com a velocidade do primeiro: é o que a redução garantiu (desvio de até
+ * 3 m e ritmo constante entre eles). O buraco entre dois trechos continua sendo buraco (mais de 5 min).
+ */
+export function densificarCaminho(trechos: TrechoDoCaminho[], passoS = 10): { t: number; lng: number; lat: number; kmh: number; estado: string }[] {
+  const pontos: { t: number; lng: number; lat: number; kmh: number; estado: string }[] = [];
+  for (const trecho of trechos) {
+    for (let i = 0; i + 3 < trecho.length; i += 4) {
+      const [t, lng, lat, kmh] = [trecho[i]!, trecho[i + 1]!, trecho[i + 2]!, trecho[i + 3]!];
+      pontos.push({ t: t * 1000, lng, lat, kmh, estado: '?' });
+      if (i + 7 >= trecho.length) continue;
+      const [t2, lng2, lat2] = [trecho[i + 4]!, trecho[i + 5]!, trecho[i + 6]!];
+      const partes = Math.ceil((t2 - t) / passoS);
+      for (let k = 1; k < partes; k++) {
+        const f = k / partes;
+        pontos.push({ t: Math.round((t + (t2 - t) * f) * 1000), lng: lng + (lng2 - lng) * f, lat: lat + (lat2 - lat) * f, kmh, estado: '?' });
+      }
+    }
+  }
+  return pontos;
 }
 
 /** Reduz o caminho do dia a trechos para guardar. Pontos fora de ordem são ordenados; trecho de um ponto só sai. */

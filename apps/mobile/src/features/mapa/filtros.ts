@@ -11,6 +11,8 @@ export type FiltrosDoMapa = {
   caminhoDeHoje: boolean;
   /** As passadas que ainda faltam (tracejadas em branco). */
   passadasQueFaltam: boolean;
+  /** Grupos de talhões (quarteirões) escondidos do mapa, pelo nome; '' = os talhões sem grupo. */
+  gruposEscondidos: readonly string[];
 };
 
 export const TUDO_LIGADO: FiltrosDoMapa = {
@@ -18,6 +20,7 @@ export const TUDO_LIGADO: FiltrosDoMapa = {
   maquinas: { trabalhando: true, parada: true, 'sem-sinal': true },
   caminhoDeHoje: true,
   passadasQueFaltam: true,
+  gruposEscondidos: [],
 };
 
 let atual: FiltrosDoMapa = TUDO_LIGADO;
@@ -34,7 +37,7 @@ function mudar(novo: FiltrosDoMapa) {
 
 /** Quantas coisas estão escondidas: é o número que o botão "Filtros" do mapa mostra. */
 export const quantosEscondidos = (f: FiltrosDoMapa) =>
-  [...Object.values(f.operacoes), ...Object.values(f.maquinas), f.caminhoDeHoje, f.passadasQueFaltam].filter((ligado) => !ligado).length;
+  [...Object.values(f.operacoes), ...Object.values(f.maquinas), f.caminhoDeHoje, f.passadasQueFaltam].filter((ligado) => !ligado).length + f.gruposEscondidos.length;
 
 /** Os filtros do mapa e como mudá-los. Cada mudança cria um objeto novo: quem depende de uma parte só refaz quando ela muda. */
 export function useFiltrosDoMapa() {
@@ -46,6 +49,7 @@ export function useFiltrosDoMapa() {
     alternarMaquinas: (estado: keyof FiltrosDoMapa['maquinas']) => mudar({ ...atual, maquinas: { ...atual.maquinas, [estado]: !atual.maquinas[estado] } }),
     alternarCaminhoDeHoje: () => mudar({ ...atual, caminhoDeHoje: !atual.caminhoDeHoje }),
     alternarPassadasQueFaltam: () => mudar({ ...atual, passadasQueFaltam: !atual.passadasQueFaltam }),
+    alternarGrupo: (grupo: string) => mudar({ ...atual, gruposEscondidos: atual.gruposEscondidos.includes(grupo) ? atual.gruposEscondidos.filter((g) => g !== grupo) : [...atual.gruposEscondidos, grupo] }),
     mostrarTudo: () => mudar(TUDO_LIGADO),
   };
 }

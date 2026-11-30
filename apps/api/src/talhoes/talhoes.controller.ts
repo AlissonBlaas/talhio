@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
-import { EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
+import { AgruparTalhoesSchema, EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -57,6 +57,14 @@ export class TalhoesController {
   }
 
   /** Quantos talhões só existem no Talhio e como anda o envio em lote deles para a John Deere. */
+  /** Põe vários talhões num grupo (quarteirão, fazenda...) ou tira do grupo. Só organiza o Talhio. */
+  @SoAdmin()
+  @Post('grupo')
+  @HttpCode(200)
+  agrupar(@OrgAtual() orgId: string, @Body(new ZodPipe(AgruparTalhoesSchema)) dados: z.output<typeof AgruparTalhoesSchema>): Promise<{ mudados: number }> {
+    return this.talhoes.agrupar(orgId, dados.ids, dados.grupo);
+  }
+
   @Get('deere')
   situacaoNaDeere(@OrgAtual() orgId: string): Promise<EnvioDosTalhoes> {
     return this.talhoes.situacaoNaDeere(orgId);

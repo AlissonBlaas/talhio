@@ -1,6 +1,6 @@
 import type { Talhao } from '@talhio/shared';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useConexaoDeere } from '@/features/conexao';
@@ -23,6 +23,9 @@ function situacao(t: Talhao): { texto: string; soNoTalhio: boolean } {
   return t.naDeere ? { texto: 'Na John Deere', soNoTalhio: false } : { texto: 'Só no Talhio', soNoTalhio: true };
 }
 
+/** Talhão do app ou de arquivo que o Talhio criou na conta John Deere: é o que dá para limpar de lá por aqui. */
+const criadoLaPeloTalhio = (t: Talhao) => (t.doApp === true || t.deArquivo === true) && t.naDeere === true;
+
 const FAZENDO: Record<AcaoEmLote, string> = { enviar: 'Enviando para a John Deere', arquivar: 'Arquivando', apagar: 'Apagando' };
 const FEITO: Record<AcaoEmLote, (n: number) => string> = {
   enviar: (n) => `${quantos(n)} na John Deere.`,
@@ -44,15 +47,27 @@ export function TalhoesScreen() {
   const { talhoes, carregando, erro, atualizar } = useTalhoes();
   const lote = useTalhoesEmLote();
   const [busca, setBusca] = useState('');
-  const [soNoTalhio, setSoNoTalhio] = useState(false);
+  const [filtro, setFiltro] = useState<'todos' | 'so-no-talhio' | 'criados-la'>('todos');
+  const [agrupando, setAgrupando] = useState(false);
+  const [nomeDoGrupo, setNomeDoGrupo] = useState('');
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
 
-  const ordenados = useMemo(() => [...(talhoes ?? [])].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true })), [talhoes]);
+  // Por grupo (os sem grupo no fim) e, dentro dele, pelo nome.
+  const ordenados = useMemo(
+    () =>
+      [...(talhoes ?? [])].sort((a, b) => {
+        if ((a.grupo ?? '') !== (b.grupo ?? '')) return !a.grupo ? 1 : !b.grupo ? -1 : a.grupo.localeCompare(b.grupo, 'pt-BR', { numeric: true });
+        return a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true });
+      }),
+    [talhoes],
+  );
   const quantosSoNoTalhio = useMemo(() => ordenados.filter((t) => situacao(t).soNoTalhio).length, [ordenados]);
+  const quantosCriadosLa = useMemo(() => ordenados.filter(criadoLaPeloTalhio).length, [ordenados]);
+  const grupos = useMemo(() => [...new Set(ordenados.flatMap((t) => (t.grupo ? [t.grupo] : [])))], [ordenados]);
   const visiveis = useMemo(() => {
     const termo = semAcento(busca.trim());
-    return ordenados.filter((t) => (!termo || semAcento(t.nome).includes(termo)) && (!soNoTalhio || situacao(t).soNoTalhio));
-  }, [ordenados, busca, soNoTalhio]);
+    return ordenados.filter((t) => (!termo || semAcento(`${t.nome} ${t.grupo ?? ''}`).includes(termo)) && (filtro === 'todos' || (filtro === 'so-no-talhio' ? situacao(t).soNoTalhio : criadoLaPeloTalhio(t))));
+  }, [ordenados, busca, filtro]);
   const escolhidos = useMemo(() => ordenados.filter((t) => marcados.has(t.id)), [ordenados, marcados]);
   const paraEnviar = escolhidos.filter((t) => situacao(t).soNoTalhio);
   const todosMarcados = visiveis.length > 0 && visiveis.every((t) => marcados.has(t.id));
@@ -69,6 +84,13 @@ export function TalhoesScreen() {
       for (const t of visiveis) (todosMarcados ? novo.delete(t.id) : novo.add(t.id));
       return novo;
     });
+  const aoAgrupar = async (grupo: string | null) => {
+    const falha = await lote.agrupar(escolhidos, grupo);
+    if (falha) return Alert.alert('Não consegui agrupar', falha);
+    setAgrupando(false);
+    setNomeDoGrupo('');
+    setMarcados(new Set());
+  };
   const fazer = (acao: AcaoEmLote, lista: Talhao[]) => {
     setMarcados(new Set());
     void lote.rodar(acao, lista);
@@ -91,7 +113,7 @@ export function TalhoesScreen() {
     ]);
 
   return (
-    <View style={styles.tela}>
+    <KeyboardAvoidingView style={styles.tela} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <CabecalhoTela voltar titulo="Talhões" subtitulo={talhoes ? `${quantos(talhoes.length)}${quantosSoNoTalhio > 0 ? ` · ${quantosSoNoTalhio} só no Talhio` : ''}` : 'Todos os talhões da fazenda'} />
       {carregando ? (
         <View style={styles.espera}>
@@ -111,9 +133,15 @@ export function TalhoesScreen() {
             <TextInput accessibilityLabel="Buscar talhão" value={busca} onChangeText={setBusca} placeholder="Buscar pelo nome" placeholderTextColor={cores.textoSuave} autoCorrect={false} style={styles.busca} />
             {lote.andamento ? <Andamento andamento={lote.andamento} aoFechar={lote.fechar} /> : null}
             {quantosSoNoTalhio > 0 ? (
-              <Pressable accessibilityRole="switch" accessibilityState={{ checked: soNoTalhio }} onPress={() => setSoNoTalhio((v) => !v)} style={styles.linhaDeOpcao}>
-                <Caixa marcada={soNoTalhio} />
-                <Text style={styles.opcaoTexto}>Mostrar só os que ainda não estão na John Deere ({quantosSoNoTalhio})</Text>
+              <Pressable accessibilityRole="switch" accessibilityState={{ checked: filtro === 'so-no-talhio' }} onPress={() => setFiltro((f) => (f === 'so-no-talhio' ? 'todos' : 'so-no-talhio'))} style={styles.linhaDeOpcao}>
+                <Caixa marcada={filtro === 'so-no-talhio'} />
+                <Text style={styles.opcaoTexto}>Só os que ainda não estão na John Deere ({quantosSoNoTalhio})</Text>
+              </Pressable>
+            ) : null}
+            {quantosCriadosLa > 0 ? (
+              <Pressable accessibilityRole="switch" accessibilityState={{ checked: filtro === 'criados-la' }} onPress={() => setFiltro((f) => (f === 'criados-la' ? 'todos' : 'criados-la'))} style={styles.linhaDeOpcao}>
+                <Caixa marcada={filtro === 'criados-la'} />
+                <Text style={styles.opcaoTexto}>Só os que o Talhio criou na John Deere ({quantosCriadosLa})</Text>
               </Pressable>
             ) : null}
             {admin && visiveis.length > 0 ? (
@@ -129,7 +157,7 @@ export function TalhoesScreen() {
             extraData={marcados}
             keyboardShouldPersistTaps="handled"
             initialNumToRender={20}
-            contentContainerStyle={[styles.lista, { paddingBottom: Math.max(bottom, 16) + (marcados.size > 0 ? 150 : 20) }]}
+            contentContainerStyle={[styles.lista, { paddingBottom: Math.max(bottom, 16) + (marcados.size > 0 ? (agrupando ? 380 : 210) : 20) }]}
             ListEmptyComponent={<Text style={styles.nada}>Nenhum talhão com esse nome.</Text>}
             renderItem={({ item }) => {
               const s = situacao(item);
@@ -148,6 +176,7 @@ export function TalhoesScreen() {
                       {item.nome}
                     </Text>
                     <Text style={styles.detalhe}>
+                      {item.grupo ? `${item.grupo} · ` : ''}
                       {hectares(item.areaHa)} · <Text style={s.soNoTalhio ? styles.soNoTalhio : undefined}>{s.texto}</Text>
                     </Text>
                   </View>
@@ -163,6 +192,28 @@ export function TalhoesScreen() {
                   <Text style={styles.principalTexto}>Enviar {paraEnviar.length === escolhidos.length ? '' : `${paraEnviar.length} `}para a John Deere</Text>
                 </Pressable>
               ) : null}
+              {agrupando ? (
+                <View style={styles.grupo}>
+                  <TextInput accessibilityLabel="Nome do grupo" value={nomeDoGrupo} onChangeText={setNomeDoGrupo} placeholder="Nome do grupo (ex.: Quarteirão 3)" placeholderTextColor={cores.textoSuave} maxLength={40} autoFocus style={styles.busca} />
+                  {grupos.slice(0, 4).map((g) => (
+                    <Pressable key={g} accessibilityRole="button" onPress={() => void aoAgrupar(g)} style={styles.grupoExistente}>
+                      <Text numberOfLines={1} style={styles.opcaoTexto}>Pôr em "{g}"</Text>
+                    </Pressable>
+                  ))}
+                  <View style={styles.botoes}>
+                    <Pressable accessibilityRole="button" onPress={() => void aoAgrupar(null)} style={[styles.botao, styles.neutro]}>
+                      <Text style={styles.neutroTexto}>Tirar do grupo</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" disabled={nomeDoGrupo.trim().length === 0} onPress={() => void aoAgrupar(nomeDoGrupo.trim())} style={[styles.botao, styles.principalDoGrupo, nomeDoGrupo.trim().length === 0 && styles.apagado]}>
+                      <Text style={styles.principalTexto}>Salvar grupo</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <Pressable accessibilityRole="button" onPress={() => setAgrupando(true)} style={[styles.botao, styles.neutro, styles.inteiro]}>
+                  <Text style={styles.neutroTexto}>Agrupar (quarteirão, fazenda…)</Text>
+                </Pressable>
+              )}
               <View style={styles.botoes}>
                 <Pressable accessibilityRole="button" onPress={aoArquivar} style={[styles.botao, styles.neutro]}>
                   <Text style={styles.neutroTexto}>Arquivar</Text>
@@ -175,7 +226,7 @@ export function TalhoesScreen() {
           ) : null}
         </>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -239,6 +290,11 @@ const styles = StyleSheet.create({
   botoes: { flexDirection: 'row', gap: 10 },
   botao: { flex: 1, minHeight: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   principal: { flex: 0, backgroundColor: cores.milho },
+  principalDoGrupo: { backgroundColor: cores.milho },
+  inteiro: { flex: 0 },
+  apagado: { opacity: 0.5 },
+  grupo: { gap: 8 },
+  grupoExistente: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 22, backgroundColor: cores.primarioSuave },
   principalTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.sobreMilho },
   neutro: { borderWidth: 1.5, borderColor: cores.borda },
   neutroTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.texto },
