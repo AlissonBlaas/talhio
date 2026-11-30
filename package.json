@@ -16,6 +16,7 @@
     "ios": "pnpm pacotes && pnpm --filter @talhio/mobile ios",
     "android": "pnpm pacotes && pnpm --filter @talhio/mobile android",
     "site": "pnpm --filter @talhio/site dev",
+    "web": "pnpm --filter @talhio/web dev",
     "pacotes": "pnpm --filter \"./packages/*\" build"
   },
   "devDependencies": {

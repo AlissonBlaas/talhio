@@ -798,6 +798,22 @@ Backend (`apps/api/src`)
   NÃO testado com um arquivo real do CAD da fazenda (os testes usam DXF escrito à mão). ACHADO no caminho, NÃO
   corrigido: `areaHa` de `gen4.ts` (KML, Shapefile, pasta do monitor) usa 111.320 m por grau nas duas direções e dá
   cerca de 0,35% A MAIS nesta latitude (25,10 ha onde o certo é 25,01); corrigir muda a área de todo talhão importado.
+- Talhio na web (30/11, pedido do Alisson depois de o agrônomo perguntar por um app web; "com Remix", "dentro do
+  monorepo", "com as mesmas boas práticas do aplicativo"): `apps/web` (`@talhio/web`, `pnpm web`, porta 5190), React
+  Router 8 em modo framework SEM servidor (`ssr: false`: o build é uma página só, `build/client`). Mesma API e mesmo
+  login do app; `@talhio/shared` entra pelo código-fonte (alias no `vite.config.ts`). Telas: entrar, Talhões (tabela
+  com busca, filtro, marcar vários, agrupar, arquivar, apagar de vez e importar arrastando arquivos), Mapa (MapLibre
+  GL JS só em `app/mapa-motor`, conferido no typecheck; grupos ligam e desligam; lista de máquinas) e Relatórios
+  (dia, 7 dias, mês; PDF e planilha de diesel). Mesmas regras do app: feature com `index.ts`, tela desenha / hook
+  decide / `api/` busca e valida com o schema, TanStack Query com fábrica de chaves, estados de carregando, erro,
+  vazio. CSS em `app/web.css` com as cores e fontes da marca. Em desenvolvimento o Vite repassa `/v1` para
+  `VITE_API_ALVO` (padrão: a API de PRODUÇÃO; mexer ali mexe na fazenda de verdade); publicado, chama
+  `VITE_API_URL` (padrão `https://api.talhio.com.br/v1`, só https) e a API precisa do endereço da web em
+  `CORS_ORIGENS`. Sessão: token de acesso na memória, renovação no `localStorage`; por isso a CSP do
+  `apps/web/nginx.conf` vai junto na publicação. Passo a passo (S3 + CloudFront com 403/404 -> `/index.html`) em
+  `apps/web/LEIA-ME.md`. Fora desta primeira versão: cadastro, convite, plano, escala, IA, desenhar talhão, canal ao
+  vivo (o mapa relê por consulta). Conferido só com a API local de demonstração, num navegador sem tela; NÃO
+  publicado nem testado com a API de produção.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
