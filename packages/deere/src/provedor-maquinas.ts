@@ -86,6 +86,8 @@ export interface ProvedorMaquinas {
   sincronizar?(orgId: string): Promise<ResultadoSincronizacao>;
   /** Lê, aos poucos, o caminho dos dias passados e guarda o fechamento de cada dia. Só o provedor real tem. */
   recuperarPassado?(orgId: string, limite?: number, diasAtras?: number): Promise<{ fechados: number; faltam: number }>;
+  /** Refaz, com o caminho guardado e sem a fonte, o que depende dos talhões nos dias passados. Devolve quantos dias de máquina refez. */
+  refazerPeloCaminho?(orgId: string): Promise<number>;
   /** A largura do implemento de uma máquina mudou: refaz os hectares calculados pelo caminho. */
   larguraMudou?(orgId: string): Promise<void>;
   /** Deixa em memória o que as telas pedem ao abrir, para o primeiro acesso não esperar o fornecedor. */

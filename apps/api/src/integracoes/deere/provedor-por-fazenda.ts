@@ -137,6 +137,11 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
     const p = this.de(orgId);
     return p.sincronizar ? p.sincronizar(orgId) : { lidas: 0, esperando: 0, falhas: 0 };
   }
+  async refazerPeloCaminho(orgId: string) {
+    const p = this.de(orgId);
+    return p.refazerPeloCaminho ? p.refazerPeloCaminho(orgId) : 0;
+  }
+
   async recuperarPassado(orgId: string, limite?: number, diasAtras?: number) {
     const p = this.de(orgId);
     return p.recuperarPassado ? p.recuperarPassado(orgId, limite, diasAtras) : { fechados: 0, faltam: 0 };

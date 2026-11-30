@@ -110,11 +110,21 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
     }
   }
 
+  /** Fazendas que já tiveram os dias passados conferidos com os talhões de agora, desde que esta API subiu. */
+  private readonly passadoConferido = new Set<string>();
+
   async sincronizar(orgId: string): Promise<void> {
     try {
       await this.garantirAvisos(orgId);
       // Primeiro o que as telas pedem ao abrir (rápido); depois os exports (lentos).
       await this.provedor.aquecer?.(orgId).catch((e: unknown) => this.log.warn(`Fazenda ${orgId} (aquecer): ${e instanceof Error ? e.message : String(e)}`));
+      // Uma vez por subida: os dias com caminho guardado são refeitos com os talhões que existem AGORA (os que foram
+      // importados antes desta versão, ou enquanto a API estava fora, entram sem ninguém precisar mexer neles).
+      if (!this.passadoConferido.has(orgId)) {
+        this.passadoConferido.add(orgId);
+        const refeitos = await this.provedor.refazerPeloCaminho?.(orgId).catch(() => 0);
+        if (refeitos) this.log.log(`Fazenda ${orgId}: ${refeitos} dia(s) de máquina conferidos com os talhões de agora, pelo caminho guardado`);
+      }
       const r = await this.provedor.sincronizar?.(orgId);
       if (r) this.log.log(`Fazenda ${orgId}: ${r.lidas} lidas, ${r.esperando} esperando, ${r.falhas} falhas`);
       // Por último, um pedaço da busca do passado (caminho dos dias anteriores): poucos por rodada, até fechar tudo.
