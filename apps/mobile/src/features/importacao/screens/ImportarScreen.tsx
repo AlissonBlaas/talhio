@@ -11,9 +11,9 @@ import { TalhoesRecusados } from '../components/TalhoesRecusados';
 import { useImportarArquivos } from '../hooks/useImportarArquivos';
 
 const PASSOS = [
-  'Tenha os talhões em um arquivo .kml ou .kmz (Google Earth e outros programas de mapa), em Shapefile (o .zip que o Operations Center exporta, com .shp e .dbf), ou a pasta exportada para o monitor John Deere Geração 4 compactada em .zip.',
+  'Tenha os talhões em um arquivo .kml ou .kmz (Google Earth e outros programas de mapa), em .dxf (o desenho do CAD, com as coordenadas do levantamento), em Shapefile (o .zip que o Operations Center exporta, com .shp e .dbf), ou a pasta exportada para o monitor John Deere Geração 4 compactada em .zip.',
   'Deixe o arquivo no celular (Arquivos, WhatsApp ou e-mail).',
-  'Toque em "Escolher arquivo" e selecione. KML entra junto com os talhões que já existem; a pasta do monitor substitui a importação anterior.',
+  'Toque em "Escolher arquivo" e selecione. KML, DXF e Shapefile entram junto com os talhões que já existem; a pasta do monitor substitui a importação anterior.',
 ];
 
 export function ImportarScreen() {

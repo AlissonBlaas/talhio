@@ -784,6 +784,20 @@ Backend (`apps/api/src`)
   que o Talhio criou na John Deere" na tela Talhões (`doApp`/`deArquivo` com `naDeere`). (4) Lição do dia: `interpolate`
   de `['zoom']` tem de ser a expressão DE FORA no estilo; dentro de `case` o MapLibre nativo derruba o app e o
   typecheck não acusa. Nada disto testado no aparelho nem com dado real.
+- DXF do CAD na importação (30/11: na Mangueira o gestor desenha os talhões em CAD, exporta PDF sem coordenadas e o
+  estagiário redesenhava tudo em KML). `lerDxf` (`packages/deere/src/dxf.ts`, puro): só a seção ENTITIES; cada
+  LWPOLYLINE/POLYLINE FECHADA (flag 70 bit 1, ou último ponto igual ao primeiro) vira talhão; o nome é o TEXT/MTEXT que
+  cai dentro (vai para o MENOR contorno que o contém; formatação do MTEXT é tirada) e, sem texto, "<camada> N"; menos
+  de 0,1 ha é ignorado (símbolo do desenho). Arcos (bulge), blocos (INSERT) e hachuras não são lidos. Coordenadas em
+  metros = UTM: `utmParaGraus` (série de Krüger, GRS80; conferida com o PROJ nas zonas 21S e 22S, erro abaixo de
+  1e-7 grau). O DXF não diz a zona: `ImportacoesService.importarDxf` tira de onde a fazenda fica
+  (`ondeFicaAFazenda`: um talhão que já existe ou a posição de uma máquina) e recusa com `DXF_FORA_DO_LUGAR` se tudo
+  cair a mais de 300 km (desenho em coordenadas locais); sem referência nenhuma, `DXF_SEM_REFERENCIA`. A área em
+  metros sai do próprio desenho dividida por k² (escala da UTM no lugar): é a que o CAD mostra. `.dwg` dá
+  `FORMATO_DWG` ("Salvar como DXF"); DXF em Latin-1 é reconhecido (`textoDoCad`). Soma aos talhões, como o KML.
+  NÃO testado com um arquivo real do CAD da fazenda (os testes usam DXF escrito à mão). ACHADO no caminho, NÃO
+  corrigido: `areaHa` de `gen4.ts` (KML, Shapefile, pasta do monitor) usa 111.320 m por grau nas duas direções e dá
+  cerca de 0,35% A MAIS nesta latitude (25,10 ha onde o certo é 25,01); corrigir muda a área de todo talhão importado.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

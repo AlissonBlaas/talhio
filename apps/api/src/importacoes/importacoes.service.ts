@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { lerArquivosGen4, lerKml, lerShapefile, ShapefileInvalido, type FazendaImportada, type ProvedorMaquinas } from '@talhio/deere';
+import { DxfInvalido, lerDxf, zonaUtmDe, lerArquivosGen4, lerKml, lerShapefile, ShapefileInvalido, type FazendaImportada, type ProvedorMaquinas } from '@talhio/deere';
 import { contornoSeCruza, type Importacao, type ResultadoImportacao } from '@talhio/shared';
 import { strFromU8, unzipSync } from 'fflate';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
@@ -8,11 +8,19 @@ import { ImportacoesRepository } from './importacoes.repository.js';
 const nomeBase = (caminho: string) => caminho.split(/[\\/]/).pop() ?? caminho;
 const ehTexto = (nome: string) => /\.(xml|gjson|json|geojson|kml)$/i.test(nome);
 const ehKml = (nome: string) => /\.kml$/i.test(nome);
+const ehDxf = (nome: string) => /\.dxf$/i.test(nome);
+const ehDwg = (nome: string) => /\.dwg$/i.test(nome);
 /** As partes do Shapefile que interessam: o desenho (.shp), os nomes (.dbf) e a projeção (.prj, texto). */
 const ehShapefile = (nome: string) => /\.(shp|dbf)$/i.test(nome);
 const ehPrj = (nome: string) => /\.prj$/i.test(nome);
 const MOTIVO_CRUZADO = 'O contorno cruza a si mesmo (parece um arquivo de linhas, não de limites). Corrija o desenho e importe de novo.';
 /** Arquivos que só existem na exportação para o monitor GS3 2630 (formato binário). */
+/** O CAD costuma gravar o DXF em Latin-1 (Windows), não em UTF-8: sem isso "GALPÃO" chegaria com o acento quebrado. */
+function textoDoCad(bytes: Uint8Array): string {
+  const utf8 = Buffer.from(bytes).toString('utf8');
+  return utf8.includes('\uFFFD') ? Buffer.from(bytes).toString('latin1') : utf8;
+}
+
 const ehGs3 = (nome: string) => /\.(fdshape|fddata|fds|spatialcatalog)$/i.test(nome);
 
 /** Maior arquivo aceito dentro do zip, já descompactado. Os reais têm menos de 1 MB. */
@@ -43,6 +51,12 @@ export class ImportacoesService implements OnModuleInit {
     // KML/KMZ (Google Earth e outros programas de mapa): só talhões, somados ao que a fazenda já tem.
     if (!nomes.some((n) => n.toLowerCase() === 'masterdata.xml') && nomes.some(ehKml)) return this.importarKml(orgId, nomes.filter(ehKml).map((n) => arquivos.get(n)!));
 
+    // DXF (o desenho do CAD, com as coordenadas do levantamento): entra como o KML, somando.
+    if (!nomes.some((n) => n.toLowerCase() === 'masterdata.xml') && nomes.some(ehDxf)) return this.importarDxf(orgId, nomes.filter(ehDxf).map((n) => arquivos.get(n)!));
+    if (!nomes.some((n) => n.toLowerCase() === 'masterdata.xml') && dados.arquivos.some((a) => ehDwg(a.nome))) {
+      throw invalido('FORMATO_DWG', 'O arquivo .dwg do CAD não dá para ler direto. No programa de CAD, use "Salvar como" e escolha DXF; depois envie o .dxf aqui.');
+    }
+
     // Shapefile (o formato em que o Operations Center exporta os limites): entra como o KML, somando.
     if (!nomes.some((n) => n.toLowerCase() === 'masterdata.xml') && nomes.some((n) => /\.shp$/i.test(n))) return this.importarShapefile(orgId, arquivos, binarios);
 
@@ -50,7 +64,7 @@ export class ImportacoesService implements OnModuleInit {
       if (nomes.some(ehGs3) || dados.arquivos.some((a) => ehGs3(a.nome))) {
         throw invalido('FORMATO_GS3', 'Este arquivo é do monitor GS3 2630, que ainda não conseguimos ler. Envie a exportação feita para o monitor Geração 4.');
       }
-      throw invalido('ARQUIVO_NAO_RECONHECIDO', 'Não reconheci o arquivo. Envie um .kml, .kmz ou Shapefile (.zip com .shp e .dbf) com os talhões, ou o .zip da pasta exportada para o monitor Geração 4.');
+      throw invalido('ARQUIVO_NAO_RECONHECIDO', 'Não reconheci o arquivo. Envie um .kml, .kmz, .dxf (do CAD) ou Shapefile (.zip com .shp e .dbf) com os talhões, ou o .zip da pasta exportada para o monitor Geração 4.');
     }
 
     let fazenda: FazendaImportada;
@@ -121,6 +135,51 @@ export class ImportacoesService implements OnModuleInit {
    * Talhões de um KML (e de um Shapefile, por `somar`). Diferente da pasta do monitor, NÃO substitui o que já foi importado: entra junto. Talhão com o
    * mesmo nome de um já importado troca só o contorno e mantém o id, para as linhas e os planos dele continuarem valendo.
    */
+  /**
+   * O DXF traz o desenho em metros (UTM) e não diz a zona. Ela sai de onde a fazenda já está: um talhão que já
+   * existe ou, sem nenhum, a posição de uma máquina. Depois de converter, os talhões têm de cair perto desse lugar;
+   * senão o desenho está em coordenadas locais (começando do zero) ou em outro sistema, e nada é importado.
+   */
+  private async importarDxf(orgId: string, textos: string[]): Promise<ResultadoImportacao> {
+    const referencia = await this.ondeFicaAFazenda(orgId);
+    const lida: FazendaImportada = { cliente: 'Fazenda', talhoes: [], linhas: [] };
+    for (const texto of textos) {
+      try {
+        lida.talhoes.push(...lerDxf(texto, referencia ? { zona: zonaUtmDe(referencia[0]), sul: referencia[1] < 0 } : {}).talhoes);
+      } catch (erro) {
+        const motivo = erro instanceof DxfInvalido ? erro.motivo : 'nao-e-dxf';
+        if (motivo === 'sem-zona') {
+          throw invalido('DXF_SEM_REFERENCIA', 'O desenho está em metros (UTM) e ainda não sei em que região a fazenda fica. Conecte a John Deere ou importe um talhão em KML primeiro, e envie o DXF de novo.');
+        }
+        if (motivo === 'nao-e-dxf') throw invalido('ARQUIVO_NAO_RECONHECIDO', 'Não consegui ler o DXF. No programa de CAD, salve como DXF em texto (ASCII), não binário, e envie de novo.');
+        // 'sem-poligonos': este arquivo não tem linha fechada; outro do mesmo envio pode ter.
+      }
+    }
+    if (lida.talhoes.length === 0) {
+      throw invalido('SEM_TALHOES', 'O DXF não tem nenhuma linha fechada com tamanho de talhão. Cada talhão precisa ser uma polilinha FECHADA no desenho (linhas soltas que só encostam não contam).');
+    }
+    if (referencia) {
+      const longe = lida.talhoes.filter((t) => Math.hypot((t.contorno[0]![0] - referencia[0]) * 96, (t.contorno[0]![1] - referencia[1]) * 111) > 300);
+      if (longe.length === lida.talhoes.length) {
+        throw invalido('DXF_FORA_DO_LUGAR', 'Os talhões do desenho caíram a mais de 300 km da fazenda. O DXF parece estar em coordenadas locais (começando do zero) ou em outro sistema. Peça o desenho em UTM (SIRGAS 2000 ou WGS84), como sai do levantamento.');
+      }
+    }
+    return this.somar(orgId, lida);
+  }
+
+  /** Um ponto (lng, lat) dentro da fazenda: de um talhão que já existe ou, sem nenhum, de uma máquina com posição. */
+  private async ondeFicaAFazenda(orgId: string): Promise<[number, number] | null> {
+    const talhoes = await this.provedor.listarTalhoes(orgId).catch(() => []);
+    const canto = talhoes[0]?.contorno[0];
+    if (canto) return [canto[0], canto[1]];
+    const maquinas = await this.provedor.listarMaquinas(orgId).catch(() => []);
+    for (const m of maquinas) {
+      const posicao = await this.provedor.ultimaPosicao(orgId, m.id).catch(() => null);
+      if (posicao) return [posicao.lng, posicao.lat];
+    }
+    return null;
+  }
+
   private async importarKml(orgId: string, textos: string[]): Promise<ResultadoImportacao> {
     let lida: FazendaImportada;
     try {
@@ -168,7 +227,7 @@ export class ImportacoesService implements OnModuleInit {
         try {
           // Só abre o que interessa: evita gastar memória com arquivo que não vamos ler.
           // E nada gigante: um zip pequeno pode esconder um arquivo enorme ("bomba de zip").
-          conteudo = unzipSync(bytes, { filter: (f) => (ehTexto(f.name) || ehGs3(f.name) || ehShapefile(f.name) || ehPrj(f.name)) && f.originalSize <= MAX_BYTES_POR_ARQUIVO });
+          conteudo = unzipSync(bytes, { filter: (f) => (ehTexto(f.name) || ehDxf(f.name) || ehGs3(f.name) || ehShapefile(f.name) || ehPrj(f.name)) && f.originalSize <= MAX_BYTES_POR_ARQUIVO });
         } catch {
           throw invalido('ZIP_INVALIDO', `Não consegui abrir "${arquivo.nome}". Confira se é um arquivo .zip ou .kmz válido.`);
         }
@@ -176,8 +235,10 @@ export class ImportacoesService implements OnModuleInit {
           // Ignora os arquivos ocultos que o macOS põe dentro do zip.
           if (caminho.includes('__MACOSX') || nomeBase(caminho).startsWith('._')) continue;
           if (ehShapefile(caminho)) binarios?.set(nomeBase(caminho), bytesDoArquivo);
-          arquivos.set(nomeBase(caminho), ehTexto(caminho) || ehPrj(caminho) ? strFromU8(bytesDoArquivo) : '');
+          arquivos.set(nomeBase(caminho), ehDxf(caminho) ? textoDoCad(bytesDoArquivo) : ehTexto(caminho) || ehPrj(caminho) ? strFromU8(bytesDoArquivo) : '');
         }
+      } else if (ehDxf(arquivo.nome)) {
+        arquivos.set(nomeBase(arquivo.nome), textoDoCad(bytes));
       } else if (ehTexto(arquivo.nome) || ehPrj(arquivo.nome)) {
         arquivos.set(nomeBase(arquivo.nome), Buffer.from(bytes).toString('utf8'));
       } else if (ehShapefile(arquivo.nome)) {
