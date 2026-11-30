@@ -1,4 +1,4 @@
-import { ArquivamentoDoTalhaoSchema, TalhaoApagadoSchema, TalhaoSchema, type ArquivamentoDoTalhao, type Talhao, type TalhaoApagado } from "@talhio/shared";
+import { ArquivamentoDoTalhaoSchema, ListaDeTalhoesArquivadosSchema, TalhaoApagadoSchema, TalhaoSchema, type ArquivamentoDoTalhao, type Talhao, type TalhaoApagado, type TalhaoArquivado } from "@talhio/shared";
 
 import { apiClient } from "~/shared/lib/apiClient";
 
@@ -19,6 +19,8 @@ export const talhoesApi = {
   },
   criarNaDeere: async (id: string): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/deere`, {})),
   arquivar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/arquivar`, {})),
+  arquivados: async (): Promise<TalhaoArquivado[]> => ListaDeTalhoesArquivadosSchema.parse(await apiClient.get("/talhoes/arquivados")),
+  restaurar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/restaurar`, {})),
   /** Apaga de vez: do Talhio e, se o talhão existe lá, da conta John Deere da fazenda. */
   apagar: async (id: string): Promise<TalhaoApagado> => TalhaoApagadoSchema.parse(await apiClient.apagar(`/talhoes/${encodeURIComponent(id)}?naDeere=1`)),
   /** Põe os talhões num grupo (quarteirão, fazenda...) ou tira do grupo (`grupo: null`). */

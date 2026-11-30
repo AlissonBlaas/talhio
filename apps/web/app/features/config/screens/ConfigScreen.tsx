@@ -1,0 +1,49 @@
+import { Link } from "react-router";
+
+import { PrecoDoDiesel, ResumoSemanal } from "~/features/ajustes";
+import { useSair } from "~/features/auth";
+import { Cabecalho } from "~/shared/components/Cabecalho";
+import { Icone } from "~/shared/components/Icone";
+import { useSessao } from "~/shared/lib/sessao";
+
+const PAPEL = { admin: "Administrador", leitura: "Só consulta" } as const;
+
+export function ConfigScreen() {
+  const sessao = useSessao();
+  const sair = useSair();
+  if (sessao.status !== "logado") return null;
+  const { usuario } = sessao;
+  return (
+    <section className="tela tela--estreita">
+      <Cabecalho titulo="Config" subtitulo="Conta e ajustes da fazenda" />
+      <div className="cartao">
+        <h2>Conta</h2>
+        <dl className="dados">
+          <dt>Nome</dt>
+          <dd>{usuario.nome}</dd>
+          <dt>E-mail</dt>
+          <dd>{usuario.email}</dd>
+          <dt>Acesso</dt>
+          <dd>{usuario.dono ? "Dono da fazenda" : PAPEL[usuario.papel]}</dd>
+        </dl>
+        <div className="acoes acoes--inicio">
+          <button type="button" className="botao botao--neutro" onClick={sair}>
+            <Icone nome="sair" tamanho={18} /> Sair
+          </button>
+        </div>
+      </div>
+      <h2 className="secao">Relatórios</h2>
+      <PrecoDoDiesel />
+      <ResumoSemanal />
+      <h2 className="secao">Talhões</h2>
+      <Link to="/talhoes/arquivados" className="cartao cartao--elo cartao--linha">
+        <span>
+          <strong>Talhões arquivados</strong>
+          <span className="apoio">Restaurar ou apagar de vez</span>
+        </span>
+        <Icone nome="voltar" tamanho={18} />
+      </Link>
+      <p className="nota">Conectar a John Deere e o WhatsApp da fazenda é feito pelo aplicativo no celular.</p>
+    </section>
+  );
+}

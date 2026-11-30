@@ -1,18 +1,25 @@
-import type { Periodo, Relatorio } from "@talhio/shared";
+import { DIAS_MAXIMOS_DO_INTERVALO, pontasDoIntervalo, type Periodo, type Relatorio } from "@talhio/shared";
+import { Link } from "react-router";
 import { useState } from "react";
 
+import { Cabecalho } from "~/shared/components/Cabecalho";
+import { Icone } from "~/shared/components/Icone";
 import { Carregando, ErroComTentarDeNovo } from "~/shared/components/EstadoTela";
 import { decimal, diaPorExtenso, hectares, hoje, horas, litros, reais, somarDias } from "~/shared/lib/formato";
 
+import { useEnviarAoGrupo } from "~/features/whatsapp";
+
+import { consultaDoRelatorio } from "../api/relatoriosApi";
+import { CartaoCobertura, CartaoCusto, CartaoOperacoes, CartaoOperadores, CartaoParado, CartaoPlanos, CartaoPorDia, CartaoTalhoes, CartaoTurnos } from "../components/Cartoes";
+import { SeletorDeMaquinas } from "../components/SeletorDeMaquinas";
 import { useArquivosDoRelatorio, useRelatorio } from "../hooks/useRelatorio";
 
-const PERIODOS: { valor: Exclude<Periodo, "intervalo">; rotulo: string; passo: number }[] = [
+const PERIODOS: { valor: Periodo; rotulo: string; passo: number }[] = [
   { valor: "dia", rotulo: "Dia", passo: 1 },
   { valor: "semana", rotulo: "7 dias", passo: 7 },
   { valor: "mes", rotulo: "Mês", passo: 30 },
+  { valor: "intervalo", rotulo: "Período", passo: 30 },
 ];
-/** A planilha de diesel aceita até 62 dias. */
-const DIAS_DA_PLANILHA = 62;
 const diasEntre = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 86_400_000) + 1;
 const duracao = (minutos: number) => (minutos < 60 ? `${Math.round(minutos)} min` : `${Math.floor(minutos / 60)} h ${String(Math.round(minutos % 60)).padStart(2, "0")}`);
 
@@ -24,72 +31,96 @@ function contraAntes(valor: number | null, anterior: number | null): string | nu
 }
 
 /**
- * O relatório da fazenda na tela grande: os números do período, o que vale olhar primeiro, cada máquina numa tabela
- * e os arquivos para baixar (PDF e planilha de diesel). Toda conta vem pronta do servidor; a tela só mostra.
+ * O relatório da fazenda na tela grande: os números do período, o que vale olhar primeiro, os mesmos cartões do
+ * aplicativo e os arquivos para baixar (PDF e planilha de diesel). Toda conta vem pronta do servidor; a tela só mostra.
  */
 export function RelatoriosScreen() {
-  const [periodo, setPeriodo] = useState<Exclude<Periodo, "intervalo">>("semana");
+  const [periodo, setPeriodo] = useState<Periodo>("semana");
+  // No período livre a data é "de~até" (o mesmo jeito do aplicativo); nos outros, o dia final ou nulo = agora.
   const [data, setData] = useState<string | null>(null);
-  const { relatorio, carregando, trocando, buscando, erro, atualizar } = useRelatorio(periodo, data);
-  const arquivos = useArquivosDoRelatorio(periodo, data);
-  const passo = PERIODOS.find((p) => p.valor === periodo)!.passo;
-  const fim = data ?? hoje();
+  const [maquinaIds, setMaquinaIds] = useState<string[]>([]);
+  const { relatorio, carregando, trocando, buscando, erro, atualizar } = useRelatorio(periodo, data, maquinaIds);
+  const arquivos = useArquivosDoRelatorio(periodo, data, maquinaIds);
+  const grupo = useEnviarAoGrupo();
+  const pontas = pontasDoIntervalo(data);
+  const passo = pontas ? diasEntre(pontas.de, pontas.ate) : (PERIODOS.find((p) => p.valor === periodo)?.passo ?? 1);
+  const escolherPeriodo = (novo: Periodo) => {
+    grupo.limpar();
+    setPeriodo(novo);
+    setData(novo === "intervalo" ? `${somarDias(hoje(), -29)}~${hoje()}` : null);
+  };
   const andar = (sentido: 1 | -1) => {
-    const novo = somarDias(fim, sentido * passo);
+    grupo.limpar();
+    if (pontas) {
+      const ate = somarDias(pontas.ate, sentido * passo);
+      if (ate > hoje()) return;
+      return setData(`${somarDias(pontas.de, sentido * passo)}~${ate}`);
+    }
+    const novo = somarDias(data ?? hoje(), sentido * passo);
     setData(novo >= hoje() ? null : novo);
   };
+  const mudarPonta = (qual: "de" | "ate", valor: string) => {
+    if (!pontas || !valor) return;
+    const novas = { ...pontas, [qual]: valor };
+    if (novas.de > novas.ate) novas[qual === "de" ? "ate" : "de"] = valor;
+    if (diasEntre(novas.de, novas.ate) > DIAS_MAXIMOS_DO_INTERVALO) novas[qual === "de" ? "ate" : "de"] = somarDias(valor, (qual === "de" ? 1 : -1) * (DIAS_MAXIMOS_DO_INTERVALO - 1));
+    if (novas.ate > hoje()) novas.ate = hoje();
+    setData(`${novas.de}~${novas.ate}`);
+  };
+  const noFim = pontas ? pontas.ate >= hoje() : data === null;
 
   return (
     <section className="tela">
-      <header className="tela__topo">
-        <div>
-          <h1>Relatórios</h1>
-          <p className="apoio">{relatorio ? (relatorio.inicio === relatorio.fim ? diaPorExtenso(relatorio.inicio) : `${diaPorExtenso(relatorio.inicio)} a ${diaPorExtenso(relatorio.fim)}`) : " "}</p>
-        </div>
-        <div className="acoes">
-          <button type="button" className="botao botao--neutro" disabled={!relatorio || buscando || arquivos.baixandoPlanilha || diasEntre(relatorio.inicio, relatorio.fim) > DIAS_DA_PLANILHA} onClick={() => relatorio && arquivos.baixarPlanilha({ de: relatorio.inicio, ate: relatorio.fim })}>
-            {arquivos.baixandoPlanilha ? "Gerando…" : "Planilha de diesel"}
-          </button>
-          <button type="button" className="botao botao--principal" disabled={!relatorio || buscando || arquivos.baixandoPdf} onClick={arquivos.baixarPdf}>
-            {arquivos.baixandoPdf ? "Gerando…" : "Baixar PDF"}
-          </button>
-        </div>
-      </header>
+      <Cabecalho
+        titulo="Relatórios"
+        subtitulo={relatorio ? `${relatorio.inicio === relatorio.fim ? diaPorExtenso(relatorio.inicio) : `${diaPorExtenso(relatorio.inicio)} a ${diaPorExtenso(relatorio.fim)}`}${relatorio.soMaquinas ? ` · só ${relatorio.soMaquinas.map((m) => m.nome).join(", ")}` : ""}` : null}
+        direita={
+          <>
+            <button type="button" className="botao botao--neutro" disabled={grupo.falta !== null || grupo.enviando || !relatorio || buscando} onClick={() => grupo.enviarRelatorio({ periodo, consulta: consultaDoRelatorio(data, maquinaIds) })}>
+              <Icone nome="enviar" tamanho={18} /> {buscando && relatorio ? "Atualizando o relatório…" : grupo.enviando ? "Enviando…" : (grupo.falta ?? "Enviar ao grupo")}
+            </button>
+            <button type="button" className="botao botao--principal" disabled={!relatorio || buscando || arquivos.baixandoPdf} onClick={arquivos.baixarPdf}>
+              <Icone nome="baixar" tamanho={18} /> {arquivos.baixandoPdf ? "Gerando…" : "Baixar PDF"}
+            </button>
+          </>
+        }
+      />
 
       <div className="filtros">
         <div className="segmentos" role="tablist" aria-label="Período">
           {PERIODOS.map((p) => (
-            <button
-              key={p.valor}
-              type="button"
-              role="tab"
-              aria-selected={periodo === p.valor}
-              className={periodo === p.valor ? "segmento segmento--ativo" : "segmento"}
-              onClick={() => {
-                setPeriodo(p.valor);
-                setData(null);
-              }}>
+            <button key={p.valor} type="button" role="tab" aria-selected={periodo === p.valor} className={periodo === p.valor ? "segmento segmento--ativo" : "segmento"} onClick={() => escolherPeriodo(p.valor)}>
               {p.rotulo}
             </button>
           ))}
         </div>
-        <button type="button" className="botao botao--neutro" aria-label="Período anterior" onClick={() => andar(-1)}>
-          ‹
+        <button type="button" className="botao botao--neutro botao--seta" aria-label="Período anterior" onClick={() => andar(-1)}>
+          <Icone nome="voltar" tamanho={18} espessura={2.2} />
         </button>
-        <button type="button" className="botao botao--neutro" aria-label="Período seguinte" disabled={data === null} onClick={() => andar(1)}>
-          ›
+        <button type="button" className="botao botao--neutro botao--seta botao--avancar" aria-label="Período seguinte" disabled={noFim} onClick={() => andar(1)}>
+          <Icone nome="voltar" tamanho={18} espessura={2.2} />
         </button>
-        {data !== null ? (
+        {pontas ? (
+          <>
+            <label className="so-leitor" htmlFor="periodo-de">Do dia</label>
+            <input id="periodo-de" type="date" value={pontas.de} max={hoje()} onChange={(e) => mudarPonta("de", e.target.value)} />
+            <span className="apoio">até</span>
+            <label className="so-leitor" htmlFor="periodo-ate">Até o dia</label>
+            <input id="periodo-ate" type="date" value={pontas.ate} max={hoje()} onChange={(e) => mudarPonta("ate", e.target.value)} />
+          </>
+        ) : data !== null ? (
           <button type="button" className="elo" onClick={() => setData(null)}>
             Ir para hoje
           </button>
         ) : null}
+        <SeletorDeMaquinas escolhidas={maquinaIds} aoEscolher={(ids) => { grupo.limpar(); setMaquinaIds(ids); }} />
         {buscando && relatorio ? <span className="filtros__conta">Atualizando…</span> : null}
       </div>
 
-      {arquivos.erro ? (
+      {grupo.enviadoPara ? <p className="aviso">Relatório enviado ao grupo {grupo.enviadoPara}.</p> : null}
+      {(arquivos.erro ?? grupo.erro) ? (
         <p className="erro" role="alert">
-          {arquivos.erro.message}
+          {(arquivos.erro ?? grupo.erro)?.message}
         </p>
       ) : null}
 
@@ -139,6 +170,14 @@ function Conteudo({ relatorio, esmaecido }: { relatorio: Relatorio; esmaecido: b
         <p>{relatorio.resumo}</p>
       </div>
 
+      <div className="colunas">
+        <CartaoCusto relatorio={relatorio} />
+        <CartaoParado relatorio={relatorio} />
+      </div>
+      <CartaoPorDia relatorio={relatorio} />
+      <CartaoPlanos relatorio={relatorio} />
+      <CartaoTalhoes relatorio={relatorio} />
+      <CartaoCobertura relatorio={relatorio} />
       <div className="cartao">
         <h2>Por máquina</h2>
         {semTrabalho || relatorio.porMaquina.length === 0 ? (
@@ -178,6 +217,16 @@ function Conteudo({ relatorio, esmaecido }: { relatorio: Relatorio; esmaecido: b
         )}
         <p className="nota">"—" quer dizer que não houve leitura (não é zero){relatorio.porMaquina.some((m) => m.litrosEstimados) ? "; * é estimado pela queda do nível do tanque" : ""}. O relatório completo, com gráficos e talhões, está no PDF.</p>
       </div>
+      <CartaoOperacoes relatorio={relatorio} />
+      <CartaoOperadores relatorio={relatorio} />
+      <CartaoTurnos relatorio={relatorio} />
+      <Link to={`/relatorios/diesel?de=${relatorio.inicio}&ate=${relatorio.fim}`} className="cartao cartao--elo cartao--linha">
+        <span>
+          <strong>Fechamento de diesel</strong>
+          <span className="apoio">Máquina por máquina, dia a dia, com a planilha para baixar</span>
+        </span>
+        <Icone nome="voltar" tamanho={18} />
+      </Link>
     </div>
   );
 }

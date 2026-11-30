@@ -16,7 +16,7 @@ export function EntrarScreen() {
   const [tentou, setTentou] = useState(false);
   const validacao = EntrarSchema.safeParse({ email, senha });
 
-  if (sessao.status === "logado") return <Navigate to="/talhoes" replace />;
+  if (sessao.status === "logado") return <Navigate to="/" replace />;
 
   const enviar = (evento: FormEvent) => {
     evento.preventDefault();

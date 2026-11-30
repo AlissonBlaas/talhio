@@ -2,7 +2,9 @@ import type { Talhao } from "@talhio/shared";
 import { useMemo, useState } from "react";
 
 import { ImportarTalhoes } from "~/features/importacao";
+import { Cabecalho } from "~/shared/components/Cabecalho";
 import { Dialogo } from "~/shared/components/Dialogo";
+import { Icone } from "~/shared/components/Icone";
 import { Carregando, ErroComTentarDeNovo, Vazio } from "~/shared/components/EstadoTela";
 import { hectares, quantos, semAcento } from "~/shared/lib/formato";
 import { useSessao } from "~/shared/lib/sessao";
@@ -106,20 +108,17 @@ export function TalhoesScreen() {
 
   return (
     <section className="tela">
-      <header className="tela__topo">
-        <div>
-          <h1>Talhões</h1>
-          <p className="apoio">
-            {talhoesTexto(talhoes.length)}
-            {quantosSoNoTalhio > 0 ? ` · ${quantosSoNoTalhio} só no Talhio` : ""}
-          </p>
-        </div>
-        {admin ? (
-          <button type="button" className="botao botao--principal" onClick={() => setJanela({ tipo: "importar" })}>
-            Importar talhões
-          </button>
-        ) : null}
-      </header>
+      <Cabecalho
+        titulo="Talhões"
+        subtitulo={`${talhoesTexto(talhoes.length)}${quantosSoNoTalhio > 0 ? ` · ${quantosSoNoTalhio} só no Talhio` : ""}`}
+        direita={
+          admin ? (
+            <button type="button" className="botao botao--principal" onClick={() => setJanela({ tipo: "importar" })}>
+              <Icone nome="mais" tamanho={18} /> Importar talhões
+            </button>
+          ) : null
+        }
+      />
 
       {lote.andamento ? <Andamento andamento={lote.andamento} aoFechar={lote.fechar} /> : null}
 

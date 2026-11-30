@@ -1,6 +1,2 @@
-import { Navigate } from "react-router";
-
-/** A tela inicial do computador é a dos talhões. */
-export default function Inicio() {
-  return <Navigate to="/talhoes" replace />;
-}
+export { InicioScreen as default } from "~/features/inicio";
+export const meta = () => [{ title: "Início · Talhio" }];

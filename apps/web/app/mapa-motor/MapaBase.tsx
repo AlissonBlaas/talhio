@@ -81,7 +81,11 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, limites, tal
       }
       pronto.current = true;
     });
+    // A caixa muda de tamanho (janela, painel ao lado): o mapa acompanha, senão desenha no tamanho antigo.
+    const observador = new ResizeObserver(() => m.resize());
+    observador.observe(caixa.current);
     return () => {
+      observador.disconnect();
       pronto.current = false;
       mapa.current = null;
       m.remove();

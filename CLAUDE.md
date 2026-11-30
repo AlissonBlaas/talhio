@@ -811,9 +811,29 @@ Backend (`apps/api/src`)
   `VITE_API_URL` (padrão `https://api.talhio.com.br/v1`, só https) e a API precisa do endereço da web em
   `CORS_ORIGENS`. Sessão: token de acesso na memória, renovação no `localStorage`; por isso a CSP do
   `apps/web/nginx.conf` vai junto na publicação. Passo a passo (S3 + CloudFront com 403/404 -> `/index.html`) em
-  `apps/web/LEIA-ME.md`. Fora desta primeira versão: cadastro, convite, plano, escala, IA, desenhar talhão, canal ao
-  vivo (o mapa relê por consulta). Conferido só com a API local de demonstração, num navegador sem tela; NÃO
+  `apps/web/LEIA-ME.md`. Conferido só com a API local de demonstração, num navegador sem tela; NÃO
   publicado nem testado com a API de produção.
+- Web com as telas do aplicativo (30/11, o Alisson: "só tem que ficar de fora a IA, o cadastro do WhatsApp e o enviar
+  plano, o restante todo tem, e tem que usar o ícone e tudo mais que fornecemos pelo app, além de layout e cores").
+  Visual: `shared/components/Icone.tsx` é cópia dos desenhos do `Icone` do aplicativo (mudou lá, mude aqui), `Marca` é
+  a logo oficial, `Cabecalho` é o topo verde arredondado do `CabecalhoTela` e as cores de estado (selo, bolha) são os
+  tokens do app. A casca (`app/painel/Painel.tsx`, fora de `shared` porque usa features) tem o menu com as abas do
+  app (Início, Máquinas, Mapa, Talhões, Relatórios, Escala) e o menu da conta (Notificações com contagem, Pessoas da
+  fazenda só para admin, Config). Features novas, cada uma com `api`/`hooks`/`screens`/`index.ts`: `inicio` (painel,
+  mapa, relatório de hoje em papel, escala de hoje), `maquinas` (lista e `/maquinas/:id` com largura do implemento,
+  manutenção e falhas repetidas), `escala` (qualquer dia, turnos, confirmar sugestão, tirar operador, prévia e envio
+  ao grupo; `textos.ts` é o MESMO do app para a mensagem sair igual), `notificacoes`, `ajustes` (preço do diesel e
+  resumo semanal), `config`, `equipe` (convidar, mudar acesso, remover, passar a fazenda), `whatsapp` (só USA:
+  `useEnviarAoGrupo` com `falta`; conectar número e escolher grupo é no app) e `talhoes/arquivados`. Relatórios
+  ganhou período livre ("de~até", igual ao app), `SeletorDeMaquinas`, enviar ao grupo, os cartões do app
+  (`components/Cartoes.tsx`: custo e rendimento, diesel parado, área por dia, planos, talhões trabalhados com
+  `DesenhoDoTalhao` em SVG, cobertura, operações, operadores, turnos) e `/relatorios/diesel` (fechamento por máquina
+  e dia + planilha). `useSouAdmin` (em `sessao.ts`) esconde o que `leitura` não pode. AINDA FALTA na web: no mapa,
+  filtros por operação, passadas e área feita, caminho de hoje, painel da máquina e arquivar/criar na John Deere pelo
+  talhão; "Ver por onde andou" da máquina; ao vivo do talhão; desenhar e editar talhão; cadastro e "Tenho um
+  convite"; conectar a John Deere (o retorno do login dela vai para `talhio://`, só o app recebe). De fora de
+  propósito: IA, conexão do WhatsApp e o fluxo do plano (novo plano, linha AB, planejar, escala do plano, envio ao
+  monitor). Conferido só com a API local de demonstração.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

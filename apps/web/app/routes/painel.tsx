@@ -1,1 +1,1 @@
-export { Painel as default } from "~/shared/components/Painel";
+export { Painel as default } from "~/painel/Painel";

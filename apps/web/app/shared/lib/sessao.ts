@@ -64,3 +64,9 @@ const NO_BUILD: Estado = { status: "carregando" };
 export function useSessao(): Estado {
   return useSyncExternalStore(assinar, () => estado, () => NO_BUILD);
 }
+
+/** Quem entrou pode mudar dados da fazenda? (O servidor confere de novo; isto só esconde o que a pessoa não pode usar.) */
+export function useSouAdmin(): boolean {
+  const atual = useSessao();
+  return atual.status === "logado" && atual.usuario.papel === "admin";
+}
