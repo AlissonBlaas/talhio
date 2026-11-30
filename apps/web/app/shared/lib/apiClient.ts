@@ -47,7 +47,8 @@ let renovando: Promise<boolean> | null = null;
  * renovação: o token de renovação é de uso único.
  */
 function renovarSessao(): Promise<boolean> {
-  renovando ??= (async () => {
+  renovando ??= emFila(async () => {
+    sessao.sincronizar();
     const tokenRenovacao = sessao.tokenRenovacao();
     if (!tokenRenovacao) return false;
     const { resposta, dados } = await chamar("POST", "/auth/renovar", { tokenRenovacao }, null);
@@ -59,15 +60,23 @@ function renovarSessao(): Promise<boolean> {
     }
     sessao.definir(nova.data);
     return true;
-  })().finally(() => {
+  }).finally(() => {
     renovando = null;
   });
   return renovando;
 }
 
+/** Uma renovação por vez no navegador inteiro (todas as abas), onde o navegador oferece a trava. */
+function emFila(renovar: () => Promise<boolean>): Promise<boolean> {
+  return typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("talhio.renovar", renovar) : renovar();
+}
+
 /** Depois de recarregar a página só existe o token de renovação: a primeira chamada já renova antes de ir. */
 async function tokenParaChamar(): Promise<string | null> {
-  if (!sessao.tokenAcesso() && sessao.tokenRenovacao()) await renovarSessao();
+  if (!sessao.tokenAcesso() && sessao.tokenRenovacao()) {
+    // Não renovou e a sessão continua de pé (servidor ocupado ou sem internet): diz isso, em vez de chamar sem token.
+    if (!(await renovarSessao()) && sessao.tokenRenovacao()) throw new ApiErro(503, "SESSAO_NAO_RENOVADA", "Não deu para confirmar a sua sessão agora. Espere um instante e tente de novo.");
+  }
   return sessao.tokenAcesso();
 }
 
