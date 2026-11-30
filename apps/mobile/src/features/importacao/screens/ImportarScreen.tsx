@@ -2,7 +2,6 @@ import { useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EnviarTalhoesParaDeere } from '@/features/talhoes';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
 import { hectares } from '@/shared/lib/format';
@@ -67,8 +66,13 @@ export function ImportarScreen() {
           </View>
         )}
 
-        {/* Importou: os talhões novos já seguem para a John Deere. Sem importar agora, vira um botão para os que faltam. */}
-        <EnviarTalhoesParaDeere aoImportar={resultado} />
+        {/* O que é importado fica só no Talhio. Vai para a John Deere quando alguém mandar (lista de talhões) ou quando o plano do talhão for ao trator. */}
+        {resultado ? (
+          <Pressable accessibilityRole="button" onPress={() => router.navigate('/talhoes')} style={styles.soNoTalhio}>
+            <Text style={styles.soNoTalhioTexto}>Estes talhões ficam só no Talhio. Quando estiverem certos, envie para a John Deere em "Talhões".</Text>
+            <Text style={styles.soNoTalhioElo}>Abrir a lista de talhões</Text>
+          </Pressable>
+        ) : null}
 
         {erro ? (
           <View style={styles.erro}>
@@ -104,6 +108,9 @@ export function ImportarScreen() {
 }
 
 const styles = StyleSheet.create({
+  soNoTalhio: { backgroundColor: cores.primarioSuave, borderRadius: 22, padding: 14, gap: 6 },
+  soNoTalhioTexto: { fontFamily: fontes.regular, fontSize: 14, lineHeight: 20, color: cores.texto },
+  soNoTalhioElo: { fontFamily: fontes.rotulo, fontSize: 14, color: cores.mata },
   tela: { flex: 1, backgroundColor: cores.fundo },
   topo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   redondo: { width: 44, height: 44, borderRadius: 22, backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda, alignItems: 'center', justifyContent: 'center' },

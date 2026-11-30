@@ -747,6 +747,23 @@ Backend (`apps/api/src`)
   SÓ o que veio (o app antigo manda só o preço e não mexe no resumo). App: `ResumoSemanal` (feature `ajustes`), um
   interruptor em Config > Relatórios, só admin muda; com API antiga não aparece. Não é notificação push (a regra de
   não criar tipo novo continua valendo). Relógio na memória de UMA cópia da API. NÃO testado com o WhatsApp real.
+- Muitos talhões: só no Talhio, ações em lote e mapa limpo (30/11, pedido do Maurício, estagiário da Mangueira, que
+  importou os mapas por quarteirão: "ficou bastante poluído", "selecionar várias áreas de uma vez" e "deixar áreas sem
+  enviar automaticamente; quando estiver certinha, habilitar o envio para os tratores"). (1) DESFAZ a decisão de 23/11
+  de mandar talhão importado sozinho para a John Deere: saíram o envio automático da tela Importar e o da abertura do
+  app (Início). `EnviarTalhoesParaDeere` ficou sem uso (o `POST /v1/talhoes/deere` continua na API). Talhão DESENHADO
+  no app continua indo na criação, com o alerta. (2) `PlanosService.enviar`: talhão sem cópia na John Deere é criado
+  lá na hora (`TalhoesService.criarNaDeere`) antes do plano; só fica `sem-talhao-na-deere` se a Deere recusar criar.
+  (3) Tela `/talhoes` (`TalhoesScreen`, feature `talhoes`, aberta pelo menu lateral): lista com busca, "só os que não
+  estão na John Deere", marcar vários/todos e, para admin, enviar para a John Deere, arquivar ou apagar de vez.
+  `useTalhoesEmLote` chama as rotas de UM talhão, uma por vez, no aparelho (sem rota nova; mostra "N de M" e as falhas
+  com o motivo; fechar o app no meio interrompe). (4) Nomes no mapa: cada nome é um componente em cima do mapa (o
+  estilo não tem letras), então com muitos talhões pesava e cobria tudo. `useRotulosQueCabem` (`features/mapa`, usado
+  no mapa e no Novo plano) mostra só os que cabem sem se cobrir, até 40, os maiores primeiro e o selecionado sempre
+  (`rotulosQueCabem`, pura, em `features/mapa/rotulos.ts`); refaz quando a câmera PARA, com 3 perguntas ao mapa
+  (transformação afim) em vez de uma por talhão; até 12 talhões nada muda. Contorno mais fino de longe (`line-width`
+  pelo zoom). FALTA: agrupar por quarteirão (mostrar/esconder grupo nos Filtros) e uma forma de ver e limpar os
+  talhões que o Talhio já criou errado na John Deere. Nada testado no aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

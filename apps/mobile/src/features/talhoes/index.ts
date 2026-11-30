@@ -8,4 +8,5 @@ export { MapaDoTalhao } from './components/MapaDoTalhao';
 export { CriarNaDeere } from './components/CriarNaDeere';
 export { EnviarTalhoesParaDeere } from './components/EnviarTalhoesParaDeere';
 export { ArquivarTalhao } from './components/ArquivarTalhao';
+export { TalhoesScreen } from './screens/TalhoesScreen';
 export { TalhoesArquivadosScreen } from './screens/TalhoesArquivadosScreen';

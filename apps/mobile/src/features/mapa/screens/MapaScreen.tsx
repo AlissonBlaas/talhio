@@ -15,6 +15,7 @@ import { PainelSelecao } from '../components/PainelSelecao';
 import { useFiltrosDoMapa } from '../filtros';
 import { useMapaDaFazenda } from '../hooks/useMapaDaFazenda';
 import { useMaquinasForaDaTela } from '../hooks/useMaquinasForaDaTela';
+import { useRotulosQueCabem } from '../hooks/useRotulosQueCabem';
 
 /** Caminho de hoje desligado no filtro: sempre o mesmo objeto vazio, para a camada não ser refeita. */
 const SEM_RASTROS = { type: 'FeatureCollection' as const, features: [] };
@@ -51,6 +52,12 @@ export function MapaScreen() {
     // Botões de zoom e "Novo plano", no canto direito.
     { esquerda: largura - 135, topo: top + 105, direita: largura, baixo: top + 280 },
   );
+  // Com muitos talhões, só os nomes que cabem na tela sem se cobrir; a conta é refeita quando a câmera para.
+  const nomes = useRotulosQueCabem(controle, mapa.rotulos, mapa.talhaoSelecionadoId);
+  const aoParar = () => {
+    foraDaTela.recalcular();
+    nomes.recalcular();
+  };
 
   const trabalhando = mapa.maquinas.filter((m) => m.status === 'trabalhando');
   /** Enquadra as máquinas que estão trabalhando, para achar de uma vez quem está no campo. */
@@ -100,8 +107,8 @@ export function MapaScreen() {
 
   return (
     <View style={styles.tela}>
-      <MapaBase ref={controle} limites={mapa.limites} margem={{ top: top + 90, right: 40, bottom: 230, left: 40 }} permitirGirar aoTocar={aoTocarNoFundo} aoParar={foraDaTela.recalcular}>
-        <CamadaTalhoes geo={mapa.talhoesGeo} selecionadoId={mapa.talhaoSelecionadoId} rotulos={mapa.rotulos} aoTocar={irParaTalhao} />
+      <MapaBase ref={controle} limites={mapa.limites} margem={{ top: top + 90, right: 40, bottom: 230, left: 40 }} permitirGirar aoTocar={aoTocarNoFundo} aoParar={aoParar}>
+        <CamadaTalhoes geo={mapa.talhoesGeo} selecionadoId={mapa.talhaoSelecionadoId} rotulos={nomes.rotulos} aoTocar={irParaTalhao} />
         <CamadaAreaFeita geo={mapa.areaFeitaGeo} />
         <CamadaPassadas geo={mapa.linhaGeo} />
         <CamadaRastros geo={filtros.caminhoDeHoje ? mapa.rastrosGeo : SEM_RASTROS} paradas={filtros.caminhoDeHoje ? mapa.paradasGeo : SEM_PARADAS} selecionadaId={mapa.maquinaSelecionadaId} />

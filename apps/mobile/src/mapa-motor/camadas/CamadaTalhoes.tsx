@@ -62,7 +62,7 @@ const Interna = memo(function CamadaTalhoesInterna({ geo, selecionadoId = null, 
           id="talhoes-contorno"
           source="talhoes"
           layout={{ 'line-join': 'round' }}
-          paint={{ 'line-color': ['case', ativo, '#FFFFFF', cores.talhaoContorno], 'line-width': ['case', ativo, 4, 2.5] }}
+          paint={{ 'line-color': ['case', ativo, '#FFFFFF', cores.talhaoContorno], 'line-width': ['case', ativo, 4, ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 2.5]] }}
         />
       </GeoJSONSource>
 

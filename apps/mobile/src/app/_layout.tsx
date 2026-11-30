@@ -75,6 +75,7 @@ export default function RootLayout() {
           <Stack.Screen name="onboarding" />
           <Stack.Screen name="config" />
           <Stack.Screen name="equipe" />
+          <Stack.Screen name="talhoes" />
           <Stack.Screen name="notificacoes" />
         </Stack.Protected>
         <Stack.Protected guard={!logado}>

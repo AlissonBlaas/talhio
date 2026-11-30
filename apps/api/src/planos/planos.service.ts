@@ -122,9 +122,15 @@ export class PlanosService {
       if (anterior?.estado === 'enviado') continue;
       const erid = anterior?.erid ?? randomUUID();
       const base = { planoId: id, talhaoId, erid, situacao: null, enviadoEm: null };
-      const naDeere = await this.talhoes.idNaDeere(orgId, talhaoId);
+      // Talhão que ainda está só no Talhio vai para a John Deere AGORA: mandar o plano ao trator é o pedido de quem
+      // decidiu que a área está certa (os talhões importados não vão mais sozinhos).
+      let naDeere = await this.talhoes.idNaDeere(orgId, talhaoId);
       if (!naDeere) {
-        await this.planos.gravarEnvio(orgId, { ...base, estado: 'sem-talhao-na-deere', aviso: 'Este talhão só existe no Talhio. Abra o talhão no mapa, toque em "Criar na John Deere" e envie o plano de novo.' });
+        await this.talhoes.criarNaDeere(orgId, talhaoId).catch((e: unknown) => this.log.warn(`plano ${id}: o talhão ${talhaoId} não foi criado na John Deere: ${e instanceof Error ? e.message : String(e)}`));
+        naDeere = await this.talhoes.idNaDeere(orgId, talhaoId);
+      }
+      if (!naDeere) {
+        await this.planos.gravarEnvio(orgId, { ...base, estado: 'sem-talhao-na-deere', aviso: 'A John Deere não aceitou criar este talhão, então o plano dele não foi. Abra "Talhões" no menu, envie o talhão para a John Deere e mande o plano de novo.' });
         continue;
       }
       // Guarda o erid ANTES de enviar: se a resposta se perder, a nova tentativa usa o mesmo e não cria outro plano.

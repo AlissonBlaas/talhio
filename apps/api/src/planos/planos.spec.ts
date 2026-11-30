@@ -135,7 +135,20 @@ describe('PlanosService', () => {
       await expect(service.enviar('outra-org', plano.id)).rejects.toMatchObject({ status: 404 });
     });
 
-    it('talhão que só existe no Talhio não tem para onde ir; recusa da John Deere fica anotada e a nova tentativa usa o MESMO erid', async () => {
+    it('talhão que só existe no Talhio é criado na John Deere na hora de mandar o plano', async () => {
+      const doApp = await talhoes.criar(ORG, { nome: 'Só no Talhio', cultura: null, enviarParaDeere: false, contorno: { type: 'Polygon', coordinates: [[[-52.6, -31.6], [-52.59, -31.6], [-52.59, -31.59], [-52.6, -31.59], [-52.6, -31.6]]] } });
+      expect((await talhoes.listar(ORG)).find((t) => t.id === doApp.id)!.naDeere).toBe(false);
+      const plano = await service.criar(ORG, plantio({ talhaoIds: [doApp.id], dataInicio: '2026-11-16', maquinaIds: ['m-7r330'] }), AGORA);
+      const enviado = await service.enviar(ORG, plano.id);
+      expect(enviado.envioDeere!.talhoes).toMatchObject([{ talhaoId: doApp.id, estado: 'enviado' }]);
+      expect((await talhoes.listar(ORG)).find((t) => t.id === doApp.id)!.naDeere).toBe(true);
+    });
+
+    it('se a John Deere não aceita criar o talhão, o plano dele não vai; recusa do plano fica anotada e a nova tentativa usa o MESMO erid', async () => {
+      const criarTalhao = provedor.enviarTalhao.bind(provedor);
+      provedor.enviarTalhao = async () => {
+        throw new DeereErro('DEERE_SEM_ACESSO', 'negado', 403, '/organizations/*/fields', 'no write');
+      };
       const doApp = await talhoes.criar(ORG, { nome: 'Teste do plano', cultura: null, enviarParaDeere: false, contorno: { type: 'Polygon', coordinates: [[[-52.5, -31.5], [-52.49, -31.5], [-52.49, -31.49], [-52.5, -31.49], [-52.5, -31.5]]] } });
       const plano = await service.criar(ORG, plantio({ talhaoIds: [doApp.id, talhaoIds[2]], dataInicio: '2026-11-16', maquinaIds: ['m-7r330'] }), AGORA);
 
@@ -166,6 +179,7 @@ describe('PlanosService', () => {
       expect(chaves[1]).toBe(chaves[0]);
       expect(depois.envioDeere!.talhoes[1]).toMatchObject({ estado: 'enviado', situacao: 'PLANNED', aviso: 'A John Deere não aceitou a máquina neste plano.' });
       expect(depois.envioDeere!.talhoes[0]).toMatchObject({ estado: 'sem-talhao-na-deere' });
+      provedor.enviarTalhao = criarTalhao;
     });
 
     it('a situação é relida ao abrir o plano: em execução vira "recebido"; apagado lá perde a situação', async () => {

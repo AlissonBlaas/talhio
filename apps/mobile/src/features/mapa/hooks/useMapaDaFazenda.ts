@@ -53,9 +53,10 @@ export function useMapaDaFazenda() {
     [talhoes, feitoPorTalhao],
   );
   // A etiqueta leva a porcentagem feita, para ler a fazenda inteira sem tocar em nenhum talhão.
+  // Do maior para o menor: com muitos talhões só cabem alguns nomes na tela, e os grandes têm a vez (`useRotulosQueCabem`).
   const rotulos = useMemo<RotuloDeTalhao[]>(
     () =>
-      talhoes.map((t) => {
+      [...talhoes].sort((a, b) => b.areaHa - a.areaHa).map((t) => {
         const feito = feitoPorTalhao.get(t.id);
         return { id: t.id, texto: feito ? `${siglaTalhao(t.nome)} · ${feito.pct}%` : siglaTalhao(t.nome), descricao: feito ? `${t.nome}, ${feito.pct}% feito` : t.nome, centro: centro(t) };
       }),

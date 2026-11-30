@@ -75,6 +75,7 @@ export function MenuDaConta({ aberto, aoFechar }: { aberto: boolean; aoFechar: (
         </View>
 
         <View style={styles.itens}>
+          <Item icone="mapa" rotulo="Talhões" apoio="Lista, enviar à John Deere, arquivar" aoTocar={ir(() => router.navigate('/talhoes'))} />
           {usuario?.papel === 'admin' ? <Item icone="pessoas" rotulo="Pessoas da fazenda" apoio="Convidar, mudar o acesso, remover" aoTocar={ir(() => router.navigate('/equipe'))} /> : null}
           <Item icone="ajustes" rotulo="Configurações" apoio="Conta e conexão com a John Deere" aoTocar={ir(() => router.navigate('/config'))} />
         </View>

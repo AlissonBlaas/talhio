@@ -9,6 +9,8 @@ import { Icone } from '@/shared/components/Icone';
 import { hectares } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
 
+import { useRotulosQueCabem } from '@/features/mapa';
+
 import { useEscolhaDoTalhao } from '../hooks/useEscolhaDoTalhao';
 
 const criarTalhao = () => router.navigate('/novo-talhao');
@@ -22,6 +24,8 @@ export function NovoPlanoScreen() {
   const escolha = useEscolhaDoTalhao();
   const controle = useRef<MapaControle>(null);
   const talhao = escolha.escolhido;
+  // Com muitos talhões, só os nomes que cabem na tela (refeito quando a câmera para).
+  const nomes = useRotulosQueCabem(controle, escolha.rotulos, talhao?.id ?? null);
 
   if (escolha.carregando) return <View style={styles.espera}><Carregando /></View>;
   if (escolha.erro) return <View style={styles.espera}><ErroComTentarDeNovo mensagem={escolha.erro.message} aoTentar={escolha.atualizar} /></View>;
@@ -35,14 +39,14 @@ export function NovoPlanoScreen() {
   return (
     <View style={styles.tela}>
       {escolha.limites ? (
-        <MapaBase ref={controle} limites={escolha.limites} margem={{ top: top + 150, right: 40, bottom: 250, left: 40 }} permitirGirar
+        <MapaBase ref={controle} limites={escolha.limites} margem={{ top: top + 150, right: 40, bottom: 250, left: 40 }} permitirGirar aoParar={nomes.recalcular}
           // O meio de um talhão sem cor chega como toque no fundo: confere aqui em qual talhão caiu.
           aoTocar={(posicao) => {
             const id = idDoPoligonoNoPonto(escolha.geo, posicao);
             if (id) escolha.escolher(id);
             else escolha.limpar();
           }}>
-          <CamadaTalhoes geo={escolha.geo} selecionadoId={talhao?.id ?? null} rotulos={escolha.rotulos} aoTocar={escolha.escolher} />
+          <CamadaTalhoes geo={escolha.geo} selecionadoId={talhao?.id ?? null} rotulos={nomes.rotulos} aoTocar={escolha.escolher} />
           <CamadaPassadas geo={escolha.linhasGeo} />
         </MapaBase>
       ) : null}

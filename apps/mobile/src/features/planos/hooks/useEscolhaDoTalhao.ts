@@ -25,7 +25,7 @@ export function useEscolhaDoTalhao() {
     () => ({ type: 'FeatureCollection', features: talhoes.map((t) => ({ type: 'Feature', id: t.id, properties: { id: t.id, operacao: t.operacao ?? 'nenhuma' }, geometry: t.contorno })) }),
     [talhoes],
   );
-  const rotulos = useMemo<RotuloDeTalhao[]>(() => talhoes.map((t) => ({ id: t.id, texto: siglaTalhao(t.nome), descricao: t.nome, centro: centro(t) })), [talhoes]);
+  const rotulos = useMemo<RotuloDeTalhao[]>(() => [...talhoes].sort((a, b) => b.areaHa - a.areaHa).map((t) => ({ id: t.id, texto: siglaTalhao(t.nome), descricao: t.nome, centro: centro(t) })), [talhoes]);
   const limites = useMemo(() => limitesDosTalhoes(talhoes), [talhoes]);
 
   return {
