@@ -41,7 +41,9 @@ ssh_ec2 'cp -p ~/talhio-api.env ~/talhio-api.env.anterior 2>/dev/null || true'
 ssh_ec2 'umask 077; cat > ~/talhio-api.env' <"$ARQUIVO"
 
 echo "==> Reiniciando a API"
-ssh_ec2 "sudo docker rm -f talhio-api >/dev/null 2>&1; sudo docker run -d --name talhio-api --network talhio --env-file ~/talhio-api.env --restart unless-stopped $IMAGEM >/dev/null"
+# Limites: a API não pode tomar a memória do banco (mesma máquina, 1,8 GB) nem encher o disco de log.
+LIMITES="--memory 1200m --memory-swap 1700m --log-opt max-size=20m --log-opt max-file=3"
+ssh_ec2 "sudo docker rm -f talhio-api >/dev/null 2>&1; sudo docker run -d --name talhio-api --network talhio --env-file ~/talhio-api.env --restart unless-stopped $LIMITES $IMAGEM >/dev/null"
 
 echo "==> Esperando a API ficar saudável"
 for _ in $(seq 1 20); do

@@ -1,0 +1,76 @@
+import type { ChamadaDeere } from '@talhio/deere';
+
+/** Chamada à John Deere que passa disto é registrada mesmo tendo dado certo. */
+export const CHAMADA_LENTA_MS = 3_000;
+/** De quanto em quanto tempo sai o resumo (quantas chamadas, por rota). */
+export const RESUMO_A_CADA_MS = 10 * 60_000;
+/** No máximo estas linhas de falha ou lentidão por resumo: com a John Deere fora do ar, seriam milhares iguais. */
+const LINHAS_POR_RESUMO = 30;
+
+/**
+ * A rota sem os ids (organização, máquina, talhão, operação), para somar as chamadas iguais:
+ * "/organizations/123/fields/abc-9f2/fieldOperations" vira "/organizations/{id}/fields/{id}/fieldOperations".
+ * É id todo trecho que tem algum número (os nomes das coleções da John Deere não têm).
+ */
+export function rotaSemIds(rota: string): string {
+  return rota
+    .split('/')
+    .map((trecho) => (/\d/.test(trecho) && !/^v\d+$/.test(trecho) ? '{id}' : trecho))
+    .join('/');
+}
+
+/**
+ * O log enxuto das chamadas à John Deere: em vez de uma linha por chamada (eram umas 18 mil por hora, 4 MB de log),
+ * registra na hora só a que FALHOU ou demorou mais de 3 s, e a cada 10 min um resumo com o total e as rotas mais
+ * chamadas. 404 não é falha: é como a John Deere diz "talhão sem operações" ou "máquina sem esse dado".
+ * `LOG_DEERE_DETALHE=1` volta a registrar todas.
+ */
+export class ResumoDasChamadas {
+  private porRota = new Map<string, number>();
+  private total = 0;
+  private falhas = 0;
+  private lentas = 0;
+  private semDado = 0;
+  private linhas = 0;
+  private desde: number;
+
+  constructor(
+    private readonly registrar: (linha: string) => void,
+    private readonly avisar: (linha: string) => void = registrar,
+    agora = Date.now(),
+  ) {
+    this.desde = agora;
+  }
+
+  anotar(c: ChamadaDeere): void {
+    const rota = `${c.metodo} ${rotaSemIds(c.rota)}`;
+    this.total++;
+    this.porRota.set(rota, (this.porRota.get(rota) ?? 0) + 1);
+    const falhou = c.status === null || (c.status >= 400 && c.status !== 404);
+    if (c.status === 404) this.semDado++;
+    if (falhou) this.falhas++;
+    else if (c.ms > CHAMADA_LENTA_MS) this.lentas++;
+    else return;
+    if (this.linhas++ >= LINHAS_POR_RESUMO) return;
+    // A rota vai inteira (com os ids, sem os parâmetros): é o que permite achar a máquina ou o talhão do problema.
+    this.avisar(`${c.metodo} ${c.rota} -> ${c.status ?? 'SEM RESPOSTA'} em ${c.ms} ms${falhou ? '' : ' (lenta)'}`);
+  }
+
+  /** Registra o resumo do período e recomeça a contagem. Sem chamada no período, não registra nada. */
+  fechar(agora = Date.now()): void {
+    if (this.total > 0) {
+      const minutos = Math.max(1, Math.round((agora - this.desde) / 60_000));
+      const rotas = [...this.porRota].sort((a, b) => b[1] - a[1]);
+      const principais = rotas.slice(0, 8).map(([rota, n]) => `${rota} ${n}`);
+      const resto = rotas.slice(8).reduce((s, [, n]) => s + n, 0);
+      const caladas = Math.max(0, this.linhas - LINHAS_POR_RESUMO);
+      this.registrar(
+        `${this.total} chamada(s) à John Deere em ${minutos} min (${Math.round((this.total * 60) / minutos)} por hora): ${this.falhas} com falha, ${this.lentas} lenta(s), ${this.semDado} sem dado (404)` +
+          `${caladas ? `; ${caladas} linha(s) de falha ou lentidão não registradas` : ''}. Por rota: ${principais.join('; ')}${resto ? `; outras ${resto}` : ''}`,
+      );
+    }
+    this.porRota = new Map();
+    this.total = this.falhas = this.lentas = this.semDado = this.linhas = 0;
+    this.desde = agora;
+  }
+}

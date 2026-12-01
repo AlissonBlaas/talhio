@@ -9,6 +9,12 @@ import { CONFIG, type Config } from './core/config.js';
  * Configuração de transporte e segurança, igual na API de verdade e nos testes de ponta a ponta.
  * Chamar antes de `listen()` / `init()`, numa aplicação criada com `bodyParser: false`.
  */
+/**
+ * O pedido entra no log? Ficam de fora a conferência de saúde (o balanceador chama a cada 30 s) e a pergunta de CORS
+ * do navegador (OPTIONS), que vem antes de cada pedido da web e não diz nada.
+ */
+export const pedidoVaiParaOLog = (metodo: string, caminho: string | undefined): boolean => caminho !== '/v1/saude' && metodo !== 'OPTIONS';
+
 export function configurarApp(app: NestExpressApplication): Config {
   const config = app.get<Config>(CONFIG);
 
@@ -26,7 +32,7 @@ export function configurarApp(app: NestExpressApplication): Config {
       const inicio = Date.now();
       res.on('finish', () => {
         const caminho = req.originalUrl.split('?')[0];
-        if (caminho !== '/v1/saude') log.log(`${req.method} ${caminho} -> ${res.statusCode} em ${Date.now() - inicio} ms`);
+        if (pedidoVaiParaOLog(req.method, caminho)) log.log(`${req.method} ${caminho} -> ${res.statusCode} em ${Date.now() - inicio} ms`);
       });
       next();
     });

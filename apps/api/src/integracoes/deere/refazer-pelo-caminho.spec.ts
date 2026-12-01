@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import {
   ARQUIVO_DA_THREAD,
-  ContasForaDoProcesso,
+  ContasNaThread,
+  ThreadDeContas,
   DeereProvedor,
   contasDoCaminhoGuardado,
   marcaDoRefeito,
@@ -319,9 +320,8 @@ describe('refazer os dias passados pelo caminho guardado', () => {
   });
 
   it('thread que não abre dá erro claro, em vez de calcular no processo', async () => {
-    const contas = new ContasForaDoProcesso(TALHOES, new Map(), '/caminho/que/nao/existe.js');
-    await expect(contas.calcular([[0, LNG0, LAT0, 8, 10, LNG0, LAT0, 8]], 12)).rejects.toThrow('arquivo da thread de contas não encontrado');
-    await contas.fechar();
+    const contas = new ContasNaThread(TALHOES, new Map(), 'refazer', new ThreadDeContas('/caminho/que/nao/existe.js'));
+    await expect(contas.guardado([[0, LNG0, LAT0, 8, 10, LNG0, LAT0, 8]], 12)).rejects.toThrow('arquivo da thread de contas não encontrado');
   });
 });
 

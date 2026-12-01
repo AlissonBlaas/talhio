@@ -15,6 +15,8 @@ const INTERVALO_MS = 2 * 60_000;
 /** Teto do que um aviso (rota aberta) consegue provocar: uma rodada a cada 30 s, uma limpeza do mapa a cada 5 min. */
 const RODADA_POR_AVISO_MS = 30_000;
 const LIMPEZA_POR_AVISO_MS = 5 * 60_000;
+/** E uma releitura das operações de campo de todos os talhões (uma consulta por talhão) a cada 5 min. */
+const OPERACOES_POR_AVISO_MS = 5 * 60_000;
 
 @Injectable()
 export class SincronizacaoDeereService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -29,11 +31,28 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
     @Inject(ConexaoDeereService) private readonly conexao: ConexaoDeereService,
   ) {}
 
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
     if (this.config.deereProvedor !== 'deere' || !this.provedor.sincronizar) return;
+    // Antes de atender o primeiro pedido: o último estado conhecido de cada fazenda volta à memória (se houver onde
+    // ele ficou guardado). Leva milissegundos e tem prazo; a leitura da John Deere continua vindo por trás.
+    await this.restaurar();
     void this.rodar();
     this.relogio = setInterval(() => void this.rodar(), INTERVALO_MS);
     this.relogio.unref();
+  }
+
+  /** Devolve à memória do provedor o último estado conhecido de cada fazenda conectada. Nunca impede a API de subir. */
+  async restaurar(): Promise<void> {
+    if (!this.provedor.restaurar) return;
+    try {
+      const inicio = Date.now();
+      let itens = 0;
+      const fazendas = await this.repo.fazendasProntas();
+      for (const orgId of fazendas) itens += await this.provedor.restaurar(orgId).catch(() => 0);
+      if (itens) this.log.log(`Último estado conhecido de ${fazendas.length} fazenda(s) de volta à memória em ${Date.now() - inicio} ms (${itens} itens)`);
+    } catch (e) {
+      this.log.warn(`Último estado conhecido não restaurado: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   onApplicationShutdown(): void {
@@ -59,11 +78,16 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
    * jogado fora antes de ler.
    *
    * A rota do aviso é ABERTA (qualquer um na internet consegue chamá-la), então o aviso não pode custar caro: no
-   * máximo uma rodada a cada 30 s e uma limpeza do mapa a cada 5 min, por mais avisos que cheguem. Sem esse teto,
+   * máximo uma rodada a cada 30 s, uma limpeza do mapa a cada 5 min e uma releitura das operações de campo a cada
+   * 5 min (`operacoesMudaram`: operação nova ou alterada), por mais avisos que cheguem. Sem esse teto,
    * um estranho chamando a rota em sequência esvaziaria o que está guardado de TODAS as fazendas e faria o servidor
    * gastar o limite de consultas da John Deere, deixando o app lento para todo mundo.
    */
-  async avisado(mapaMudou: boolean, agora = Date.now()): Promise<void> {
+  async avisado(mapaMudou: boolean, agora = Date.now(), operacoesMudaram = false): Promise<void> {
+    if (operacoesMudaram && agora - this.ultimasOperacoesPorAviso >= OPERACOES_POR_AVISO_MS) {
+      this.ultimasOperacoesPorAviso = agora;
+      for (const orgId of await this.repo.fazendasProntas().catch(() => [] as string[])) this.provedor.operacoesMudaram?.(orgId);
+    }
     if (mapaMudou && agora - this.ultimaLimpezaPorAviso >= LIMPEZA_POR_AVISO_MS) {
       this.ultimaLimpezaPorAviso = agora;
       // Só o mapa: `esquecer` apagaria também o caminho do dia das máquinas (o rastro sumia a cada talhão criado).
@@ -75,6 +99,7 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
   }
   private ultimaRodadaPorAviso = 0;
   private ultimaLimpezaPorAviso = 0;
+  private ultimasOperacoesPorAviso = 0;
 
   async rodar(): Promise<void> {
     if (this.rodando) return;

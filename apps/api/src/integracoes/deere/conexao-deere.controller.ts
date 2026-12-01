@@ -85,7 +85,8 @@ export class ConexaoDeereController {
     this.log.log(`Aviso da John Deere recebido: ${resumo.length ? resumo.join(' | ') : 'sem eventos no corpo'}`);
     // Mudou talhão, contorno ou linha: o que estava guardado do mapa não vale mais.
     const tipos = (Array.isArray(corpo) ? corpo : []).map((e) => String((e as { eventTypeId?: unknown } | null)?.eventTypeId ?? ''));
-    void this.sincronizacao.avisado(tipos.some((t) => t === 'field' || t === 'boundary' || t === 'guidanceLine'));
+    // Operação de campo nova ou alterada: as listas de operações guardadas (12 min) são relidas agora.
+    void this.sincronizacao.avisado(tipos.some((t) => t === 'field' || t === 'boundary' || t === 'guidanceLine'), Date.now(), tipos.includes('fieldOperation'));
   }
 
   @Get('organizacoes')

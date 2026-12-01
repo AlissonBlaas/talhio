@@ -2,12 +2,13 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { TrechoDoCaminho } from './caminho';
-import type { ContasDoCaminhoGuardado } from './deere-provedor';
+import type { CoberturaDoTalhao } from './cobertura';
+import type { ContasDoCaminhoGuardado, ContasDoDia, PedidoDeContas, PontoDoCaminho } from './deere-provedor';
 import type { TalhaoExterno } from './tipos';
 
 /**
- * Fila ÚNICA do processo para refazer os dias passados: uma fazenda por vez, uma thread de contas por vez. Sem isto,
- * várias fazendas mudando juntas (ou todas ao subir a API) somavam as contas pesadas na mesma máquina de 2 núcleos.
+ * Fila ÚNICA do processo para refazer os dias passados: uma fazenda por vez. Sem isto, várias fazendas mudando juntas
+ * (ou todas ao subir a API) somavam as contas pesadas na mesma máquina de 2 núcleos.
  */
 let fila: Promise<unknown> = Promise.resolve();
 
@@ -17,91 +18,222 @@ export function naFilaDoRefazer<T>(tarefa: () => Promise<T>): Promise<T> {
   return vez;
 }
 
-/** Quem faz as contas de um dia (ver `contasDoCaminhoGuardado`). */
+/**
+ * Quem faz as contas pesadas do caminho de uma máquina num dia, para um conjunto de talhões e larguras das passadas.
+ * Ver `fazerContas` (`deere-provedor.ts`): é a mesma conta, só muda ONDE ela roda.
+ */
 export interface ContasDosDias {
-  calcular(trechos: TrechoDoCaminho[], largura: number | null | undefined): Promise<ContasDoCaminhoGuardado>;
-  fechar(): Promise<void>;
+  /** Dia passado, a partir do caminho guardado (`refazerPeloCaminho`). */
+  guardado(trechos: TrechoDoCaminho[], largura: number | null | undefined): Promise<ContasDoCaminhoGuardado>;
+  /** Dia inteiro, a partir dos pontos lidos da John Deere (busca do passado). */
+  doDia(pontos: PontoDoCaminho[], largura: number | null | undefined): Promise<ContasDoDia>;
+  /** Só a cobertura (o dia de hoje, que cresce enquanto a máquina trabalha). */
+  cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined): Promise<CoberturaDoTalhao[]>;
 }
+
+/**
+ * A vez de cada pedido na thread de contas. A thread faz uma conta por vez e não interrompe a que começou, mas entre
+ * uma e outra atende primeiro a mais urgente: a cobertura de HOJE (alguém está olhando o mapa) passa na frente da
+ * busca do passado, e as duas passam na frente do recálculo de todos os dias. Assim, com um recálculo de minutos em
+ * curso, a tela espera no máximo a conta de um dia que já estava rodando (um ou dois segundos), nunca a fila inteira.
+ */
+export type VezNaThread = 'hoje' | 'passado' | 'refazer';
+const ORDEM: Record<VezNaThread, number> = { hoje: 0, passado: 1, refazer: 2 };
 
 /** O arquivo compilado da thread, ao lado deste (`dist/refazer-trabalhador.js`). */
 export const ARQUIVO_DA_THREAD = join(__dirname, 'refazer-trabalhador.js');
 
+/** A thread guarda os talhões dos últimos conjuntos usados, para não recebê-los de novo a cada conta. */
+const CONJUNTOS_GUARDADOS = 4;
+
+interface Conjunto {
+  id: number;
+  talhoes: TalhaoExterno[];
+  larguras: Map<string, number>;
+}
+
+interface Tarefa {
+  ordem: number;
+  seq: number;
+  conjunto: Conjunto;
+  pedido: PedidoDeContas;
+  resolve: (resultado: unknown) => void;
+  reject: (erro: Error) => void;
+}
+
 /**
- * As contas numa thread à parte (worker_threads): a grade de cobertura de um dia leva de décimos de segundo a
- * segundos de processador, e feita na thread da API ninguém era atendido enquanto isso. A thread nasce no primeiro
- * dia a calcular e morre em `fechar`; um pedido por vez, na ordem.
+ * A thread de contas (worker_threads): UMA por processo, uma conta por vez. A grade de cobertura de um dia leva de
+ * décimos de segundo a segundos de processador; feita na thread da API, ninguém era atendido enquanto isso. Nasce no
+ * primeiro pedido e morre depois de `ociosaMs` sem trabalho. Se a thread não abre ou cai, o pedido dá erro: nunca
+ * cai de volta para a thread da API.
  */
-export class ContasForaDoProcesso implements ContasDosDias {
+export class ThreadDeContas {
   private thread: Worker | null = null;
-  private proximo = 1;
-  private readonly esperando = new Map<number, { resolve: (c: ContasDoCaminhoGuardado) => void; reject: (e: Error) => void }>();
-  private quebrou: Error | null = null;
+  private readonly espera: Tarefa[] = [];
+  private emCurso: Tarefa | null = null;
+  private seq = 0;
+  private proximoConjunto = 1;
+  /** Conjuntos de talhões recentes (por identidade da lista e do mapa de larguras) e os que a thread viva já recebeu. */
+  private readonly conjuntos: Conjunto[] = [];
+  private readonly recebidos: number[] = [];
+  private relogio: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
-    private readonly talhoes: TalhaoExterno[],
-    private readonly larguras: Map<string, number>,
     private readonly arquivo = ARQUIVO_DA_THREAD,
+    private readonly ociosaMs = 30_000,
   ) {}
+
+  /** Há uma thread viva agora? (testes e diagnóstico) */
+  get viva(): boolean {
+    return this.thread !== null;
+  }
+
+  pedir<T>(talhoes: TalhaoExterno[], larguras: Map<string, number>, pedido: PedidoDeContas, vez: VezNaThread): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.espera.push({ ordem: ORDEM[vez], seq: this.seq++, conjunto: this.conjuntoDe(talhoes, larguras), pedido, resolve: resolve as (r: unknown) => void, reject });
+      this.seguir();
+    });
+  }
+
+  private conjuntoDe(talhoes: TalhaoExterno[], larguras: Map<string, number>): Conjunto {
+    const achado = this.conjuntos.find((c) => c.talhoes === talhoes && c.larguras === larguras);
+    if (achado) return achado;
+    const novo = { id: this.proximoConjunto++, talhoes, larguras };
+    this.conjuntos.push(novo);
+    if (this.conjuntos.length > CONJUNTOS_GUARDADOS) this.conjuntos.shift();
+    return novo;
+  }
+
+  private seguir(): void {
+    if (this.emCurso || this.espera.length === 0) return;
+    if (this.relogio) clearTimeout(this.relogio);
+    this.relogio = null;
+    let thread: Worker;
+    try {
+      thread = this.abrir();
+    } catch (e) {
+      const erro = e instanceof Error ? e : new Error(String(e));
+      for (const t of this.espera.splice(0)) t.reject(erro);
+      return;
+    }
+    // A mais urgente; entre iguais, a que chegou primeiro.
+    let escolhida = 0;
+    for (let i = 1; i < this.espera.length; i++) {
+      const [a, b] = [this.espera[i]!, this.espera[escolhida]!];
+      if (a.ordem < b.ordem || (a.ordem === b.ordem && a.seq < b.seq)) escolhida = i;
+    }
+    const tarefa = this.espera.splice(escolhida, 1)[0]!;
+    this.emCurso = tarefa;
+    const { conjunto } = tarefa;
+    const novo = this.recebidos.includes(conjunto.id) ? undefined : { talhoes: conjunto.talhoes, larguras: [...conjunto.larguras] };
+    const esquecer: number[] = [];
+    if (novo) {
+      this.recebidos.push(conjunto.id);
+      while (this.recebidos.length > CONJUNTOS_GUARDADOS) esquecer.push(this.recebidos.shift()!);
+    }
+    thread.postMessage({ id: tarefa.seq, conjunto: conjunto.id, novo, esquecer, pedido: tarefa.pedido });
+  }
 
   private abrir(): Worker {
     if (this.thread) return this.thread;
     if (!existsSync(this.arquivo)) throw new Error(`arquivo da thread de contas não encontrado: ${this.arquivo}`);
-    const thread = new Worker(this.arquivo, { workerData: { talhoes: this.talhoes, larguras: [...this.larguras] } });
-    // Não segura o processo de pé: ao desligar a API, a conta em curso é abandonada (a marca não é gravada e a
-    // próxima subida refaz).
+    const thread = new Worker(this.arquivo);
+    // Não segura o processo de pé: ao desligar a API, a conta em curso é abandonada (quem pediu refaz na próxima subida).
     thread.unref();
-    const falhar = (erro: Error) => {
-      this.quebrou = erro;
-      for (const { reject } of this.esperando.values()) reject(erro);
-      this.esperando.clear();
+    const caiu = (erro: Error) => {
+      if (this.thread !== thread) return;
+      this.thread = null;
+      this.recebidos.length = 0;
+      const perdidas = [...(this.emCurso ? [this.emCurso] : []), ...this.espera.splice(0)];
+      this.emCurso = null;
+      for (const t of perdidas) t.reject(erro);
     };
-    thread.on('message', (resposta: { id: number; contas?: ContasDoCaminhoGuardado; erro?: string }) => {
-      const pedido = this.esperando.get(resposta.id);
-      if (!pedido) return;
-      this.esperando.delete(resposta.id);
-      if (resposta.contas) pedido.resolve(resposta.contas);
-      else pedido.reject(new Error(resposta.erro ?? 'a thread de contas não respondeu'));
+    thread.on('message', (resposta: { id: number; resultado?: unknown; erro?: string }) => {
+      const tarefa = this.emCurso;
+      if (!tarefa || tarefa.seq !== resposta.id) return;
+      this.emCurso = null;
+      if (resposta.erro === undefined) tarefa.resolve(resposta.resultado);
+      else tarefa.reject(new Error(resposta.erro));
+      if (this.espera.length) this.seguir();
+      else this.descansar();
     });
-    thread.on('error', (erro) => falhar(erro instanceof Error ? erro : new Error(String(erro))));
-    thread.on('exit', (codigo) => {
-      if (this.thread === thread) falhar(new Error(`a thread de contas terminou antes da hora (código ${codigo})`));
-    });
+    thread.on('error', (erro) => caiu(erro instanceof Error ? erro : new Error(String(erro))));
+    thread.on('exit', (codigo) => caiu(new Error(`a thread de contas terminou antes da hora (código ${codigo})`)));
     this.thread = thread;
     return thread;
   }
 
-  calcular(trechos: TrechoDoCaminho[], largura: number | null | undefined): Promise<ContasDoCaminhoGuardado> {
-    if (this.quebrou) return Promise.reject(this.quebrou);
-    return new Promise((resolve, reject) => {
-      try {
-        const thread = this.abrir();
-        const id = this.proximo++;
-        this.esperando.set(id, { resolve, reject });
-        thread.postMessage({ id, trechos, largura });
-      } catch (e) {
-        reject(e instanceof Error ? e : new Error(String(e)));
-      }
-    });
+  /** Sem trabalho: a thread fica um tempo à espera do próximo pedido e depois é encerrada (devolve a memória). */
+  private descansar(): void {
+    if (this.relogio) clearTimeout(this.relogio);
+    this.relogio = setTimeout(() => {
+      this.relogio = null;
+      if (!this.emCurso && this.espera.length === 0) void this.fechar();
+    }, this.ociosaMs);
+    (this.relogio as { unref?: () => void }).unref?.();
   }
 
+  /** Encerra a thread. O que estava em curso ou esperando dá erro. */
   async fechar(): Promise<void> {
+    if (this.relogio) clearTimeout(this.relogio);
+    this.relogio = null;
     const thread = this.thread;
     this.thread = null;
+    this.recebidos.length = 0;
+    const erro = new Error('a thread de contas foi encerrada');
+    const perdidas = [...(this.emCurso ? [this.emCurso] : []), ...this.espera.splice(0)];
+    this.emCurso = null;
+    for (const t of perdidas) t.reject(erro);
     if (thread) await thread.terminate();
   }
 }
 
-/**
- * As contas na própria thread da API, cedendo a vez entre um dia e outro. Só para testes e para comparar com a thread
- * à parte (`DeereConfig.contasNoProcesso`): em produção, cada dia prende a API pelo tempo da conta dele.
- */
-export class ContasNoProcesso implements ContasDosDias {
-  constructor(private readonly calcularAqui: (trechos: TrechoDoCaminho[], largura: number | null | undefined) => ContasDoCaminhoGuardado) {}
+/** A thread de contas do processo. */
+export const threadDeContas = new ThreadDeContas();
 
-  async calcular(trechos: TrechoDoCaminho[], largura: number | null | undefined): Promise<ContasDoCaminhoGuardado> {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    return this.calcularAqui(trechos, largura);
+/** As contas na thread à parte, com a vez (`VezNaThread`) de quem pede. */
+export class ContasNaThread implements ContasDosDias {
+  constructor(
+    private readonly talhoes: TalhaoExterno[],
+    private readonly larguras: Map<string, number>,
+    private readonly vez: VezNaThread,
+    private readonly thread: ThreadDeContas = threadDeContas,
+  ) {}
+
+  guardado(trechos: TrechoDoCaminho[], largura: number | null | undefined): Promise<ContasDoCaminhoGuardado> {
+    return this.thread.pedir(this.talhoes, this.larguras, { tipo: 'guardado', trechos, largura }, this.vez);
   }
 
-  async fechar(): Promise<void> {}
+  doDia(pontos: PontoDoCaminho[], largura: number | null | undefined): Promise<ContasDoDia> {
+    return this.thread.pedir(this.talhoes, this.larguras, { tipo: 'dia', pontos, largura }, this.vez);
+  }
+
+  cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined): Promise<CoberturaDoTalhao[]> {
+    return this.thread.pedir(this.talhoes, this.larguras, { tipo: 'cobertura', pontos, largura }, this.vez);
+  }
+}
+
+/**
+ * As contas na própria thread da API, cedendo a vez antes de cada uma. Só para testes e para comparar com a thread à
+ * parte (`DeereConfig.contasNoProcesso`): em produção, cada conta prende a API pelo tempo que leva.
+ */
+export class ContasNoProcesso implements ContasDosDias {
+  constructor(private readonly fazer: (pedido: PedidoDeContas) => unknown) {}
+
+  private async depois<T>(pedido: PedidoDeContas): Promise<T> {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return this.fazer(pedido) as T;
+  }
+
+  guardado(trechos: TrechoDoCaminho[], largura: number | null | undefined): Promise<ContasDoCaminhoGuardado> {
+    return this.depois({ tipo: 'guardado', trechos, largura });
+  }
+
+  doDia(pontos: PontoDoCaminho[], largura: number | null | undefined): Promise<ContasDoDia> {
+    return this.depois({ tipo: 'dia', pontos, largura });
+  }
+
+  cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined): Promise<CoberturaDoTalhao[]> {
+    return this.depois({ tipo: 'cobertura', pontos, largura });
+  }
 }

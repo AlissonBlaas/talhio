@@ -1,8 +1,8 @@
 import { densificarCaminho, simplificarCaminho, type TrechoDoCaminho } from './caminho';
 import { coberturaDoCaminho, temArea, type CoberturaDoTalhao } from './cobertura';
-import { ClienteDeere, DeereErro } from './deere-cliente';
+import { ClienteDeere, DeereErro, type ChamadaDeere } from './deere-cliente';
 import { marcaDoRefeito, oQueMudou, passaPerto, type MarcaDoRefeito } from './marca-do-refeito';
-import { ContasForaDoProcesso, ContasNoProcesso, naFilaDoRefazer, type ContasDosDias } from './refazer-fila';
+import { ContasNaThread, ContasNoProcesso, naFilaDoRefazer, type ContasDosDias, type VezNaThread } from './refazer-fila';
 import { lerExportacao, resumoDoExport, type DiaDeMaquina } from './exportacao';
 import { acharIdsDeMedicao, lerConsumoDiario, type ConsumoDoDia } from './medicoes';
 import { lerAlertas, type AlertaDaMaquina } from './alertas';
@@ -180,6 +180,24 @@ export interface TemposDaLeitura {
   primeiraHorasEm: Date | null;
 }
 
+/**
+ * Cópia durável (fora do processo) do que o provedor guarda em memória. Tudo aqui é só o ÚLTIMO valor lido da John
+ * Deere: serve para a primeira resposta depois de um reinício e é trocado pela leitura nova em seguida.
+ */
+export interface MemoriaDoProvedor {
+  /** Tudo o que está guardado da fazenda, por chave. */
+  ler(orgId: string): Promise<Map<string, unknown>>;
+  /** Guarda (não espera gravar, e não pode falhar para quem chama). O valor pode ter Map, Date e Float64Array. */
+  gravar(orgId: string, chave: string, valor: unknown): void;
+  /** Apaga o que foi guardado da fazenda: tudo, ou só as chaves que começam por um dos `comecos`. */
+  apagar(orgId: string, comecos?: string[]): void;
+}
+
+/** O que `guardado` copia para a memória durável (o primeiro trecho da chave). O resto é barato ou só de relatório. */
+const LEMBRADOS = new Set(['talhoes', 'campos', 'maquinas', 'larguras', 'resumo', 'nome', 'horas', 'ligado', 'estado']);
+/** O caminho de hoje de cada máquina é grande: vai para a memória durável no máximo uma vez por minuto. */
+const CAMINHO_LEMBRADO_A_CADA_MS = 60_000;
+
 export interface DeereConfig {
   clientId: string;
   clientSecret: string;
@@ -218,8 +236,21 @@ export interface DeereConfig {
   esperar?: (ms: number) => Promise<void>;
   /** Raiz da API ISO 15143-3 (AEMP 2.0): combustível gasto e horas ociosas acumulados por máquina. */
   aempUrl?: string;
-  /** Uma linha de log por chamada à John Deere (ver `ClienteDeereConfig.registrar`). */
+  /** Uma linha de log por chamada à John Deere (ver `ClienteDeereConfig.registrar`) e as notas do provedor. */
   registrar?: (linha: string) => void;
+  /**
+   * Log enxuto: `registrar` recebe só as notas do provedor (busca do passado, dias refeitos, falhas), sem a linha por
+   * chamada à John Deere nem a de cada leitura do rastro. As chamadas saem em números por `aoChamar`.
+   */
+  logEnxuto?: boolean;
+  /**
+   * Onde fica uma cópia do que as primeiras telas pedem (talhões, máquinas, última posição, caminho de hoje,
+   * operações), para a API recém-subida responder com o último valor conhecido enquanto relê a John Deere por trás
+   * (ver `restaurar`). Sem isto, tudo vive só na memória e os primeiros pedidos depois de um reinício esperam a John Deere.
+   */
+  memoria?: MemoriaDoProvedor;
+  /** Cada chamada à John Deere, terminada (ver `ClienteDeereConfig.aoChamar`). */
+  aoChamar?: (chamada: ChamadaDeere) => void;
 }
 
 const ROTULO = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' } as const;
@@ -533,6 +564,57 @@ export function contasDoCaminhoGuardado(trechos: TrechoDoCaminho[], talhoes: Tal
   };
 }
 
+/** O que a busca do passado calcula de um dia inteiro e que depende dos talhões e das larguras. */
+export interface ContasDoDia {
+  area: AreaDoCaminho;
+  porTalhao: { talhaoId: string | null; nome: string; andandoH: number; paradoH: number }[];
+  porTurno: UsoDoTurno[];
+  cobertura: CoberturaDoTalhao[];
+}
+
+/** Um pedido à thread de contas (`refazer-fila.ts`). */
+export type PedidoDeContas =
+  | { tipo: 'guardado'; trechos: TrechoDoCaminho[]; largura?: number | null }
+  | { tipo: 'dia'; pontos: PontoDoCaminho[]; largura?: number | null }
+  | { tipo: 'cobertura'; pontos: { t: number; lng: number; lat: number; kmh: number }[]; largura?: number | null };
+
+/**
+ * As contas pesadas do caminho de uma máquina, pelas MESMAS funções de sempre (`areasDoCaminho`, `tempoNosTalhoes`,
+ * `usoPorTurno`, `coberturaDoCaminho`). É o que a thread de contas executa; o resultado não depende de onde roda.
+ */
+export function fazerContas(pedido: PedidoDeContas, talhoes: TalhaoExterno[], larguras: Map<string, number>): ContasDoCaminhoGuardado | ContasDoDia | CoberturaDoTalhao[] {
+  if (pedido.tipo === 'guardado') return contasDoCaminhoGuardado(pedido.trechos, talhoes, larguras, pedido.largura);
+  if (pedido.tipo === 'cobertura') return coberturaDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura);
+  return {
+    area: areasDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura),
+    porTalhao: tempoNosTalhoes(pedido.pontos, talhoes),
+    porTurno: usoPorTurno(pedido.pontos, talhoes, larguras, pedido.largura),
+    cobertura: coberturaDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura),
+  };
+}
+
+/**
+ * O caminho de hoje de uma máquina num formato compacto para a memória durável: cinco números por ponto (hora,
+ * longitude, latitude, km/h e nível do tanque; NaN = sem leitura) e o estado de cada um.
+ */
+export function empacotarCaminho(dia: string, lidoAte: number, pontos: PontoDoCaminho[]): { dia: string; lidoAte: number; numeros: Float64Array; estados: string[] } {
+  const numeros = new Float64Array(pontos.length * 5);
+  pontos.forEach((p, i) => numeros.set([p.t, p.lng, p.lat, p.kmh, p.tanque ?? Number.NaN], i * 5));
+  return { dia, lidoAte, numeros, estados: pontos.map((p) => p.estado) };
+}
+
+/** O contrário de `empacotarCaminho`. Nulo se o valor guardado não tem esse formato. */
+export function desempacotarCaminho(valor: unknown): { dia: string; lidoAte: number; pontos: PontoDoCaminho[] } | null {
+  const v = valor as { dia?: unknown; lidoAte?: unknown; numeros?: unknown; estados?: unknown } | null;
+  if (!v || typeof v.dia !== 'string' || typeof v.lidoAte !== 'number' || !(v.numeros instanceof Float64Array) || !Array.isArray(v.estados) || v.numeros.length !== v.estados.length * 5) return null;
+  const { numeros, estados } = v as { numeros: Float64Array; estados: string[] };
+  const pontos: PontoDoCaminho[] = estados.map((estado, i) => {
+    const tanque = numeros[i * 5 + 4]!;
+    return { t: numeros[i * 5]!, lng: numeros[i * 5 + 1]!, lat: numeros[i * 5 + 2]!, kmh: numeros[i * 5 + 3]!, estado: String(estado), tanque: Number.isNaN(tanque) ? null : tanque };
+  });
+  return { dia: v.dia, lidoAte: v.lidoAte, pontos };
+}
+
 /** Só o total (dentro + fora dos talhões). */
 export function areaDoCaminho(pontos: PontoDoCaminho[], talhoes: TalhaoExterno[], larguras: Map<string, number> = new Map()): number {
   return areasDoCaminho(pontos, talhoes, larguras).totalHa;
@@ -677,6 +759,15 @@ function hojeNaFazenda(): string {
 /** Quantos limites/consultas por talhão ou máquina correm ao mesmo tempo (a Deere limita as chamadas). */
 const SIMULTANEAS = 5;
 
+/**
+ * Por quanto tempo vale a lista de operações de campo de um talhão. Operação só muda com máquina trabalhando no
+ * talhão, e aí a John Deere avisa (`operacoesMudaram`). Com 60 s (como era), cada talhão era relido a cada minuto por
+ * qualquer tela aberta: 143 talhões davam mais de 8 mil consultas por hora, quase metade de tudo o que ia à John Deere.
+ */
+export const OPERACOES_VALEM_MS = 12 * 60_000;
+/** Máquina sem sinal há mais tempo que isto está desligada ou fora de área: a posição é conferida mais devagar. */
+export const SEM_SINAL_MS = 30 * 60_000;
+
 /** Espera o resultado por `ms`; passado o prazo devolve `padrao` e deixa a conta terminar em segundo plano (os caches guardam o resultado). */
 function ate<T>(promessa: Promise<T>, ms: number, padrao: T): Promise<T> {
   let relogio: NodeJS.Timeout;
@@ -730,7 +821,7 @@ export class DeereProvedor implements ProvedorMaquinas {
   private readonly cliente: ClienteDeere;
 
   constructor(private readonly config: DeereConfig) {
-    this.cliente = new ClienteDeere({ baseUrl: config.baseUrl, obterToken: config.obterToken, http: config.http, esperar: config.esperar, registrar: config.registrar });
+    this.cliente = new ClienteDeere({ baseUrl: config.baseUrl, obterToken: config.obterToken, http: config.http, esperar: config.esperar, registrar: config.logEnxuto ? undefined : config.registrar, aoChamar: config.aoChamar });
   }
 
   /** Horímetro (Machine Engine Hours). O nível do tanque não vem dessa API. */
@@ -781,6 +872,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       this.agendarRefazerPeloCaminho(orgId);
       this.guardados.delete(`larguras/${orgId}`);
       this.ultimos.delete(`larguras/${orgId}`);
+      this.config.memoria?.apagar(orgId, ['g:talhoes/', 'g:larguras/']);
     }
     this.guardados.delete(`talhoes/${orgId}`);
     this.ultimos.delete(`talhoes/${orgId}`);
@@ -1091,6 +1183,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       // O plano de trabalho aponta a máquina pelo id do EQUIPAMENTO (o do endereço /equipment/{id}), não pelo principalId.
       if (e.id !== undefined) this.equipamentoDe.set(`${orgId}/${m.id}`, String(e.id));
     }
+    this.lembrar(orgId, 'd:equipamentos', this.daFazenda(this.equipamentoDe, orgId));
     return [...vistas.values()];
   }
 
@@ -1124,12 +1217,18 @@ export class DeereProvedor implements ProvedorMaquinas {
       });
     // Máquina andando: confere a posição a cada 2 s, para o movimento aparecer rápido no mapa. Parada: a cada 12 s,
     // para não gastar o limite de consultas da John Deere com quem não saiu do lugar.
-    const anteriorAndando = (velocidadeKmHDe(this.ultimosRastros.get(chave)?.speed) ?? 0) >= 0.5;
-    const entrada = { ate: Date.now() + (anteriorAndando ? 2_000 : 12_000), dado };
+    // Sem sinal há mais de 30 min (desligada no galpão): a cada 60 s. Eram duas consultas a cada 12 s por máquina
+    // parada, o dia e a noite inteiros; quando ela volta a dar sinal, o ritmo rápido volta na leitura seguinte.
+    const anterior = this.ultimosRastros.get(chave);
+    const anteriorAndando = (velocidadeKmHDe(anterior?.speed) ?? 0) >= 0.5;
+    const visto = Date.parse(anterior?.eventTimestamp ?? anterior?.gpsFixTimestamp ?? anterior?.createTimestamp ?? '');
+    const semSinal = anterior !== undefined && Number.isFinite(visto) && Date.now() - visto > SEM_SINAL_MS;
+    const entrada = { ate: Date.now() + (anteriorAndando && !semSinal ? 2_000 : semSinal ? 60_000 : 12_000), dado };
     this.cacheRastro.set(chave, entrada);
     void dado.then((ponto) => {
       if (!ponto) return;
       this.ultimosRastros.set(chave, ponto);
+      this.lembrar(orgId, `r:${maquinaId}`, ponto);
       // Cada posição nova já entra no caminho do dia: a linha no mapa acompanha o trator sem esperar a próxima leitura do período.
       const caminho = this.caminhos.get(chave);
       const t = Date.parse(ponto.eventTimestamp ?? ponto.gpsFixTimestamp ?? ponto.createTimestamp ?? '');
@@ -1138,15 +1237,78 @@ export class DeereProvedor implements ProvedorMaquinas {
       if (caminho && caminho.dia === hojeNaFazenda() && Number.isFinite(t) && Number.isFinite(lat) && Number.isFinite(lng) && t > (caminho.pontos.at(-1)?.t ?? 0)) {
         caminho.pontos.push({ t, lng, lat, kmh: velocidadeKmHDe(ponto.speed) ?? 0, estado: estadoBrutoDe(ponto), tanque: combustivelPctDe(ponto) });
       }
-      // Começou a andar agora: a próxima leitura já vem no ritmo rápido.
-      if (!anteriorAndando && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5) entrada.ate = Math.min(entrada.ate, Date.now() + 2_000);
+      // Começou a andar agora (ou voltou a dar sinal): a próxima leitura já vem no ritmo rápido.
+      if ((!anteriorAndando || semSinal) && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5) entrada.ate = Math.min(entrada.ate, Date.now() + 2_000);
+      else if (semSinal && Date.now() - t <= SEM_SINAL_MS) entrada.ate = Math.min(entrada.ate, Date.now() + 12_000);
     });
     // Já há um rastro anterior: entrega esse na hora e o novo fica pronto para o próximo pedido (segundos depois).
-    const anterior = this.ultimosRastros.get(chave);
     return anterior ? Promise.resolve(anterior) : dado;
   }
 
   private readonly ultimosRastros = new Map<string, PontoDeere>();
+  private readonly caminhoLembradoEm = new Map<string, number>();
+
+  /** Copia um valor para a memória durável, se houver. Nunca atrapalha quem chama. */
+  private lembrar(orgId: string, chave: string, valor: unknown): void {
+    try {
+      this.config.memoria?.gravar(orgId, chave, valor);
+    } catch {
+      // a memória durável é só um atalho para a partida: sem ela, tudo segue como sempre
+    }
+  }
+
+  /** As entradas de um mapa de chave "orgId/algo" que são da fazenda, sem o prefixo. */
+  private daFazenda<T>(mapa: Map<string, T>, orgId: string): [string, T][] {
+    const prefixo = `${orgId}/`;
+    return [...mapa].filter(([chave]) => chave.startsWith(prefixo)).map(([chave, valor]) => [chave.slice(prefixo.length), valor]);
+  }
+
+  /**
+   * Ao subir a API: devolve à memória o ÚLTIMO valor conhecido da fazenda (talhões, máquinas, posição, operações e o
+   * caminho de hoje), tirado da memória durável. Nada disso conta como leitura feita: o primeiro pedido de cada dado
+   * recebe o valor restaurado NA HORA e a John Deere é relida por trás, como acontece com qualquer dado vencido.
+   * Sem isto, os primeiros pedidos depois de um reinício esperavam a John Deere (de 10 a 25 s). O que já está em
+   * memória nunca é trocado pelo restaurado. Devolve quantos itens restaurou.
+   */
+  async restaurar(orgId: string): Promise<number> {
+    const memoria = this.config.memoria;
+    if (!memoria) return 0;
+    const tudo = await memoria.ler(orgId);
+    const hoje = hojeNaFazenda();
+    let restaurados = 0;
+    const paraOMapa = <T>(mapa: Map<string, T>, entradas: unknown): void => {
+      if (!Array.isArray(entradas)) return;
+      for (const [chave, valor] of entradas as [string, T][]) if (typeof chave === 'string' && !mapa.has(`${orgId}/${chave}`)) mapa.set(`${orgId}/${chave}`, valor);
+    };
+    for (const [chave, valor] of tudo) {
+      const tipo = chave.slice(0, 2);
+      const resto = chave.slice(2);
+      const daMaquinaOuTalhao = `${orgId}/${resto}`;
+      if (valor === undefined || valor === null) continue;
+      if (tipo === 'g:') {
+        // Só chave desta fazenda, e só se nada foi lido ainda.
+        if (resto.split('/')[1] !== orgId || this.ultimos.has(resto) || this.guardados.has(resto)) continue;
+        this.ultimos.set(resto, valor);
+      } else if (tipo === 'o:') {
+        if (!Array.isArray(valor) || this.ultimasOperacoes.has(daMaquinaOuTalhao)) continue;
+        this.ultimasOperacoes.set(daMaquinaOuTalhao, valor as OperacaoDeere[]);
+      } else if (tipo === 'r:') {
+        if (typeof valor !== 'object' || this.ultimosRastros.has(daMaquinaOuTalhao)) continue;
+        this.ultimosRastros.set(daMaquinaOuTalhao, valor as PontoDeere);
+      } else if (tipo === 'c:') {
+        const caminho = desempacotarCaminho(valor);
+        // Só o caminho de HOJE; o de ontem já foi (ou vai ser) fechado pela busca do passado.
+        if (!caminho || caminho.dia !== hoje || this.caminhos.has(daMaquinaOuTalhao)) continue;
+        this.caminhos.set(daMaquinaOuTalhao, { ...caminho, conferidoEm: 0, buscando: false });
+      } else if (chave === 'd:orgDoCampo') paraOMapa(this.orgDoCampo, valor);
+      else if (chave === 'd:equipamentos') paraOMapa(this.equipamentoDe, valor);
+      else if (chave === 'd:apelidos') paraOMapa(this.apelidosDeMaquina, valor);
+      else continue;
+      restaurados++;
+    }
+    if (restaurados) this.config.registrar?.(`fazenda ${orgId}: ${restaurados} item(ns) do último estado conhecido de volta à memória; a John Deere é relida por trás`);
+    return restaurados;
+  }
 
   /** Caminho do dia por máquina: pontos em ordem de hora. `ate` = até quando a John Deere já foi lida. */
   private readonly caminhos = new Map<string, { dia: string; pontos: PontoDoCaminho[]; lidoAte: number; conferidoEm: number; buscando: boolean }>();
@@ -1180,6 +1342,11 @@ export class DeereProvedor implements ProvedorMaquinas {
           // Sem repetir o mesmo instante (as buscas se sobrepõem em 1 ponto).
           atual.pontos = atual.pontos.filter((p, i, todos) => i === 0 || p.t !== todos[i - 1]!.t);
           atual.lidoAte = atual.pontos.at(-1)?.t ?? atual.lidoAte;
+          if (Date.now() - (this.caminhoLembradoEm.get(chave) ?? 0) >= CAMINHO_LEMBRADO_A_CADA_MS) {
+            this.caminhoLembradoEm.set(chave, Date.now());
+            this.lembrar(orgId, `c:${maquinaId}`, empacotarCaminho(atual.dia, atual.lidoAte, atual.pontos));
+          }
+          if (!this.config.registrar || this.config.logEnxuto) return;
           // Para calibrar: quantos pontos em cada estado que a Deere informa e a velocidade média de cada um.
           const porEstado = new Map<string, { n: number; soma: number }>();
           for (const p of atual.pontos) {
@@ -1189,7 +1356,7 @@ export class DeereProvedor implements ProvedorMaquinas {
             porEstado.set(p.estado, e);
           }
           const estados = [...porEstado].map(([estado, e]) => `${estado}: ${e.n} pts, ${(e.soma / e.n).toFixed(1)} km/h`).join('; ');
-          this.config.registrar?.(`rastro de hoje da máquina ${maquinaId}: ${lista.length} ponto(s) novos, ${atual.pontos.length} no total; estado da máquina -> ${estados || 'sem pontos'}`);
+          this.config.registrar(`rastro de hoje da máquina ${maquinaId}: ${lista.length} ponto(s) novos, ${atual.pontos.length} no total; estado da máquina -> ${estados || 'sem pontos'}`);
         })
         .catch((erro) => this.config.registrar?.(`rastro de hoje da máquina ${maquinaId}: FALHOU (${erro instanceof Error ? erro.message : 'erro'})`))
         .finally(() => {
@@ -1235,7 +1402,7 @@ export class DeereProvedor implements ProvedorMaquinas {
    * - só roda se os talhões ou as larguras MUDARAM desde a última vez (`MarcaDoRefeito`, guardada por fazenda): subir
    *   a API de novo, ou um aviso da John Deere que não mudou nada, não refaz nada;
    * - mudou um talhão: só os dias cujo caminho passa perto dele (antes ou depois da mudança) são refeitos;
-   * - as contas rodam numa thread à parte (`ContasForaDoProcesso`): a API continua atendendo enquanto isso;
+   * - as contas rodam numa thread à parte (`ThreadDeContas`, na vez `refazer`): a API continua atendendo enquanto isso;
    * - uma fazenda por vez no processo inteiro (`naFilaDoRefazer`).
    * Se a lista de talhões não pôde ser lida, nada é refeito (dá erro): refazer com a lista vazia apagaria o que
    * estava certo.
@@ -1265,6 +1432,14 @@ export class DeereProvedor implements ProvedorMaquinas {
     return refeitos;
   }
 
+  /**
+   * Quem faz as contas pesadas para estes talhões: a thread de contas do processo, com a vez de quem pede (ver
+   * `VezNaThread`), ou a própria thread da API quando `contasNoProcesso` (testes).
+   */
+  private contasPara(talhoes: TalhaoExterno[], larguras: Map<string, number>, vez: VezNaThread): ContasDosDias {
+    return this.config.contasNoProcesso ? new ContasNoProcesso((pedido) => fazerContas(pedido, talhoes, larguras)) : new ContasNaThread(talhoes, larguras, vez);
+  }
+
   /** O trabalho de `refazerPeloCaminho` para uma fazenda. Sempre dentro da fila do processo. */
   private async refazerUmaFazenda(orgId: string, diario: ArmazemDeUso): Promise<number> {
     if (!diario.diasComCaminho || !diario.caminhos) return 0;
@@ -1279,18 +1454,16 @@ export class DeereProvedor implements ProvedorMaquinas {
     const dias = await diario.diasComCaminho(orgId);
     // Os fechamentos são lidos todos ANTES de gravar: cada gravação invalida a leitura em lote do armazém.
     const antigos = await Promise.all(dias.map((d) => diario.buscar(orgId, d.maquinaId, d.dia).catch(() => null)));
-    const contas: ContasDosDias = this.config.contasNoProcesso
-      ? new ContasNoProcesso((trechos, largura) => contasDoCaminhoGuardado(trechos, talhoes, larguras, largura))
-      : new ContasForaDoProcesso(talhoes, larguras);
+    const contas = this.contasPara(talhoes, larguras, 'refazer');
     let refeitos = 0;
-    try {
+    {
       for (const [i, { maquinaId, dia }] of dias.entries()) {
         const antigo = antigos[i];
         if (!antigo) continue;
         const [guardado] = await diario.caminhos(orgId, maquinaId, dia, dia);
         if (!guardado || guardado.trechos.length === 0) continue;
         if (perto && !passaPerto(guardado.trechos, perto, margemM)) continue;
-        const doDia = await contas.calcular(guardado.trechos, larguraPorMaquina.get(maquinaId));
+        const doDia = await contas.guardado(guardado.trechos, larguraPorMaquina.get(maquinaId));
         const areaDoTurno = new Map(doDia.areaPorTurno);
         await diario.guardar(orgId, maquinaId, dia, {
           ...antigo,
@@ -1303,8 +1476,6 @@ export class DeereProvedor implements ProvedorMaquinas {
         });
         refeitos++;
       }
-    } finally {
-      await contas.fechar().catch(() => undefined);
     }
     // As contas de hoje e o que estava guardado em memória também valem para os talhões de antes.
     this.refazerContasDeHoje(orgId);
@@ -1341,6 +1512,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       this.largurasDasPassadas(orgId),
     ]);
     const larguraPorMaquina = await this.largurasInformadas(orgId);
+    const contas = this.contasPara(talhoes, larguras, 'passado');
     const hoje = hojeNaFazenda();
     const inicioDeHoje = Date.parse(`${hoje}T00:00:00-03:00`);
     const dias = Array.from({ length: diasAtras }, (_, i) => new Date(inicioDeHoje - (i + 1) * 86_400_000 + 12 * 3_600_000 - 3 * 3_600_000).toISOString().slice(0, 10));
@@ -1385,17 +1557,20 @@ export class DeereProvedor implements ProvedorMaquinas {
           }
         }
         const horas = horasPorEstado(pontos);
-        const areaDoDia = areasDoCaminho(pontos, talhoes, larguras, larguraPorMaquina.get(m.id));
+        // Hectares, tempo por talhão, turnos e cobertura são a parte pesada: vão para a thread de contas (dia sem
+        // caminho não tem o que calcular e fica aqui mesmo).
+        const pedido = { tipo: 'dia', pontos, largura: larguraPorMaquina.get(m.id) } as const;
+        const doDia = pontos.length < 2 ? (fazerContas(pedido, talhoes, larguras) as ContasDoDia) : await contas.doDia(pontos, pedido.largura);
         await diario.guardar(orgId, m.id, dia, {
           ...horas,
           combustivelL: this.config.combustivelPeloTanque ? litrosPelaQuedaDoTanque(pontos, tanqueDa(m)) : null,
-          areaHa: areaDoDia.totalHa,
-          areaForaHa: areaDoDia.foraHa,
+          areaHa: doDia.area.totalHa,
+          areaForaHa: doDia.area.foraHa,
           paradas: paradasDe(pontos).length,
-          porTalhao: tempoNosTalhoes(pontos, talhoes),
+          porTalhao: doDia.porTalhao,
           pontos: pontos.length,
-          porTurno: usoPorTurno(pontos, talhoes, larguras, larguraPorMaquina.get(m.id)),
-          cobertura: coberturaDoCaminho(pontos, talhoes, larguras, larguraPorMaquina.get(m.id)),
+          porTurno: doDia.porTurno,
+          cobertura: doDia.cobertura,
           caminho: simplificarCaminho(pontos),
         });
         fechados++;
@@ -1527,6 +1702,34 @@ export class DeereProvedor implements ProvedorMaquinas {
     return comRastro ? todas : todas.filter(temArea);
   }
 
+  /** Contas de cobertura de hoje em andamento na thread, por máquina, quantidade de pontos e largura: quem pede junto espera a mesma. */
+  private readonly coberturasEmCurso = new Map<string, Promise<CoberturaDoTalhao[]>>();
+  /** Sobe a cada mudança de talhões ou de largura: a conta que estava em curso com os de antes não é guardada. */
+  private readonly geracaoDeHoje = new Map<string, number>();
+
+  /**
+   * A cobertura de hoje de uma máquina, calculada na thread de contas (na vez `hoje`, à frente do passado) e guardada
+   * para os próximos pedidos. A lista de pontos é copiada agora: o caminho continua crescendo enquanto a conta roda.
+   */
+  private coberturaDeHoje(orgId: string, chave: string, dia: string, pontos: PontoDoCaminho[], talhoes: TalhaoExterno[], larguras: Map<string, number>, largura: number | null): Promise<CoberturaDoTalhao[]> {
+    const geracao = this.geracaoDeHoje.get(orgId) ?? 0;
+    const pedido = `${chave}|${dia}|${pontos.length}|${largura}|${geracao}`;
+    const emCurso = this.coberturasEmCurso.get(pedido);
+    if (emCurso) return emCurso;
+    const quantos = pontos.length;
+    const conta = this.contasPara(talhoes, larguras, 'hoje')
+      .cobertura(pontos.map(({ t, lng, lat, kmh }) => ({ t, lng, lat, kmh })), largura)
+      .then((lista) => {
+        const guardada = this.coberturasDeHoje.get(chave);
+        const maisNova = guardada && guardada.dia === dia && guardada.largura === largura && guardada.pontos > quantos;
+        if (!maisNova && (this.geracaoDeHoje.get(orgId) ?? 0) === geracao) this.coberturasDeHoje.set(chave, { dia, pontos: quantos, largura, lista });
+        return lista;
+      })
+      .finally(() => this.coberturasEmCurso.delete(pedido));
+    this.coberturasEmCurso.set(pedido, conta);
+    return conta;
+  }
+
   private async coberturasComRastro(orgId: string, de: string, ate: string, talhaoIds?: string[]): Promise<CoberturaGuardada[]> {
     const guardadas = (await this.config.diario?.coberturas?.(orgId, de, ate, talhaoIds).catch(() => [] as CoberturaGuardada[])) ?? [];
     const hoje = hojeNaFazenda();
@@ -1542,8 +1745,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       // ou a largura mudou. É o que deixa a passada pintada acompanhar o trator no mapa.
       const largura = larguraPorMaquina.get(maquinaId) ?? null;
       const guardada = this.coberturasDeHoje.get(chave);
-      const lista = guardada && guardada.dia === hoje && guardada.largura === largura && pontos.length - guardada.pontos < 10 && pontos.length >= guardada.pontos ? guardada.lista : coberturaDoCaminho(pontos, talhoes, larguras, largura);
-      if (lista !== guardada?.lista) this.coberturasDeHoje.set(chave, { dia: hoje, pontos: pontos.length, largura, lista });
+      const lista = guardada && guardada.dia === hoje && guardada.largura === largura && pontos.length - guardada.pontos < 10 && pontos.length >= guardada.pontos ? guardada.lista : await this.coberturaDeHoje(orgId, chave, hoje, pontos, talhoes, larguras, largura);
       for (const c of lista) if (!talhaoIds || talhaoIds.includes(c.talhaoId)) deHoje.push({ ...c, maquinaId, dia: hoje });
     }
     return [...guardadas.filter((c) => c.dia !== hoje), ...deHoje];
@@ -1580,6 +1782,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     for (const chave of [...this.areasPeloCaminho.keys()]) if (chave.startsWith(`${orgId}/`)) this.areasPeloCaminho.delete(chave);
     for (const chave of [...this.coberturasDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.coberturasDeHoje.delete(chave);
     for (const chave of [...this.turnosDeHoje.keys()]) if (chave.startsWith(`${orgId}/`)) this.turnosDeHoje.delete(chave);
+    this.geracaoDeHoje.set(orgId, (this.geracaoDeHoje.get(orgId) ?? 0) + 1);
     await (this.config.diario?.refazer ?? this.config.diario?.limpar)?.call(this.config.diario, orgId).catch(() => undefined);
     this.agendarRefazerPeloCaminho(orgId);
   }
@@ -1743,6 +1946,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       // Talhões do arquivo importado entram junto. Se a Deere já desenha um com o mesmo nome, vale o dela.
       const nomes = new Set(todos.map((t) => t.nome.trim().toLowerCase()));
       for (const t of importados) if (!nomes.has(t.nome.trim().toLowerCase())) todos.push({ ...t, deArquivo: true });
+      this.lembrar(orgId, 'd:orgDoCampo', this.daFazenda(this.orgDoCampo, orgId));
       return todos;
     });
   }
@@ -1854,6 +2058,8 @@ export class DeereProvedor implements ProvedorMaquinas {
     const dado = buscar()
       .then((valor) => {
         this.ultimos.set(chave, valor);
+        const [tipo, orgId] = chave.split('/');
+        if (orgId && LEMBRADOS.has(tipo ?? '')) this.lembrar(orgId, `g:${chave}`, valor);
         return valor;
       })
       .catch((e) => {
@@ -1881,6 +2087,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     }
     this.naFrente.delete(orgId);
     this.ultimoEmpurrao.delete(orgId);
+    this.config.memoria?.apagar(orgId);
   }
 
   /**
@@ -1897,6 +2104,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     for (const mapa of [this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo]) {
       for (const chave of [...mapa.keys()]) if (chave.split('/').includes(orgId)) mapa.delete(chave);
     }
+    this.config.memoria?.apagar(orgId, [`g:talhoes/`, `g:campos/`, `g:larguras/`, `g:resumo/`, 'o:', 'd:orgDoCampo']);
     this.refazerContasDeHoje(orgId);
     // E os dias passados: o talhão novo (ou de contorno novo) só entra neles se o caminho for relido. Nada é apagado:
     // cada dia continua valendo como estava até a releitura dele chegar.
@@ -1906,6 +2114,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /** Os talhões mudaram: hectares, cobertura e turnos de HOJE são refeitos com o caminho que já está guardado. */
   private refazerContasDeHoje(orgId: string): void {
+    this.geracaoDeHoje.set(orgId, (this.geracaoDeHoje.get(orgId) ?? 0) + 1);
     for (const mapa of [this.areasPeloCaminho, this.coberturasDeHoje, this.turnosDeHoje, this.temposDeHoje]) {
       for (const chave of [...mapa.keys()]) if (chave.startsWith(`${orgId}/`)) mapa.delete(chave);
     }
@@ -2269,8 +2478,8 @@ export class DeereProvedor implements ProvedorMaquinas {
     const corte = Date.now() - diasAtras * 86_400_000;
     // Todos os talhões da Deere, inclusive os sem contorno: o trabalho feito neles também conta.
     const talhoes = await this.camposDaDeere(orgId);
-    // Sempre releia a lista: operação em andamento muda a cada rodada.
-    this.cacheOperacoes.clear();
+    // A lista de operações de cada talhão vale `OPERACOES_VALEM_MS`; o aviso da John Deere de operação nova ou
+    // alterada (`operacoesMudaram`) a vence antes. Reler todas a cada rodada eram 143 consultas a cada 2 min por fazenda.
     const todas = (await emLotes(talhoes, (t) => this.operacoesDoTalhao(orgId, t.id))).flat();
     const recentes = todas.filter((op) => Date.parse(op.endDate ?? op.startDate ?? '') >= corte);
     const pendentes = recentes.filter((op) => lidas.get(op.id) !== versaoDe(op));
@@ -2355,8 +2564,16 @@ export class DeereProvedor implements ProvedorMaquinas {
   private readonly cacheOperacoes = new Map<string, { ate: number; dados: Promise<OperacaoDeere[]> }>();
   private readonly cacheAreas = new Map<string, Promise<number>>();
 
-  /** Última lista boa de cada talhão: enquanto a nova é buscada (a cada 60 s), quem pede recebe esta, sem esperar a Deere. */
+  /** Última lista boa de cada talhão: enquanto a nova é buscada, quem pede recebe esta, sem esperar a Deere. */
   private readonly ultimasOperacoes = new Map<string, OperacaoDeere[]>();
+
+  /**
+   * A John Deere avisou de operação de campo nova ou alterada: as listas guardadas da fazenda vencem agora (a próxima
+   * leitura de cada talhão vai à John Deere; quem pede nesse meio-tempo recebe a lista anterior, sem esperar).
+   */
+  operacoesMudaram(orgId: string): void {
+    for (const [chave, guardado] of this.cacheOperacoes) if (chave.startsWith(`${orgId}/`)) guardado.ate = 0;
+  }
 
   private operacoesDoTalhao(orgId: string, talhaoId: string): Promise<OperacaoDeere[]> {
     if (this.ehImportado(orgId, talhaoId)) return Promise.resolve([]); // talhão do arquivo: a Deere não o conhece
@@ -2373,9 +2590,10 @@ export class DeereProvedor implements ProvedorMaquinas {
       .then((lista) => this.comMaquinasConhecidas(orgId, lista))
       .then((lista) => {
         this.ultimasOperacoes.set(chave, lista);
+        this.lembrar(orgId, `o:${talhaoId}`, lista);
         return lista;
       });
-    this.cacheOperacoes.set(chave, { ate: Date.now() + 60_000, dados });
+    this.cacheOperacoes.set(chave, { ate: Date.now() + OPERACOES_VALEM_MS, dados });
     const antiga = this.ultimasOperacoes.get(chave);
     if (antiga) {
       dados.catch(() => undefined); // a atualização falhar não derruba quem recebeu a lista antiga
@@ -2401,7 +2619,10 @@ export class DeereProvedor implements ProvedorMaquinas {
         if (ids.has(original)) continue;
         const conhecida = m.vin ? porChassi.get(m.vin.trim().toUpperCase()) : undefined;
         if (!conhecida) continue;
-        this.apelidosDeMaquina.set(`${orgId}/${original}`, conhecida);
+        if (this.apelidosDeMaquina.get(`${orgId}/${original}`) !== conhecida) {
+          this.apelidosDeMaquina.set(`${orgId}/${original}`, conhecida);
+          this.lembrar(orgId, 'd:apelidos', this.daFazenda(this.apelidosDeMaquina, orgId));
+        }
         m.machineId = conhecida;
       }
     }

@@ -77,8 +77,13 @@ const EnvSchema = z.object({
   ANTHROPIC_MODELO: z.string().min(3).default('claude-haiku-5-5'),
   /** "1" quando a API fica atrás de um proxy que informa o IP real (produção). */
   ATRAS_DE_PROXY: z.enum(['0', '1']).default('0'),
-  /** Log de cada chamada à John Deere e de cada pedido do app. Ligado por padrão; LOG_DEERE=0 ou LOG_PEDIDOS=0 desliga. */
+  /**
+   * Log das chamadas à John Deere e de cada pedido do app. Ligados por padrão; LOG_DEERE=0 ou LOG_PEDIDOS=0 desliga.
+   * O da John Deere é ENXUTO: só a chamada que falhou ou passou de 3 s, e um resumo a cada 10 min (total e por rota).
+   * LOG_DEERE_DETALHE=1 volta a registrar uma linha por chamada, para depurar (são umas 18 mil linhas por hora).
+   */
   LOG_DEERE: z.enum(['0', '1']).default('1'),
+  LOG_DEERE_DETALHE: z.enum(['0', '1']).default('0'),
   /** Lê o consumo diário da API Machine Measurements da John Deere. Ligado por padrão; DEERE_MEDICOES=0 desliga. */
   DEERE_MEDICOES: z.enum(['0', '1']).default('1'),
   /** Detecta os alertas das máquinas e manda push (aba de notificações do app). Ligado por padrão; PUSH_ALERTAS=0 desliga. */
@@ -139,6 +144,7 @@ export interface Config {
   iaModelo: string;
   atrasDeProxy: boolean;
   logDeere: boolean;
+  logDeereDetalhe: boolean;
   deereMedicoes: boolean;
   pushAlertas: boolean;
   expoAccessToken: string | null;
@@ -218,6 +224,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
     iaModelo: r.data.ANTHROPIC_MODELO,
     atrasDeProxy: r.data.ATRAS_DE_PROXY === '1',
     logDeere: r.data.LOG_DEERE === '1',
+    logDeereDetalhe: r.data.LOG_DEERE_DETALHE === '1',
     deereMedicoes: r.data.DEERE_MEDICOES === '1',
     pushAlertas: r.data.PUSH_ALERTAS === '1',
     expoAccessToken: r.data.EXPO_ACCESS_TOKEN ?? null,

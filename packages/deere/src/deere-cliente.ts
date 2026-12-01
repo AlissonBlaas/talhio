@@ -25,6 +25,21 @@ export interface ClienteDeereConfig {
   esperar?: (ms: number) => Promise<void>;
   /** Recebe uma linha por chamada à John Deere (rota, resposta, tempo, quantos itens). Nunca leva token nem dado da fazenda. */
   registrar?: (linha: string) => void;
+  /**
+   * Recebe cada chamada já terminada, em números (para contar por rota e avisar só das que falharam ou demoraram,
+   * sem uma linha de log por chamada). Uma por tentativa.
+   */
+  aoChamar?: (chamada: ChamadaDeere) => void;
+}
+
+/** Uma chamada à John Deere, terminada. Sem token, sem parâmetros e sem dado da fazenda. */
+export interface ChamadaDeere {
+  metodo: string;
+  /** Caminho sem o endereço do servidor e sem os parâmetros (ex.: "/organizations/1/fields/2/fieldOperations"). */
+  rota: string;
+  /** Resposta HTTP; nulo = não houve resposta (prazo estourado, rede). */
+  status: number | null;
+  ms: number;
 }
 
 type Pagina<T> = { values?: T; links?: { rel: string; uri: string }[] };
@@ -120,6 +135,7 @@ export class ClienteDeere {
     const inicio = Date.now();
     const resposta = await this.http(url);
     this.cfg.registrar?.(`GET arquivo do export -> ${resposta.status} em ${Date.now() - inicio} ms`);
+    this.cfg.aoChamar?.({ metodo: 'GET', rota: 'arquivo do export', status: resposta.status, ms: Date.now() - inicio });
     if (!resposta.ok) throw new DeereErro('DEERE_ERRO', `Não consegui baixar o arquivo da John Deere (${resposta.status}).`, resposta.status);
     return new Uint8Array(await resposta.arrayBuffer());
   }
@@ -150,6 +166,7 @@ export class ClienteDeere {
 
   private async executar<T>(orgId: string, url: string, envio?: { method: string; corpo: unknown; cabecalhos?: Record<string, string> }, bruto = false, aceita: string = ACEITA_JSON, extras?: Record<string, string>): Promise<T> {
     const rota = url.replace(this.cfg.baseUrl, '').replace(/^https?:\/\/[^/]+/, '').split('?')[0];
+    const metodo = envio?.method ?? 'GET';
     // Para o log: caminho com os parâmetros (datas, filtros), sem o endereço do servidor.
     const alvo = `${envio?.method ?? 'GET'} ${url.replace(/^https?:\/\/[^/]+/, '')}`;
     for (let tentativa = 1; ; tentativa++) {
@@ -168,9 +185,11 @@ export class ClienteDeere {
         });
       } catch (erro) {
         this.cfg.registrar?.(`${alvo} -> SEM RESPOSTA em ${Date.now() - inicio} ms (${erro instanceof Error ? erro.name : 'erro'})`);
+        this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: null, ms: Date.now() - inicio });
         throw erro;
       }
       const ms = Date.now() - inicio;
+      this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: resposta.status, ms });
       if (resposta.ok) {
         if (bruto) {
           this.cfg.registrar?.(`${alvo} -> ${resposta.status} em ${ms} ms`);

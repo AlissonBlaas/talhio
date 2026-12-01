@@ -1,4 +1,4 @@
-import { Global, Logger, Module } from '@nestjs/common';
+import { Global, Inject, Injectable, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { DeereProvedor, FakeProvedor, lerPastaGen4, type ProvedorMaquinas } from '@talhio/deere';
 import { CONFIG, type Config } from '../../core/config.js';
@@ -17,10 +17,25 @@ import { ConexaoDeereRepository } from './conexao-deere.repository.js';
 import { ConexaoDeereService } from './conexao-deere.service.js';
 import { DEERE_HTTP } from './deere.http.js';
 import { PROVEDOR_MAQUINAS } from './deere.tokens.js';
+import { MemoriaDeereRedis } from './memoria-deere.js';
 import { ProvedorPorFazenda } from './provedor-por-fazenda.js';
+import { RESUMO_A_CADA_MS, ResumoDasChamadas } from './resumo-das-chamadas.js';
 import { DemonstracaoService } from '../../demonstracao/demonstracao.service.js';
 
 const logDaDeere = new Logger('Deere');
+
+/** A cópia no Redis do último estado lido da John Deere (ver `MemoriaDeereRedis`). Nula sem REDIS_URL: aí tudo fica só na memória. */
+export const MEMORIA_DEERE = Symbol('MEMORIA_DEERE');
+
+/** Ao desligar a API, manda ao Redis o que ainda estava esperando: é o estado que a próxima subida vai mostrar primeiro. */
+@Injectable()
+class FechaMemoriaDeere implements OnApplicationShutdown {
+  constructor(@Inject(MEMORIA_DEERE) private readonly memoria: MemoriaDeereRedis | null) {}
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.memoria?.fechar();
+  }
+}
 
 /**
  * Único lugar que escolhe a fonte dos dados de máquinas.
@@ -44,10 +59,18 @@ const logDaDeere = new Logger('Deere');
     { provide: APP_FILTER, useClass: DeereErroFilter },
     { provide: DEERE_HTTP, useValue: fetch },
     {
+      provide: MEMORIA_DEERE,
+      inject: [CONFIG],
+      useFactory: (config: Config): MemoriaDeereRedis | null => (config.redisUrl && config.deereProvedor !== 'fake' && config.deere ? MemoriaDeereRedis.daUrl(config.redisUrl, (linha) => logDaDeere.warn(linha)) : null),
+    },
+    FechaMemoriaDeere,
+    {
       provide: PROVEDOR_MAQUINAS,
-      inject: [CONFIG, ConexaoDeereService, AtividadeDeereRepository, UsoDiarioRepository, LarguraImplementoRepository, CombustivelAcumuladoRepository, AreaOperacoesRepository, DemonstracaoService],
-      useFactory: (config: Config, conexao: ConexaoDeereService, armazem: AtividadeDeereRepository, diario: UsoDiarioRepository, larguras: LarguraImplementoRepository, combustivel: CombustivelAcumuladoRepository, areas: AreaOperacoesRepository, demonstracao: DemonstracaoService): ProvedorMaquinas => {
+      inject: [CONFIG, ConexaoDeereService, AtividadeDeereRepository, UsoDiarioRepository, LarguraImplementoRepository, CombustivelAcumuladoRepository, AreaOperacoesRepository, DemonstracaoService, MEMORIA_DEERE],
+      useFactory: (config: Config, conexao: ConexaoDeereService, armazem: AtividadeDeereRepository, diario: UsoDiarioRepository, larguras: LarguraImplementoRepository, combustivel: CombustivelAcumuladoRepository, areas: AreaOperacoesRepository, demonstracao: DemonstracaoService, memoria: MemoriaDeereRedis | null): ProvedorMaquinas => {
         if (config.deereProvedor === 'fake' || !config.deere) return new FakeProvedor(undefined, config.pastaGen4 ? lerPastaGen4(config.pastaGen4) : null);
+        const resumo = config.logDeere && !config.logDeereDetalhe ? new ResumoDasChamadas((linha) => logDaDeere.log(linha), (linha) => logDaDeere.warn(linha)) : null;
+        if (resumo) setInterval(() => resumo.fechar(), RESUMO_A_CADA_MS).unref();
         const deere = new DeereProvedor({
           clientId: config.deere.clientId,
           clientSecret: config.deere.clientSecret,
@@ -63,8 +86,13 @@ const logDaDeere = new Logger('Deere');
           combustivel,
           combustivelPeloTanque: config.combustivelPeloTanque,
           obterLarguras: (orgId) => larguras.todas(orgId),
-          // Cada chamada à John Deere vira uma linha no log do servidor (LOG_DEERE=0 desliga).
+          // O último estado lido fica também no Redis: a API recém-subida responde com ele enquanto relê a John Deere.
+          memoria: memoria ?? undefined,
+          // Log enxuto por padrão: as notas do provedor, a chamada que falhou ou demorou e um resumo a cada 10 min.
+          // LOG_DEERE_DETALHE=1: uma linha por chamada à John Deere. LOG_DEERE=0: nada.
           registrar: config.logDeere ? (linha) => logDaDeere.log(linha) : undefined,
+          logEnxuto: !config.logDeereDetalhe,
+          aoChamar: resumo ? (chamada) => resumo.anotar(chamada) : undefined,
         });
         // A fazenda de demonstração (a do revisor da Apple) lê os dados de exemplo: nada dela chega à John Deere.
         return new ProvedorPorFazenda(new FakeProvedor(undefined, null), deere, (orgId) => demonstracao.ehDemo(orgId));

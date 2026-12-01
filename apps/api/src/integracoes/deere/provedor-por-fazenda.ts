@@ -155,6 +155,12 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
   esquecer(orgId: string) {
     this.de(orgId).esquecer?.(orgId);
   }
+  async restaurar(orgId: string) {
+    return (await this.de(orgId).restaurar?.(orgId)) ?? 0;
+  }
+  operacoesMudaram(orgId: string) {
+    this.de(orgId).operacoesMudaram?.(orgId);
+  }
   mapaMudou(orgId: string) {
     const provedor = this.de(orgId);
     if (provedor.mapaMudou) provedor.mapaMudou(orgId);
