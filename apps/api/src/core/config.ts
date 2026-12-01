@@ -84,6 +84,11 @@ const EnvSchema = z.object({
    */
   LOG_DEERE: z.enum(['0', '1']).default('1'),
   LOG_DEERE_DETALHE: z.enum(['0', '1']).default('0'),
+  /**
+   * Log do canal ao vivo. Por padrão é ENXUTO: um resumo a cada 10 min (quantos envios, tempo de leitura) e a rodada
+   * que passou de 3 s. LOG_AO_VIVO_DETALHE=1 volta a registrar cada envio com uma linha por máquina, para depurar.
+   */
+  LOG_AO_VIVO_DETALHE: z.enum(['0', '1']).default('0'),
   /** Lê o consumo diário da API Machine Measurements da John Deere. Ligado por padrão; DEERE_MEDICOES=0 desliga. */
   DEERE_MEDICOES: z.enum(['0', '1']).default('1'),
   /** Detecta os alertas das máquinas e manda push (aba de notificações do app). Ligado por padrão; PUSH_ALERTAS=0 desliga. */
@@ -145,6 +150,7 @@ export interface Config {
   atrasDeProxy: boolean;
   logDeere: boolean;
   logDeereDetalhe: boolean;
+  logAoVivoDetalhe: boolean;
   deereMedicoes: boolean;
   pushAlertas: boolean;
   expoAccessToken: string | null;
@@ -225,6 +231,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
     atrasDeProxy: r.data.ATRAS_DE_PROXY === '1',
     logDeere: r.data.LOG_DEERE === '1',
     logDeereDetalhe: r.data.LOG_DEERE_DETALHE === '1',
+    logAoVivoDetalhe: r.data.LOG_AO_VIVO_DETALHE === '1',
     deereMedicoes: r.data.DEERE_MEDICOES === '1',
     pushAlertas: r.data.PUSH_ALERTAS === '1',
     expoAccessToken: r.data.EXPO_ACCESS_TOKEN ?? null,

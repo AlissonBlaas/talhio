@@ -30,6 +30,8 @@ export interface ClienteDeereConfig {
    * sem uma linha de log por chamada). Uma por tentativa.
    */
   aoChamar?: (chamada: ChamadaDeere) => void;
+  /** Consultas simultâneas à John Deere somando todas as fazendas (padrão `SIMULTANEAS_NO_TOTAL`). Por fazenda são sempre 6. */
+  simultaneasNoTotal?: number;
 }
 
 /** Uma chamada à John Deere, terminada. Sem token, sem parâmetros e sem dado da fazenda. */
@@ -40,6 +42,8 @@ export interface ChamadaDeere {
   /** Resposta HTTP; nulo = não houve resposta (prazo estourado, rede). */
   status: number | null;
   ms: number;
+  /** Quanto a chamada esperou pela vez na nossa fila (no máximo 6 ao mesmo tempo) ANTES de ir à John Deere. Não entra em `ms`. */
+  esperaMs?: number;
   /** Os parâmetros do endereço (datas, filtros), sem o "?". Só para explicar uma falha no log; nunca levam token. */
   consulta?: string;
 }
@@ -47,8 +51,15 @@ export interface ChamadaDeere {
 type Pagina<T> = { values?: T; links?: { rel: string; uri: string }[] };
 
 const TENTATIVAS = 3;
-/** No máximo estas consultas à John Deere ao mesmo tempo (as demais esperam na fila): evita 429 e não trava o servidor. */
-const SIMULTANEAS_NA_DEERE = 6;
+/**
+ * No máximo estas consultas à John Deere ao mesmo tempo POR FAZENDA (as demais esperam na fila): evita 429 e não trava
+ * o servidor. Era um limite só para o servidor inteiro: com várias fazendas, todas disputavam as mesmas 6 vagas e, no
+ * teste de carga, a partir de umas 5 fazendas as consultas ao vivo esperavam segundos atrás das das outras (com 10, a
+ * fila nunca esvaziava).
+ */
+export const SIMULTANEAS_POR_FAZENDA = 6;
+/** E no máximo estas no servidor inteiro, somando todas as fazendas (`ClienteDeereConfig.simultaneasNoTotal` troca). */
+export const SIMULTANEAS_NO_TOTAL = 24;
 /** Uma consulta que não responde nesse tempo é cortada, para não deixar a tela esperando. */
 const PRAZO_MS = 20_000;
 const PAGINAS_MAX = 50;
@@ -56,21 +67,25 @@ const PAGINAS_MAX = 50;
 /** GET na API da John Deere: token da fazenda, paginação pelo link `nextPage` e nova tentativa em 429/503. */
 export class ClienteDeere {
   private readonly http: typeof fetch;
+  private readonly semFila: typeof fetch;
   private ativas = 0;
-  private readonly fila: (() => void)[] = [];
+  private readonly ativasPorFazenda = new Map<string, number>();
+  private readonly fila: { orgId: string; vez: () => void }[] = [];
   /** Consultas de leitura idênticas em andamento: quem pede a mesma coisa junto recebe a mesma resposta. */
   private readonly emAndamento = new Map<string, Promise<unknown>>();
   private readonly esperar: (ms: number) => Promise<void>;
 
   constructor(private readonly cfg: ClienteDeereConfig) {
     const base = cfg.http ?? fetch;
+    this.semFila = base;
     // Toda chamada passa pela fila (limite de concorrência) e tem prazo.
     this.http = (async (url, init) => {
-      await this.entrar();
+      // Arquivo do export: não é de uma fazenda em particular para a fila (conta só no total).
+      await this.entrar('');
       try {
         return await base(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(PRAZO_MS) });
       } finally {
-        this.sair();
+        this.sair('');
       }
     }) as typeof fetch;
     this.esperar = cfg.esperar ?? ((ms) => new Promise((ok) => setTimeout(ok, ms)));
@@ -142,18 +157,37 @@ export class ClienteDeere {
     return new Uint8Array(await resposta.arrayBuffer());
   }
 
-  private entrar(): Promise<void> {
-    if (this.ativas < SIMULTANEAS_NA_DEERE) {
-      this.ativas++;
-      return Promise.resolve();
-    }
-    return new Promise((ok) => this.fila.push(ok));
+  private temVaga(orgId: string): boolean {
+    return this.ativas < (this.cfg.simultaneasNoTotal ?? SIMULTANEAS_NO_TOTAL) && (this.ativasPorFazenda.get(orgId) ?? 0) < SIMULTANEAS_POR_FAZENDA;
   }
 
-  private sair(): void {
-    const proximo = this.fila.shift();
-    if (proximo) proximo(); // a vaga passa direto para o próximo da fila
-    else this.ativas--;
+  private ocupar(orgId: string): void {
+    this.ativas++;
+    this.ativasPorFazenda.set(orgId, (this.ativasPorFazenda.get(orgId) ?? 0) + 1);
+  }
+
+  private entrar(orgId: string): Promise<void> {
+    if (this.temVaga(orgId)) {
+      this.ocupar(orgId);
+      return Promise.resolve();
+    }
+    return new Promise((vez) => this.fila.push({ orgId, vez }));
+  }
+
+  private sair(orgId: string): void {
+    this.ativas--;
+    const dela = (this.ativasPorFazenda.get(orgId) ?? 1) - 1;
+    if (dela > 0) this.ativasPorFazenda.set(orgId, dela);
+    else this.ativasPorFazenda.delete(orgId);
+    // A vaga vai para quem espera há mais tempo E pode entrar (a fazenda dele tem vaga): uma fazenda com muita
+    // consulta na fila não segura a vez das outras.
+    for (let i = 0; i < this.fila.length && this.ativas < (this.cfg.simultaneasNoTotal ?? SIMULTANEAS_NO_TOTAL); i++) {
+      const esperando = this.fila[i]!;
+      if (!this.temVaga(esperando.orgId)) continue;
+      this.fila.splice(i--, 1);
+      this.ocupar(esperando.orgId);
+      esperando.vez();
+    }
   }
 
   private pedir<T>(orgId: string, url: string, envio?: { method: string; corpo: unknown; cabecalhos?: Record<string, string> }, bruto = false, aceita: string = ACEITA_JSON, extras?: Record<string, string>): Promise<T> {
@@ -173,13 +207,20 @@ export class ClienteDeere {
     // Para o log: caminho com os parâmetros (datas, filtros), sem o endereço do servidor.
     const alvo = `${envio?.method ?? 'GET'} ${url.replace(/^https?:\/\/[^/]+/, '')}`;
     for (let tentativa = 1; ; tentativa++) {
+      // O tempo da chamada conta só a John Deere: a espera pela vez na nossa fila é medida à parte (`esperaMs`). Antes
+      // as duas iam somadas, e uma rajada nossa aparecia no log como "John Deere lenta".
+      const token = await this.cfg.obterToken(orgId);
+      const pedido = Date.now();
+      await this.entrar(orgId);
       const inicio = Date.now();
+      const esperaMs = inicio - pedido;
       let resposta: Response;
       try {
-        resposta = await this.http(url, {
+        resposta = await this.semFila(url, {
+          signal: AbortSignal.timeout(PRAZO_MS),
           method: envio?.method ?? 'GET',
           headers: {
-            Authorization: `Bearer ${await this.cfg.obterToken(orgId)}`,
+            Authorization: `Bearer ${token}`,
             Accept: aceita,
             ...extras,
             ...(envio ? { 'Content-Type': ACEITA_JSON, ...envio.cabecalhos } : {}),
@@ -187,12 +228,14 @@ export class ClienteDeere {
           ...(envio ? { body: JSON.stringify(envio.corpo) } : {}),
         });
       } catch (erro) {
+        this.sair(orgId);
         this.cfg.registrar?.(`${alvo} -> SEM RESPOSTA em ${Date.now() - inicio} ms (${erro instanceof Error ? erro.name : 'erro'})`);
-        this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: null, ms: Date.now() - inicio, consulta });
+        this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: null, ms: Date.now() - inicio, consulta, esperaMs });
         throw erro;
       }
+      this.sair(orgId);
       const ms = Date.now() - inicio;
-      this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: resposta.status, ms, consulta });
+      this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: resposta.status, ms, consulta, esperaMs });
       if (resposta.ok) {
         if (bruto) {
           this.cfg.registrar?.(`${alvo} -> ${resposta.status} em ${ms} ms`);

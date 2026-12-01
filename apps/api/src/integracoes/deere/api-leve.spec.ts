@@ -65,7 +65,7 @@ describe('A. chamadas à John Deere', () => {
     expect(quantas('/fieldOperations')).toBe(3);
 
     // Venceu: uma leitura nova por talhão (quem pede recebe a anterior na hora e a nova vem por trás).
-    agora += OPERACOES_VALEM_MS;
+    agora += OPERACOES_VALEM_MS * 1.2 + 1000; // cada talhão vence entre 80% e 120% do prazo
     await provedor.sincronizar('org');
     await assentar();
     expect(quantas('/fieldOperations')).toBe(6);

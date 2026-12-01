@@ -43,7 +43,9 @@ ssh_ec2 'umask 077; cat > ~/talhio-api.env' <"$ARQUIVO"
 echo "==> Reiniciando a API"
 # Limites: a API não pode tomar a memória do banco (mesma máquina, 1,8 GB) nem encher o disco de log.
 LIMITES="--memory 1200m --memory-swap 1700m --log-opt max-size=20m --log-opt max-file=3"
-ssh_ec2 "sudo docker rm -f talhio-api >/dev/null 2>&1; sudo docker run -d --name talhio-api --network talhio --env-file ~/talhio-api.env --restart unless-stopped $LIMITES $IMAGEM >/dev/null"
+# `docker stop` antes do `rm`: dá à API até 10 s para desligar direito (fecha o WhatsApp sem sair do aparelho e
+# guarda no Redis o último estado lido da John Deere). O `rm -f` direto mata na hora e nada disso roda.
+ssh_ec2 "sudo docker stop -t 10 talhio-api >/dev/null 2>&1; sudo docker rm -f talhio-api >/dev/null 2>&1; sudo docker run -d --name talhio-api --network talhio --env-file ~/talhio-api.env --restart unless-stopped $LIMITES $IMAGEM >/dev/null"
 
 echo "==> Esperando a API ficar saudável"
 for _ in $(seq 1 20); do

@@ -752,8 +752,10 @@ function horaNaFazenda(quando: Date): string {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).format(quando);
 }
 
+/** Montado uma vez: criar o formatador a cada chamada custava mais que a conta (é chamado milhares de vezes por minuto). */
+const DIA_NA_FAZENDA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' });
 function hojeNaFazenda(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  return DIA_NA_FAZENDA.format(new Date());
 }
 
 /** Quantos limites/consultas por talhão ou máquina correm ao mesmo tempo (a Deere limita as chamadas). */
@@ -765,6 +767,47 @@ const SIMULTANEAS = 5;
  * qualquer tela aberta: 143 talhões davam mais de 8 mil consultas por hora, quase metade de tudo o que ia à John Deere.
  */
 export const OPERACOES_VALEM_MS = 12 * 60_000;
+/**
+ * De quanto em quanto tempo a posição da máquina ANDANDO é conferida na John Deere. Eram 2 s (1.800 consultas por
+ * hora por máquina em serviço); o dono aceitou 5 s (720). O canal ao vivo continua olhando a cada 2 s, mas ele só lê
+ * o que está guardado aqui: quem decide quando a John Deere é consultada é este prazo.
+ */
+export const POSICAO_ANDANDO_MS = 5_000;
+/** Posição da máquina parada com rastro recente (parou agora, manobra, espera). */
+export const POSICAO_PARADA_MS = 12_000;
+/** Releituras por trás (quem pediu já recebeu a lista anterior) à John Deere ao mesmo tempo. Ver `FilaMansa`. */
+const RELEITURAS_SIMULTANEAS = 2;
+
+/** Um número entre 0 e 1, sempre o mesmo para o mesmo texto: espalha no tempo o que venceria tudo junto. */
+function fracaoDe(texto: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < texto.length; i++) h = Math.imul(h ^ texto.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Fila para o que pode esperar: no máximo `simultaneas` tarefas por vez, as outras aguardam a vez. É por onde passam
+ * as releituras feitas POR TRÁS (a tela já recebeu o valor anterior). Sem ela, vencido o prazo, as 143 listas de
+ * operações de uma fazenda eram pedidas de uma vez: enchiam as 6 vagas do cliente da John Deere por vários segundos e
+ * as consultas ao vivo (posição das máquinas) esperavam atrás delas.
+ */
+class FilaMansa {
+  private ativas = 0;
+  private readonly espera: (() => void)[] = [];
+  constructor(private readonly simultaneas: number) {}
+
+  async entrar<T>(tarefa: () => Promise<T>): Promise<T> {
+    if (this.ativas >= this.simultaneas) await new Promise<void>((vez) => this.espera.push(vez));
+    else this.ativas++;
+    try {
+      return await tarefa();
+    } finally {
+      const proxima = this.espera.shift();
+      if (proxima) proxima(); // a vaga passa direto para a próxima
+      else this.ativas--;
+    }
+  }
+}
 /** Máquina sem sinal há mais tempo que isto está desligada ou fora de área: a posição é conferida mais devagar. */
 export const SEM_SINAL_MS = 30 * 60_000;
 /** Sem rastro novo há mais que isto, a máquina não está trabalhando (o rastro só é gravado em serviço). */
@@ -1295,7 +1338,7 @@ export class DeereProvedor implements ProvedorMaquinas {
         return this.ultimosRastros.get(chave);
       });
     // De quanto em quanto tempo a posição é conferida, pelo que se sabe da máquina:
-    // - andando: a cada 2 s, para o movimento aparecer rápido no mapa;
+    // - andando: a cada 5 s (`POSICAO_ANDANDO_MS`), para o movimento aparecer rápido no mapa;
     // - parada, com rastro de menos de 5 min (parou agora, manobra, espera): a cada 12 s;
     // - sem rastro novo há mais de 5 min (não está trabalhando): a cada 30 s. São DUAS consultas por vez (o rastro e
     //   a posição do modem), e era aqui que iam 50 de cada a cada 10 min por máquina parada no pátio;
@@ -1305,7 +1348,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     const idade = this.idadeDoSinal(chave);
     const semSinal = idade !== null && idade > SEM_SINAL_MS;
     const semRastro = idade !== null && idade > SEM_RASTRO_MS;
-    const entrada = { ate: Date.now() + (semSinal ? 60_000 : semRastro ? 30_000 : anteriorAndando ? 2_000 : 12_000), dado };
+    const entrada = { ate: Date.now() + (semSinal ? 60_000 : semRastro ? 30_000 : anteriorAndando ? POSICAO_ANDANDO_MS : POSICAO_PARADA_MS), dado };
     this.cacheRastro.set(chave, entrada);
     void dado.then((ponto) => {
       this.rastrosLidos.add(chave);
@@ -1325,8 +1368,8 @@ export class DeereProvedor implements ProvedorMaquinas {
         caminho.pontos.push({ t, lng, lat, kmh: velocidadeKmHDe(ponto.speed) ?? 0, estado: estadoBrutoDe(ponto), tanque: combustivelPctDe(ponto) });
       }
       // Começou a andar agora (ou voltou a dar sinal): a próxima leitura já vem no ritmo rápido.
-      if ((!anteriorAndando || semRastro) && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5) entrada.ate = Math.min(entrada.ate, Date.now() + 2_000);
-      else if (semRastro && Date.now() - t <= SEM_RASTRO_MS) entrada.ate = Math.min(entrada.ate, Date.now() + 12_000);
+      if ((!anteriorAndando || semRastro) && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5) entrada.ate = Math.min(entrada.ate, Date.now() + POSICAO_ANDANDO_MS);
+      else if (semRastro && Date.now() - t <= SEM_RASTRO_MS) entrada.ate = Math.min(entrada.ate, Date.now() + POSICAO_PARADA_MS);
     });
     // Já há um rastro anterior (ou já se sabe que a máquina não tem nenhum): entrega isso na hora e o novo fica pronto
     // para o próximo pedido. Só a primeira leitura de todas espera a John Deere. Antes, máquina sem rastro nenhum
@@ -1742,6 +1785,11 @@ export class DeereProvedor implements ProvedorMaquinas {
     // O caminho cresce a cada 2 s: refazer a conta a cada 30 pontos novos basta.
     if (guardada && pontos.length >= guardada.pontos && pontos.length - guardada.pontos < 30) return guardada.area;
     const [talhoes, larguras, larguraPorMaquina] = await Promise.all([this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
+    // Confere de novo depois da espera: enquanto as larguras não chegam (primeira leitura, uma consulta por talhão),
+    // os pedidos de 2 em 2 s se acumulam aqui. Sem isto, quando elas chegavam, cada um fazia a mesma conta em fila na
+    // thread da API (quase 200 contas de 15 ms seguidas: 3 s sem atender ninguém).
+    const feita = this.areasPeloCaminho.get(`${orgId}/${maquinaId}`);
+    if (feita && pontos.length >= feita.pontos && pontos.length - feita.pontos < 30) return feita.area;
     const area = areasDoCaminho(pontos, talhoes, larguras, larguraPorMaquina.get(maquinaId));
     this.areasPeloCaminho.set(`${orgId}/${maquinaId}`, { pontos: pontos.length, area });
     return area;
@@ -1784,7 +1832,11 @@ export class DeereProvedor implements ProvedorMaquinas {
       const guardado = this.temposDeHoje.get(chave);
       // Cada relatório de hoje pede isto para todas as máquinas: só refaz a conta quando o caminho cresceu 30 pontos.
       if (guardado && guardado.dia === dia && pontos.length >= guardado.pontos && pontos.length - guardado.pontos < 30) return guardado.lista;
-      const lista = tempoNosTalhoes(pontos, await this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]));
+      const talhoes = await this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]);
+      // De novo depois da espera (ver `areaPeloCaminho`): quem esperou junto aproveita a conta de quem chegou primeiro.
+      const feito = this.temposDeHoje.get(chave);
+      if (feito && feito.dia === dia && pontos.length >= feito.pontos && pontos.length - feito.pontos < 30) return feito.lista;
+      const lista = tempoNosTalhoes(pontos, talhoes);
       this.temposDeHoje.set(chave, { dia, pontos: pontos.length, lista });
       return lista;
     }
@@ -1817,7 +1869,11 @@ export class DeereProvedor implements ProvedorMaquinas {
    */
   private coberturaDeHoje(orgId: string, chave: string, dia: string, pontos: PontoDoCaminho[], talhoes: TalhaoExterno[], larguras: Map<string, number>, largura: number | null): Promise<CoberturaDoTalhao[]> {
     const geracao = this.geracaoDeHoje.get(orgId) ?? 0;
-    const pedido = `${chave}|${dia}|${pontos.length}|${largura}|${geracao}`;
+    // UMA conta por máquina de cada vez: quem pede enquanto ela roda espera a mesma (e recebe a cobertura de poucos
+    // segundos atrás; o pedido seguinte já vem com a nova). Antes a chave levava a quantidade de pontos: com a thread
+    // ocupada, cada pedido de máquina andando abria uma conta nova atrás das outras, a fila só crescia e cada uma
+    // segurava uma cópia do caminho (no teste de carga com 10 fazendas, 1,9 GB de memória e nenhuma resposta).
+    const pedido = `${chave}|${dia}|${largura}|${geracao}`;
     const emCurso = this.coberturasEmCurso.get(pedido);
     if (emCurso) return emCurso;
     const quantos = pontos.length;
@@ -2706,6 +2762,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   private readonly cacheOperacoes = new Map<string, { ate: number; dados: Promise<OperacaoDeere[]>; pronto?: boolean }>();
   private readonly cacheAreas = new Map<string, Promise<number>>();
+  private readonly releituras = new FilaMansa(RELEITURAS_SIMULTANEAS);
 
   /** Última lista boa de cada talhão: enquanto a nova é buscada, quem pede recebe esta, sem esperar a Deere. */
   private readonly ultimasOperacoes = new Map<string, OperacaoDeere[]>();
@@ -2725,9 +2782,11 @@ export class DeereProvedor implements ProvedorMaquinas {
     const antiga = this.ultimasOperacoes.get(chave);
     // Leitura em curso e já há uma lista: entrega a que há (como em `guardado`).
     if (guardado && guardado.ate > Date.now()) return guardado.pronto || !antiga ? guardado.dados : Promise.resolve(antiga);
-    const entrada: { ate: number; dados: Promise<OperacaoDeere[]>; pronto?: boolean } = { ate: Date.now() + OPERACOES_VALEM_MS, dados: Promise.resolve([]) };
-    const dados = this.organizacaoDoTalhao(orgId, talhaoId)
-      .then((org) => this.cliente.listar<OperacaoDeere>(orgId, `/organizations/${encodeURIComponent(org)}/fields/${encodeURIComponent(talhaoId)}/fieldOperations`))
+    // Cada talhão vence num momento próprio (de 80% a 120% do prazo, 12 min na média): relidos uma vez juntos, na
+    // rodada seguinte já não vencem juntos. E a releitura por trás (já há lista para entregar) entra na fila mansa.
+    const entrada: { ate: number; dados: Promise<OperacaoDeere[]>; pronto?: boolean } = { ate: Date.now() + OPERACOES_VALEM_MS * (0.8 + 0.4 * fracaoDe(chave)), dados: Promise.resolve([]) };
+    const ler = () => this.organizacaoDoTalhao(orgId, talhaoId).then((org) => this.cliente.listar<OperacaoDeere>(orgId, `/organizations/${encodeURIComponent(org)}/fields/${encodeURIComponent(talhaoId)}/fieldOperations`));
+    const dados = (antiga ? this.releituras.entrar(ler) : ler())
       .catch((e) => {
         if (e instanceof DeereErro && e.status === 404) return [] as OperacaoDeere[]; // talhão sem operações
         this.cacheOperacoes.delete(chave);
@@ -2778,10 +2837,26 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /** Operações em que a máquina trabalhou (em todos os talhões). */
   private async operacoesDaMaquina(orgId: string, maquinaId: string): Promise<{ op: OperacaoDeere; talhaoId: string }[]> {
-    const talhoes = await this.camposDaDeere(orgId);
-    const listas = await emLotes(talhoes, async (t) => (await this.operacoesDoTalhao(orgId, t.id)).map((op) => ({ op, talhaoId: t.id })));
-    return listas.flat().filter(({ op }) => op.fieldOperationMachines?.some((m) => String(m.machineId) === maquinaId));
+    return (await this.operacoesDaFazenda(orgId)).filter(({ op }) => op.fieldOperationMachines?.some((m) => String(m.machineId) === maquinaId));
   }
+
+  /**
+   * As operações de todos os talhões da fazenda, numa lista só. Quem pede enquanto ela é montada recebe a MESMA
+   * (uma por fazenda de cada vez): o painel pede isto para cada máquina a cada 2 s, e antes cada pedido percorria os
+   * 143 talhões por conta própria. Enquanto a primeira leitura das operações não chegava, esses pedidos se
+   * acumulavam aos milhares, cada um segurando a sua lista (no teste de carga com 20 fazendas subindo juntas, 2 GB).
+   */
+  private operacoesDaFazenda(orgId: string): Promise<{ op: OperacaoDeere; talhaoId: string }[]> {
+    const emCurso = this.operacoesDaFazendaEmCurso.get(orgId);
+    if (emCurso) return emCurso;
+    const lista = this.camposDaDeere(orgId)
+      .then((talhoes) => emLotes(talhoes, async (t) => (await this.operacoesDoTalhao(orgId, t.id)).map((op) => ({ op, talhaoId: t.id }))))
+      .then((listas) => listas.flat())
+      .finally(() => this.operacoesDaFazendaEmCurso.delete(orgId));
+    this.operacoesDaFazendaEmCurso.set(orgId, lista);
+    return lista;
+  }
+  private readonly operacoesDaFazendaEmCurso = new Map<string, Promise<{ op: OperacaoDeere; talhaoId: string }[]>>();
 
   /**
    * Área e horas de cada máquina em cada dia de `de` a `ate` (AAAA-MM-DD, horário de Brasília), pelas operações de

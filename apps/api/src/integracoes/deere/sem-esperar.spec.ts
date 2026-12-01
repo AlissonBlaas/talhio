@@ -302,9 +302,11 @@ describe('4. só o que é ao vivo é lido no ritmo de ao vivo', () => {
   }
   const perto = (valor: number, esperado: number, folga = 2) => expect(Math.abs(valor - esperado)).toBeLessThanOrEqual(folga);
 
-  it('máquina andando: posição a cada 2 s, rastro a cada 20 s, estado a cada 30 s (como era)', async () => {
+  it('máquina andando: posição a cada 5 s (eram 2 s), rastro a cada 20 s, estado a cada 30 s', async () => {
     const n = await dezMinutos({ vistoHa: 0, kmh: 8 });
-    perto(n.posicao, 300, 3);
+    // 600 s / 5 s = 120; o canal pede de 2 em 2 s, então a leitura cai no 3º pedido (6 s): 100.
+    expect(n.posicao).toBeGreaterThanOrEqual(98);
+    expect(n.posicao).toBeLessThanOrEqual(122);
     expect(n.modem).toBe(0);
     perto(n.rastro, 30);
     perto(n.estado, 20);

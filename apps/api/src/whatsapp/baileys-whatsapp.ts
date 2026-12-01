@@ -82,7 +82,7 @@ export class BaileysWhatsapp implements ProvedorWhatsapp, OnModuleInit, OnModule
     void this.restaurar().catch((e) => this.log.error(`restaurar: ${e instanceof Error ? e.message : e}`));
   }
 
-  onModuleDestroy(): void {
+  async onModuleDestroy(): Promise<void> {
     // Fecha sem sair do aparelho: as credenciais seguem valendo para a próxima subida.
     this.encerrando = true;
     for (const s of this.sessoes.values()) {
@@ -90,7 +90,12 @@ export class BaileysWhatsapp implements ProvedorWhatsapp, OnModuleInit, OnModule
       s.socket.end(undefined);
     }
     this.sessoes.clear();
-    void this.armazem.fechar();
+    // Antes de fechar o Redis: as credenciais que ainda estavam sendo gravadas terminam de ser (no máximo 3 s). Fechar
+    // por cima de uma gravação em curso deixaria no Redis as credenciais de antes, e a próxima subida poderia não ser
+    // reconhecida pelo WhatsApp.
+    const prazo = new Promise<void>((ok) => setTimeout(ok, 3_000).unref());
+    await Promise.race([Promise.all([...this.gravacoes.values()].map((g) => g.catch(() => undefined))), prazo]);
+    await this.armazem.fechar().catch(() => undefined);
   }
 
   private async restaurar(): Promise<void> {

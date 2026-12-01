@@ -1,9 +1,10 @@
 import type { Server as ServidorHttp } from 'node:http';
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type BeforeApplicationShutdown, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { FECHAMENTO_NAO_AUTENTICADO, QuadroDoAppSchema, type QuadroDoServidor } from '@talhio/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { AssistenteService } from '../assistente/assistente.service.js';
+import { CONFIG, type Config } from '../core/config.js';
 import { TokenService, type DadosDoToken } from '../auth/token.service.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 
@@ -13,6 +14,43 @@ const PRAZO_PARA_AUTENTICAR_MS = 5_000;
 /** De quanto em quanto tempo o servidor confere as máquinas de quem está com o app aberto. */
 const INTERVALO_MS = 2_000;
 const BATIDA_MS = 25_000;
+/** De quanto em quanto tempo sai o resumo do canal no log, e a partir de quanto uma rodada é registrada na hora. */
+export const RESUMO_DO_CANAL_MS = 10 * 60_000;
+export const RODADA_LENTA_MS = 3_000;
+
+/**
+ * O que o canal fez num período, para o log enxuto: em vez de uma linha por máquina a cada envio (com 15 máquinas
+ * andando eram centenas de linhas por minuto), uma linha a cada 10 min. `LOG_AO_VIVO_DETALHE=1` religa o detalhe.
+ */
+export class ResumoDoCanal {
+  private envios = 0;
+  private rodadas = 0;
+  private somaMs = 0;
+  private piorMs = 0;
+  private readonly fazendas = new Set<string>();
+
+  /** Uma leitura das máquinas de uma fazenda terminou (`enviou`: algo mudou e foi ao app). */
+  anotar(orgId: string, ms: number, enviou: boolean): void {
+    this.rodadas++;
+    this.somaMs += ms;
+    this.piorMs = Math.max(this.piorMs, ms);
+    if (enviou) {
+      this.envios++;
+      this.fazendas.add(orgId);
+    }
+  }
+
+  /** A linha do período (nula se o canal não leu nada) e recomeça a contagem. */
+  fechar(conectados: number): string | null {
+    const linha =
+      this.rodadas > 0
+        ? `canal ao vivo: ${this.envios} envio(s) da lista de máquinas a ${this.fazendas.size} fazenda(s), ${conectados} conectado(s) agora; ${this.rodadas} leitura(s), média ${Math.round(this.somaMs / this.rodadas)} ms, a pior ${this.piorMs} ms`
+        : null;
+    this.envios = this.rodadas = this.somaMs = this.piorMs = 0;
+    this.fazendas.clear();
+    return linha;
+  }
+}
 /** Perguntas à IA por minuto, por pessoa (cada uma é uma chamada paga). Igual ao limite do POST. */
 const PERGUNTAS_POR_MINUTO = 15;
 
@@ -35,7 +73,7 @@ interface Cliente {
  * tudo é da organização do token. Quadros grandes (>16 kB) derrubam a conexão.
  */
 @Injectable()
-export class AoVivoGateway implements OnApplicationBootstrap, OnApplicationShutdown {
+export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown {
   private readonly log = new Logger('AoVivo');
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
   private readonly clientes = new Set<Cliente>();
@@ -43,13 +81,16 @@ export class AoVivoGateway implements OnApplicationBootstrap, OnApplicationShutd
   private readonly ultimo = new Map<string, string>();
   private relogio: NodeJS.Timeout | null = null;
   private batida: NodeJS.Timeout | null = null;
+  private relogioDoResumo: NodeJS.Timeout | null = null;
   private rodando = false;
+  private readonly resumo = new ResumoDoCanal();
 
   constructor(
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
     @Inject(TokenService) private readonly tokens: TokenService,
     @Inject(MaquinasService) private readonly maquinas: MaquinasService,
     @Inject(AssistenteService) private readonly assistente: AssistenteService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -64,12 +105,37 @@ export class AoVivoGateway implements OnApplicationBootstrap, OnApplicationShutd
     this.batida = setInterval(() => this.conferirVivos(), BATIDA_MS);
     this.relogio.unref();
     this.batida.unref();
+    if (!this.config.logAoVivoDetalhe) {
+      this.relogioDoResumo = setInterval(() => {
+        const linha = this.resumo.fechar(this.clientes.size);
+        if (linha) this.log.log(linha);
+      }, RESUMO_DO_CANAL_MS);
+      this.relogioDoResumo.unref();
+    }
+  }
+
+  /**
+   * ANTES de o servidor HTTP fechar: ele só termina de fechar quando não há mais conexão aberta, e o canal de cada app
+   * é uma conexão que nunca acaba sozinha. Fechando aqui, o desligamento não fica esperando os apps saírem.
+   */
+  beforeApplicationShutdown(): void {
+    this.encerrar();
   }
 
   onApplicationShutdown(): void {
+    this.encerrar();
+  }
+
+  private encerrar(): void {
     if (this.relogio) clearInterval(this.relogio);
     if (this.batida) clearInterval(this.batida);
-    for (const c of this.clientes) c.socket.close(1001);
+    if (this.relogioDoResumo) clearInterval(this.relogioDoResumo);
+    this.relogio = this.batida = this.relogioDoResumo = null;
+    // 1001 = "indo embora": o app reconecta sozinho na API que subir. Quem não fechar na hora é derrubado.
+    for (const c of this.clientes) {
+      c.socket.close(1001);
+      setTimeout(() => c.socket.terminate(), 500).unref();
+    }
     this.wss.close();
   }
 
@@ -167,8 +233,15 @@ export class AoVivoGateway implements OnApplicationBootstrap, OnApplicationShutd
             const inicio = Date.now();
             const maquinas = await this.maquinas.listar(orgId);
             const assinatura = JSON.stringify(maquinas);
-            if (this.ultimo.get(orgId) === assinatura) return;
+            const mudou = this.ultimo.get(orgId) !== assinatura;
+            const ms = Date.now() - inicio;
+            this.resumo.anotar(orgId, ms, mudou);
+            if (ms > RODADA_LENTA_MS) this.log.warn(`Fazenda ${orgId}: a leitura das máquinas levou ${ms} ms`);
+            if (!mudou) return;
             this.ultimo.set(orgId, assinatura);
+            for (const c of this.clientes) if (c.dados?.orgId === orgId) this.enviar(c, { tipo: 'maquinas', maquinas });
+            // Log enxuto: o envio entra no resumo de 10 min. O detalhe abaixo (uma linha por máquina) só com LOG_AO_VIVO_DETALHE=1.
+            if (!this.config.logAoVivoDetalhe) return;
             // O que o app vai receber, uma linha por máquina (sem coordenada nem número de série).
             const idade = (iso: string) => `${Math.round((Date.now() - Date.parse(iso)) / 60_000)} min`;
             this.log.log(
@@ -177,7 +250,6 @@ export class AoVivoGateway implements OnApplicationBootstrap, OnApplicationShutd
                   .map((m) => `  ${m.nome}: ${m.status}, sinal há ${idade(m.ultimoSinal)}, posição ${m.posicao ? 'sim' : 'NÃO'}, talhão ${m.talhaoNome ?? '-'}, velocidade ${m.velocidadeKmH ?? '-'}, motor ${m.motorLigado ? 'ligado' : 'desligado'}, tanque ${m.combustivelPct ?? '-'}, horímetro ${m.horimetro ?? '-'}, horas hoje ${m.horasHoje}, área hoje ${m.areaHojeHa}`)
                   .join('\n'),
             );
-            for (const c of this.clientes) if (c.dados?.orgId === orgId) this.enviar(c, { tipo: 'maquinas', maquinas });
           } catch (erro) {
             this.log.warn(`Fazenda ${orgId}: ${erro instanceof Error ? erro.message : String(erro)}`);
           }

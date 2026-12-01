@@ -31,6 +31,9 @@ export class ResumoDasChamadas {
   private falhas = 0;
   private lentas = 0;
   private semDado = 0;
+  /** Chamadas que esperaram mais de 1 s pela vez na NOSSA fila antes de ir à John Deere (sinal de rajada nossa). */
+  private naFila = 0;
+  private maiorEspera = 0;
   private linhas = 0;
   private desde: number;
 
@@ -48,6 +51,8 @@ export class ResumoDasChamadas {
     this.porRota.set(rota, (this.porRota.get(rota) ?? 0) + 1);
     const falhou = c.status === null || (c.status >= 400 && c.status !== 404);
     if (c.status === 404) this.semDado++;
+    if ((c.esperaMs ?? 0) > 1000) this.naFila++;
+    this.maiorEspera = Math.max(this.maiorEspera, c.esperaMs ?? 0);
     if (falhou) this.falhas++;
     else if (c.ms > CHAMADA_LENTA_MS) this.lentas++;
     else return;
@@ -66,12 +71,12 @@ export class ResumoDasChamadas {
       const resto = rotas.slice(8).reduce((s, [, n]) => s + n, 0);
       const caladas = Math.max(0, this.linhas - LINHAS_POR_RESUMO);
       this.registrar(
-        `${this.total} chamada(s) à John Deere em ${minutos} min (${Math.round((this.total * 60) / minutos)} por hora): ${this.falhas} com falha, ${this.lentas} lenta(s), ${this.semDado} sem dado (404)` +
+        `${this.total} chamada(s) à John Deere em ${minutos} min (${Math.round((this.total * 60) / minutos)} por hora): ${this.falhas} com falha, ${this.lentas} lenta(s), ${this.semDado} sem dado (404), ${this.naFila} esperaram mais de 1 s na nossa fila (a maior espera: ${this.maiorEspera} ms)` +
           `${caladas ? `; ${caladas} linha(s) de falha ou lentidão não registradas` : ''}. Por rota: ${principais.join('; ')}${resto ? `; outras ${resto}` : ''}`,
       );
     }
     this.porRota = new Map();
-    this.total = this.falhas = this.lentas = this.semDado = this.linhas = 0;
+    this.total = this.falhas = this.lentas = this.semDado = this.linhas = this.naFila = this.maiorEspera = 0;
     this.desde = agora;
   }
 }

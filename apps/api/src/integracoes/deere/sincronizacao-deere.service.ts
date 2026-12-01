@@ -6,6 +6,8 @@ import { ConexaoDeereService } from './conexao-deere.service.js';
 import { PROVEDOR_MAQUINAS } from './deere.tokens.js';
 
 const INTERVALO_MS = 2 * 60_000;
+/** Quantas fazendas a rodada de sincronização trata ao mesmo tempo. */
+export const FAZENDAS_POR_VEZ = 3;
 
 /**
  * Mantém no banco o que a Deere demora para entregar (export ponto a ponto), para o app já abrir com tudo pronto.
@@ -109,7 +111,10 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
     if (this.rodando) return;
     this.rodando = true;
     try {
-      for (const orgId of await this.repo.fazendasProntas()) await this.sincronizar(orgId);
+      // Três fazendas por vez: uma depois da outra, com 20 fazendas a rodada passava dos 2 min e as últimas ficavam
+      // sempre para trás; todas juntas, somariam as consultas e as contas no mesmo instante.
+      const fazendas = await this.repo.fazendasProntas();
+      for (let i = 0; i < fazendas.length; i += FAZENDAS_POR_VEZ) await Promise.all(fazendas.slice(i, i + FAZENDAS_POR_VEZ).map((orgId) => this.sincronizar(orgId)));
     } catch (e) {
       this.log.warn(`Rodada falhou: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

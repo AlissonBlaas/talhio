@@ -15,6 +15,23 @@ import { CONFIG, type Config } from './core/config.js';
  */
 export const pedidoVaiParaOLog = (metodo: string, caminho: string | undefined): boolean => caminho !== '/v1/saude' && metodo !== 'OPTIONS';
 
+/**
+ * Teto do desligamento: depois de `prazoMs` do sinal de parar (SIGTERM do `docker stop`, SIGINT do Ctrl+C) o processo
+ * sai de qualquer jeito. O `docker stop` espera 10 s e então mata (SIGKILL): com este teto abaixo disso, o que os
+ * ganchos de desligamento conseguiram fazer (fechar o WhatsApp sem sair do aparelho, mandar ao Redis o último estado)
+ * fica feito, e um pedido pendurado não segura o contêiner. `once`: depois do primeiro sinal este ouvinte sai, e o
+ * Nest consegue reenviar o sinal para o processo terminar do jeito normal.
+ */
+export function desligarComPrazo(processo: Pick<NodeJS.Process, 'once' | 'exit'>, prazoMs = 8_000, sinais: NodeJS.Signals[] = ['SIGTERM', 'SIGINT'], fechar?: () => Promise<unknown>): void {
+  for (const sinal of sinais)
+    processo.once(sinal, () => {
+      setTimeout(() => processo.exit(0), prazoMs).unref();
+      // Com `fechar` (o `app.close()`), o processo sai assim que os ganchos terminam. No contêiner a API é o processo 1,
+      // e o processo 1 ignora o sinal que o Nest reenvia a si mesmo: sem isto, todo desligamento esperava o teto.
+      if (fechar) void fechar().then(() => processo.exit(0), () => processo.exit(1));
+    });
+}
+
 export function configurarApp(app: NestExpressApplication): Config {
   const config = app.get<Config>(CONFIG);
 
@@ -47,6 +64,6 @@ export function configurarApp(app: NestExpressApplication): Config {
   app.setGlobalPrefix('v1');
   // O app nativo não usa CORS. Só libera navegador para as origens listadas em CORS_ORIGENS.
   if (config.corsOrigens.length > 0) app.enableCors({ origin: config.corsOrigens });
-  app.enableShutdownHooks();
+  // O desligamento é ligado em main.ts (`desligarComPrazo` com `app.close()`): um ouvinte só, para os ganchos não rodarem em dobro.
   return config;
 }
