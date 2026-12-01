@@ -1,12 +1,12 @@
 # Talhio na web
 
 O mesmo Talhio do celular, no navegador do computador, com os mesmos ícones, cores e topo verde do aplicativo:
-Início, Máquinas (com largura do implemento e manutenção), Mapa, Talhões (lista, grupos, ações em lote, importação e
-arquivados), Relatórios (período livre, só algumas máquinas, todos os cartões, PDF, envio ao grupo e fechamento de
+Início, Máquinas (com largura do implemento e manutenção), Mapa, Talhões (lista, grupos, ações em lote, importação,
+desenhar e editar com o mouse, arquivados), Relatórios (período livre, só algumas máquinas, todos os cartões, PDF, envio ao grupo e fechamento de
 diesel), Escala, Notificações, Pessoas da fazenda e Config. Usa a MESMA API e o MESMO login do aplicativo.
 
 Só no aplicativo: IA, conectar o WhatsApp e a John Deere, o fluxo do plano (até o envio ao monitor), conta nova e
-convite. Ainda não portado: filtros e passadas no mapa, caminho da máquina, ao vivo e desenhar talhão.
+convite. Ainda não portado: filtros e passadas no mapa, caminho da máquina e ao vivo.
 
 ## Rodar
 

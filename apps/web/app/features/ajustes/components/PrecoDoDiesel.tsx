@@ -9,7 +9,9 @@ export function PrecoDoDiesel() {
   const admin = useSouAdmin();
   const { ajustes, mudar, mudando, erroAoMudar } = useAjustes();
   const [texto, setTexto] = useState("");
-  useEffect(() => setTexto(ajustes?.precoDoDiesel?.toLocaleString("pt-BR", { minimumFractionDigits: 2 }) ?? ""), [ajustes?.precoDoDiesel]);
+  useEffect(() => {
+    setTexto(ajustes?.precoDoDiesel?.toLocaleString("pt-BR", { minimumFractionDigits: 2 }) ?? "");
+  }, [ajustes?.precoDoDiesel]);
   const valor = Number(texto.replace(",", "."));
   const valido = texto.trim() !== "" && valor >= 1 && valor <= 30;
   const salvar = (evento: FormEvent) => {

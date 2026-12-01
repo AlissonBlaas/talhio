@@ -1,4 +1,4 @@
-import { ArquivamentoDoTalhaoSchema, ListaDeTalhoesArquivadosSchema, TalhaoApagadoSchema, TalhaoSchema, type ArquivamentoDoTalhao, type Talhao, type TalhaoApagado, type TalhaoArquivado } from "@talhio/shared";
+import { ArquivamentoDoTalhaoSchema, ListaDeTalhoesArquivadosSchema, TalhaoApagadoSchema, TalhaoSchema, type ArquivamentoDoTalhao, type EditarTalhao, type NovoTalhao, type Talhao, type TalhaoApagado, type TalhaoArquivado } from "@talhio/shared";
 
 import { apiClient } from "~/shared/lib/apiClient";
 
@@ -17,6 +17,10 @@ export const talhoesApi = {
     const conexao = (await apiClient.get("/deere/conexao")) as { modo?: string; estado?: string } | null;
     return conexao?.modo === "deere" && conexao.estado === "pronto";
   },
+  /** Talhão desenhado aqui. Com `enviarParaDeere`, a API também o cria na conta John Deere da fazenda. */
+  criar: async (dados: NovoTalhao): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post("/talhoes", dados)),
+  /** Muda nome, cultura e contorno de um talhão desenhado no Talhio. O id continua o mesmo (linhas, planos e escala seguem valendo). */
+  editar: async ({ id, ...dados }: EditarTalhao & { id: string }): Promise<Talhao> => TalhaoSchema.parse(await apiClient.put(`/talhoes/${encodeURIComponent(id)}`, dados)),
   criarNaDeere: async (id: string): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/deere`, {})),
   arquivar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/arquivar`, {})),
   arquivados: async (): Promise<TalhaoArquivado[]> => ListaDeTalhoesArquivadosSchema.parse(await apiClient.get("/talhoes/arquivados")),

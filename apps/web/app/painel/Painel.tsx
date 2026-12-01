@@ -1,4 +1,5 @@
-import { Navigate, NavLink, Outlet } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Navigate, NavLink, Outlet, useLocation } from "react-router";
 
 import { useSair } from "~/features/auth";
 import { useNaoLidas } from "~/features/notificacoes";
@@ -23,7 +24,38 @@ const CONTA: typeof TELAS = [
   { para: "/config", rotulo: "Config", icone: "ajustes" },
 ];
 
-/** A casca de quem entrou: menu à esquerda e a tela à direita. Sem sessão, leva para a tela de entrar. */
+/** O menu começa recolhido (só os ícones). A escolha de quem abre fica guardada neste navegador. */
+const CHAVE_DO_MENU = "talhio.menu";
+function useMenuAberto() {
+  const [aberto, setAberto] = useState(false);
+  useEffect(() => {
+    try {
+      setAberto(localStorage.getItem(CHAVE_DO_MENU) === "aberto");
+    } catch {
+      // Sem armazenamento: fica recolhido.
+    }
+  }, []);
+  const alternar = () =>
+    setAberto((antes) => {
+      try {
+        localStorage.setItem(CHAVE_DO_MENU, antes ? "recolhido" : "aberto");
+      } catch {
+        // Vale só até recarregar.
+      }
+      return !antes;
+    });
+  return [aberto, alternar] as const;
+}
+
+const iniciais = (nome: string) =>
+  nome
+    .trim()
+    .split(/\s+/)
+    .filter((_, i, partes) => i === 0 || i === partes.length - 1)
+    .map((parte) => parte[0]?.toUpperCase() ?? "")
+    .join("");
+
+/** A casca de quem entrou: trilho de ícones à esquerda e a tela numa folha clara. Sem sessão, leva para a tela de entrar. */
 export function Painel() {
   const sessao = useSessao();
   if (sessao.status === "carregando") return <Carregando />;
@@ -34,31 +66,55 @@ export function Painel() {
 function Casca({ nome, acesso, admin }: { nome: string; acesso: string; admin: boolean }) {
   const sair = useSair();
   const naoLidas = useNaoLidas();
+  const [aberto, alternar] = useMenuAberto();
+  const folha = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  // Quem rola é a folha, não a janela: tela nova começa do topo.
+  // Com chaves: em navegador novo `scrollTo` devolve uma promessa, e efeito só pode devolver função de limpeza.
+  useEffect(() => {
+    folha.current?.scrollTo(0, 0);
+  }, [pathname]);
   const item = (tela: (typeof TELAS)[number]) =>
     tela.soAdmin && !admin ? null : (
-      <NavLink key={tela.para} to={tela.para} end={tela.fim} className={({ isActive }) => `menu__item${isActive ? " menu__item--ativo" : ""}`}>
+      <NavLink key={tela.para} to={tela.para} end={tela.fim} viewTransition data-rotulo={tela.rotulo} aria-label={tela.rotulo} className={({ isActive }) => `menu__item${isActive ? " menu__item--ativo" : ""}`}>
         <Icone nome={tela.icone} />
-        <span>{tela.rotulo}</span>
-        {tela.para === "/notificacoes" && naoLidas > 0 ? <span className="menu__conta-de-avisos" aria-label={`${naoLidas} não lidas`}>{naoLidas > 99 ? "99+" : naoLidas}</span> : null}
+        <span className="menu__rotulo">{tela.rotulo}</span>
+        {tela.para === "/notificacoes" && naoLidas > 0 ? (
+          <span className="menu__conta-de-avisos" aria-label={`${naoLidas} não lidas`}>
+            {naoLidas > 99 ? "99+" : naoLidas}
+          </span>
+        ) : null}
       </NavLink>
     );
   return (
-    <div className="painel">
+    <div className={aberto ? "painel painel--aberto" : "painel"}>
       <aside className="menu">
-        <Marca clara />
+        <div className="menu__topo">
+          <button type="button" className="menu__alternar" aria-expanded={aberto} aria-label={aberto ? "Recolher o menu" : "Abrir o menu"} data-rotulo={aberto ? "Recolher" : "Abrir o menu"} onClick={alternar}>
+            <Icone nome="menu" />
+          </button>
+          <span className="menu__marca">
+            <Marca clara tamanho={24} />
+          </span>
+        </div>
         <nav aria-label="Telas">{TELAS.map(item)}</nav>
         <nav aria-label="Conta" className="menu__fim">
           {CONTA.map(item)}
         </nav>
         <div className="menu__conta">
-          <strong>{nome}</strong>
-          <span>{acesso}</span>
-          <button type="button" className="menu__sair" onClick={sair}>
-            <Icone nome="sair" tamanho={16} /> Sair
+          <span className="menu__avatar" title={`${nome} · ${acesso}`} aria-hidden>
+            {iniciais(nome)}
+          </span>
+          <span className="menu__quem">
+            <strong>{nome}</strong>
+            <span>{acesso}</span>
+          </span>
+          <button type="button" className="menu__sair" aria-label="Sair" data-rotulo="Sair" onClick={sair}>
+            <Icone nome="sair" tamanho={18} />
           </button>
         </div>
       </aside>
-      <main className="painel__tela">
+      <main className="painel__tela" ref={folha}>
         <Outlet />
       </main>
     </div>

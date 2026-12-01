@@ -9,6 +9,8 @@ export default [
     route("maquinas/:id", "routes/maquina.tsx"),
     route("mapa", "routes/mapa.tsx"),
     route("talhoes", "routes/talhoes.tsx"),
+    route("talhoes/novo", "routes/novo-talhao.tsx"),
+    route("talhoes/:id/editar", "routes/editar-talhao.tsx"),
     route("talhoes/arquivados", "routes/talhoes-arquivados.tsx"),
     route("relatorios", "routes/relatorios.tsx"),
     route("relatorios/diesel", "routes/fechamento-diesel.tsx"),

@@ -830,10 +830,29 @@ Backend (`apps/api/src`)
   `DesenhoDoTalhao` em SVG, cobertura, operações, operadores, turnos) e `/relatorios/diesel` (fechamento por máquina
   e dia + planilha). `useSouAdmin` (em `sessao.ts`) esconde o que `leitura` não pode. AINDA FALTA na web: no mapa,
   filtros por operação, passadas e área feita, caminho de hoje, painel da máquina e arquivar/criar na John Deere pelo
-  talhão; "Ver por onde andou" da máquina; ao vivo do talhão; desenhar e editar talhão; cadastro e "Tenho um
+  talhão; "Ver por onde andou" da máquina; ao vivo do talhão; cadastro e "Tenho um
   convite"; conectar a John Deere (o retorno do login dela vai para `talhio://`, só o app recebe). De fora de
   propósito: IA, conexão do WhatsApp e o fluxo do plano (novo plano, linha AB, planejar, escala do plano, envio ao
   monitor). Conferido só com a API local de demonstração.
+- Web: casca nova e desenhar talhão (30/11, o Alisson: "esconder a sidebar e deixar só os ícones, header no corpo" e
+  "criar e editar talhão, deveria ter os 2"). CASCA (`app/painel/Painel.tsx` + o bloco "Casca nova" no fim de
+  `web.css`, que vale por cima das regras antigas): trilho verde de 76 px só com os ícones (o botão do topo abre para
+  236 px com os nomes; a escolha fica em `localStorage`), nome da tela ao lado do ícone no hover/foco, contagem de
+  avisos vira ponto no sino, avatar com as iniciais; a tela fica numa FOLHA clara de cantos redondos e quem rola é a
+  folha (`.painel__tela`), não a janela, então cada tela nova volta ao topo por efeito no `Painel`; o `Cabecalho`
+  deixou de ser faixa verde e ficou dentro da folha, preso no topo com fundo translúcido. Em tela estreita o trilho
+  vira barra de abas embaixo, como no app. Troca de tela com `viewTransition` (some com "reduzir movimento").
+  Lição: efeito de uma linha que devolve o resultado de `scrollTo` derruba a tela (em navegador novo ele devolve
+  promessa); efeito sempre com chaves. DESENHO: `MapaDeDesenho` no motor de mapa (clicar põe canto, arrastar ajusta
+  com o mapa parado, ponto branco no meio do lado cria canto; o clique que vem junto de soltar um canto é ignorado
+  por tempo, não por marca) + `useDesenhoDoTalhao(id?)` (histórico para desfazer, área com `areaHaDoPoligono`,
+  `contornoSeCruza`) + `NovoTalhaoScreen` em `/talhoes/novo` e `/talhoes/:id/editar`. Criar com a John Deere
+  conectada avisa antes e manda `enviarParaDeere: true`; editar segue direto e atualiza a cópia de lá; recusa da
+  Deere mostra "Salvo só no Talhio". Editar só talhão `doApp` (os outros são mudados na origem). Entradas: "Desenhar
+  talhão" e "Editar" na lista, "Editar este talhão" no painel do mapa. Delete/Backspace apaga o canto marcado e
+  Ctrl/Cmd+Z desfaz. Só mouse (sem toque) e sem "arredondar canto". Sessão: o token de acesso fica em
+  `sessionStorage` (recarregar não pede renovação; a API limita a 30 por minuto) e a renovação tem trava entre abas.
+  Conferido só com a API local de demonstração; a escrita na John Deere pela web NÃO foi testada.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

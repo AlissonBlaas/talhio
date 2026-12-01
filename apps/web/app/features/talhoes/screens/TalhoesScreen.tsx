@@ -1,5 +1,6 @@
 import type { Talhao } from "@talhio/shared";
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
 
 import { ImportarTalhoes } from "~/features/importacao";
 import { Cabecalho } from "~/shared/components/Cabecalho";
@@ -113,9 +114,14 @@ export function TalhoesScreen() {
         subtitulo={`${talhoesTexto(talhoes.length)}${quantosSoNoTalhio > 0 ? ` · ${quantosSoNoTalhio} só no Talhio` : ""}`}
         direita={
           admin ? (
-            <button type="button" className="botao botao--principal" onClick={() => setJanela({ tipo: "importar" })}>
-              <Icone nome="mais" tamanho={18} /> Importar talhões
-            </button>
+            <>
+              <button type="button" className="botao botao--neutro" onClick={() => setJanela({ tipo: "importar" })}>
+                <Icone nome="baixar" tamanho={18} /> Importar arquivos
+              </button>
+              <Link to="/talhoes/novo" className="botao botao--principal">
+                <Icone nome="mais" tamanho={18} /> Desenhar talhão
+              </Link>
+            </>
           ) : null
         }
       />
@@ -184,7 +190,14 @@ export function TalhoesScreen() {
                             <input type="checkbox" aria-label={`Marcar ${t.nome}`} checked={marcado} disabled={lote.rodando} onChange={() => alternar(t.id)} onClick={(e) => e.stopPropagation()} />
                           </td>
                         ) : null}
-                        <td className="tabela__nome">{t.nome}</td>
+                        <td className="tabela__nome">
+                          {t.nome}
+                          {admin && t.doApp ? (
+                            <Link to={`/talhoes/${encodeURIComponent(t.id)}/editar`} className="elo elo--na-linha" onClick={(e) => e.stopPropagation()}>
+                              Editar
+                            </Link>
+                          ) : null}
+                        </td>
                         <td>{t.grupo ?? <span className="apagado">—</span>}</td>
                         <td className="tabela__numero">{hectares(t.areaHa)}</td>
                         <td>{s.soNoTalhio ? <strong>{s.texto}</strong> : s.texto}</td>

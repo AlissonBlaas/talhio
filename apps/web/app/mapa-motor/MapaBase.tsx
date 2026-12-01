@@ -19,7 +19,7 @@ export type MaquinasGeo = FeatureCollection<Point, { id: string; nome: string; s
  * fornecedor contratado em VITE_SATELITE_TILES (endereço com {z}/{x}/{y}).
  */
 const TILES = (import.meta.env.VITE_SATELITE_TILES as string | undefined) ?? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
-const ESTILO: StyleSpecification = {
+export const ESTILO_SATELITE: StyleSpecification = {
   version: 8,
   sources: { satelite: { type: "raster", tiles: [TILES], tileSize: 256, maxzoom: 17, attribution: "Imagem: Esri, Maxar, Earthstar Geographics" } },
   layers: [{ id: "satelite", type: "raster", source: "satelite" }],
@@ -49,7 +49,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, limites, tal
 
   useEffect(() => {
     if (!caixa.current) return;
-    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO, center: [-52.3, -31.7], zoom: 9, maxZoom: 20, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO_SATELITE, center: [-52.3, -31.7], zoom: 9, maxZoom: 20, attributionControl: { compact: true } });
     mapa.current = m;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     m.on("load", () => {

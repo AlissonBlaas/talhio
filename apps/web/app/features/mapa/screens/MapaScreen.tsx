@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+
 import { MapaBase } from "~/mapa-motor";
 import { Carregando, ErroComTentarDeNovo } from "~/shared/components/EstadoTela";
 import { hectares, quantos } from "~/shared/lib/formato";
@@ -34,6 +36,11 @@ export function MapaScreen() {
               <dt>Máquinas agora</dt>
               <dd>{mapa.selecionado.maquinas.length ? mapa.selecionado.maquinas.join(", ") : "Nenhuma"}</dd>
             </dl>
+            {mapa.selecionado.doApp ? (
+              <Link to={`/talhoes/${encodeURIComponent(mapa.selecionado.id)}/editar`} className="botao botao--neutro botao--pequeno">
+                Editar este talhão
+              </Link>
+            ) : null}
             <button type="button" className="elo" onClick={() => mapa.selecionar(null)}>
               Fechar
             </button>
