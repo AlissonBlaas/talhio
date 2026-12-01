@@ -415,3 +415,94 @@ describe('1b. leitura em curso não segura quem já tem valor', () => {
     for (const ok of soltar.splice(0)) ok();
   });
 });
+
+describe('5. o ritmo da posição olha a IDADE do ponto, não só a velocidade', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** 10 min de canal ao vivo (posição pedida a cada 2 s) com a John Deere devolvendo sempre estes pontos. */
+  async function dezMinutos(pontos: (agora: number, t0: number) => { rastro?: unknown; modem?: unknown }) {
+    let agora = Date.now();
+    const t0 = agora;
+    const { provedor, quantas } = deere((url) => {
+      const p = pontos(agora, t0);
+      if (url.includes('/machines/m1/breadcrumbs?lastKnown')) return p.rastro ? [p.rastro] : [];
+      if (url.includes('/machines/m1/locationHistory')) return p.modem ? [p.modem] : [];
+      return undefined;
+    });
+    vi.spyOn(Date, 'now').mockImplementation(() => agora);
+    // A primeira leitura (ainda não se sabe nada da máquina) fica fora da conta.
+    await provedor.ultimaPosicao('org', 'm1');
+    await assentar(5);
+    const antes = { rastro: quantas('/machines/m1/breadcrumbs?lastKnown'), modem: quantas('/machines/m1/locationHistory') };
+    for (let s = 0; s < 600; s += 2) {
+      agora += 2_000;
+      await provedor.ultimaPosicao('org', 'm1');
+      await provedor.medicoes('org', 'm1');
+      await new Promise((r) => setImmediate(r));
+    }
+    await assentar();
+    return { rastro: quantas('/machines/m1/breadcrumbs?lastKnown') - antes.rastro, modem: quantas('/machines/m1/locationHistory') - antes.modem };
+  }
+  const perto = (valor: number, esperado: number, folga = 2) => expect(Math.abs(valor - esperado)).toBeLessThanOrEqual(folga);
+
+  it('último rastro de 64 min atrás gravado com 0,5 km/h (o caso da máquina 754125): ritmo de sem sinal, 10 + 10 por 10 min', async () => {
+    const n = await dezMinutos((_agora, t0) => ({ rastro: ponto(t0 - 64 * 60_000, 0.5) }));
+    // Antes: lida a cada ~6 s para sempre (100 de cada), porque 0,5 km/h contava como "começou a andar".
+    perto(n.rastro, 10);
+    perto(n.modem, 10);
+  });
+
+  it('o mesmo com o ponto mais novo vindo do modem (velho e com velocidade): também sem sinal', async () => {
+    const n = await dezMinutos((_agora, t0) => ({ rastro: ponto(t0 - 3 * 86_400_000, 0.1), modem: ponto(t0 - 50 * 60_000, 3) }));
+    perto(n.rastro, 10);
+    perto(n.modem, 10);
+  });
+
+  it('parada no pátio com o modem dando sinal a cada 2 min (sem rastro há 40 min): não é "parou agora"; 10 + 10, não 50 + 50', async () => {
+    const n = await dezMinutos((agora, t0) => ({ rastro: ponto(t0 - 40 * 60_000, 0), modem: ponto(Math.floor(agora / 120_000) * 120_000, 0) }));
+    perto(n.rastro, 10);
+    perto(n.modem, 10);
+  });
+
+  it('sem rastro há 10 min, com o modem dando sinal: o ritmo de quem não está trabalhando (30 s), 20 + 20', async () => {
+    const n = await dezMinutos((agora, t0) => ({ rastro: ponto(t0 - 10 * 60_000, 0), modem: ponto(Math.floor(agora / 120_000) * 120_000, 0) }));
+    perto(n.rastro, 20);
+    perto(n.modem, 20);
+  });
+
+  it('andando de verdade (rastro de agora, com velocidade) continua a cada 5 s, e só com a consulta do rastro', async () => {
+    const n = await dezMinutos((agora) => ({ rastro: ponto(agora - 2_000, 8) }));
+    expect(n.rastro).toBeGreaterThanOrEqual(98);
+    expect(n.rastro).toBeLessThanOrEqual(122);
+    expect(n.modem).toBe(0);
+  });
+
+  it('em deslocamento sem rastro (só o modem, de agora e com velocidade): acompanha a cada 5 s', async () => {
+    const n = await dezMinutos((agora, t0) => ({ rastro: ponto(t0 - 40 * 60_000, 0), modem: ponto(agora - 2_000, 20) }));
+    expect(n.modem).toBeGreaterThanOrEqual(98);
+  });
+
+  it('o resumo de 10 min diz quem mais foi lido (a máquina ou o talhão, com a rota)', () => {
+    const linhas: string[] = [];
+    const resumo = new ResumoDasChamadas((l) => linhas.push(l), () => undefined, 0);
+    const chamar = (rota: string, n: number) => {
+      for (let i = 0; i < n; i++) resumo.anotar({ metodo: 'GET', rota, status: 200, ms: 100 });
+    };
+    chamar('/machines/754125/breadcrumbs', 101);
+    chamar('/machines/754125/locationHistory', 100);
+    chamar('/machines/1/breadcrumbs', 10);
+    chamar('/machines/2/breadcrumbs', 11);
+    chamar('/machines/3/locationHistory', 12);
+    chamar('/machines/4/locationHistory', 9);
+    chamar('/organizations/9/fields/abc1/fieldOperations', 5);
+    chamar('/equipment', 3);
+    resumo.fechar(600_000);
+    expect(linhas[0]).toContain('Quem mais foi lido: /machines/754125/breadcrumbs 101; /machines/754125/locationHistory 100; /machines/3/locationHistory 12; /machines/2/breadcrumbs 11; /machines/1/breadcrumbs 10');
+    expect(linhas[0]).not.toContain('/machines/4/');
+    // Recomeça a cada período.
+    chamar('/machines/7/breadcrumbs', 2);
+    resumo.fechar(1_200_000);
+    expect(linhas[1]).toContain('Quem mais foi lido: /machines/7/breadcrumbs 2');
+    expect(linhas[1]).not.toContain('754125');
+  });
+});

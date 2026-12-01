@@ -98,6 +98,8 @@ export interface ProvedorMaquinas {
   mapaMudou?(orgId: string, opcoes?: { semEsperar?: boolean }): void;
   /** Ao subir: devolve à memória o último estado conhecido da fazenda, para o primeiro pedido não esperar o fornecedor. Devolve quantos itens. */
   restaurar?(orgId: string): Promise<number>;
+  /** Tira da memória o que ficou velho (ver `DeereProvedor.faxina`). Devolve quantos itens saíram. */
+  faxina?(agora?: number, forcar?: boolean): number;
   /** O fornecedor avisou de operação de campo nova ou alterada: as operações guardadas da fazenda são relidas. */
   operacoesMudaram?(orgId: string): void;
   /**

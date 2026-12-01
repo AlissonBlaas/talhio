@@ -1,4 +1,6 @@
+import { promisify } from 'node:util';
 import { deserialize, serialize } from 'node:v8';
+import { gunzip, gzip } from 'node:zlib';
 import type { MemoriaDoProvedor } from '@talhio/deere';
 import { Redis } from 'ioredis';
 
@@ -9,7 +11,24 @@ const VALE_POR_S = 3 * 86_400;
 /** Lido ao subir a API: se o Redis não responde nisto, a API sobe sem o último estado (como era antes). */
 const PRAZO_DA_LEITURA_MS = 4_000;
 
+/** Valor maior que isto vai comprimido (gzip): a lista de talhões com os contornos e as linhas de guia curvas passam de 1 MB. */
+const COMPRIME_ACIMA_DE = 16 * 1024;
+const comprimir = promisify(gzip);
+const descomprimir = promisify(gunzip);
+
 const chaveDa = (orgId: string) => `deere:mem:${orgId}`;
+
+/** O valor pronto para o Redis: `v8.serialize`, comprimido se for grande, em base64. */
+export async function embalar(valor: unknown): Promise<string> {
+  const bruto = serialize(valor);
+  return (bruto.length > COMPRIME_ACIMA_DE ? await comprimir(bruto) : bruto).toString('base64');
+}
+
+/** O contrário de `embalar`. O gzip é reconhecido pelos dois primeiros bytes (1f 8b); o que foi gravado sem comprimir continua sendo lido. */
+export async function desembalar(texto: string): Promise<unknown> {
+  const bytes = Buffer.from(texto, 'base64');
+  return deserialize(bytes[0] === 0x1f && bytes[1] === 0x8b ? await descomprimir(bytes) : bytes);
+}
 
 /**
  * O último estado que o provedor da John Deere leu de cada fazenda (talhões, máquinas, posição, operações, caminho de
@@ -31,13 +50,28 @@ export class MemoriaDeereRedis implements MemoriaDoProvedor {
     private readonly redis: Redis,
     private readonly registrar: (linha: string) => void = () => undefined,
     private readonly gravaACadaMs = GRAVA_A_CADA_MS,
+    /** Recebe, uma vez por fazenda, quanto ela ocupa no Redis (para acompanhar o tamanho de verdade). */
+    private readonly informar: (linha: string) => void = () => undefined,
   ) {
     // Sem isto, um Redis fora do ar derruba o processo ("Unhandled error event").
     this.redis.on('error', (e: unknown) => this.falhou(e));
   }
 
-  static daUrl(url: string, registrar?: (linha: string) => void): MemoriaDeereRedis {
-    return new MemoriaDeereRedis(new Redis(url, { maxRetriesPerRequest: 2 }), registrar);
+  static daUrl(url: string, registrar?: (linha: string) => void, informar?: (linha: string) => void): MemoriaDeereRedis {
+    return new MemoriaDeereRedis(new Redis(url, { maxRetriesPerRequest: 2 }), registrar, GRAVA_A_CADA_MS, informar);
+  }
+
+  private readonly informadas = new Set<string>();
+  private readonly descargas = new Map<string, number>();
+
+  /** O Redis responde? (para a conferência de prontidão). Nunca lança. */
+  async ping(prazoMs = 1_000): Promise<boolean> {
+    try {
+      const prazo = new Promise<never>((_, falha) => setTimeout(() => falha(new Error('prazo')), prazoMs).unref());
+      return (await Promise.race([this.redis.ping(), prazo])) === 'PONG';
+    } catch {
+      return false;
+    }
   }
 
   private falhou(e: unknown): void {
@@ -54,7 +88,7 @@ export class MemoriaDeereRedis implements MemoriaDoProvedor {
       const campos = await Promise.race([this.redis.hgetall(chaveDa(orgId)), prazo]);
       for (const [campo, texto] of Object.entries(campos)) {
         try {
-          saida.set(campo, deserialize(Buffer.from(texto, 'base64')));
+          saida.set(campo, await desembalar(texto));
         } catch {
           // valor de outra versão do Node ou estragado: fica sem ele, a leitura nova o repõe
         }
@@ -105,13 +139,24 @@ export class MemoriaDeereRedis implements MemoriaDoProvedor {
         const pares: string[] = [];
         for (const [campo, valor] of campos) {
           try {
-            pares.push(campo, serialize(valor).toString('base64'));
+            pares.push(campo, await embalar(valor));
           } catch {
             // valor que não dá para guardar (função, por exemplo): fica só na memória do processo
           }
         }
         if (pares.length) await this.redis.multi().hset(chaveDa(orgId), ...pares).expire(chaveDa(orgId), VALE_POR_S).exec();
         this.avisou = false;
+        if (!this.informadas.has(orgId) && pares.length) {
+          // Na segunda descarga da fazenda (a primeira ainda não tem tudo): quanto ela ocupa, e os maiores campos.
+          if (this.descargas.get(orgId)) {
+            this.informadas.add(orgId);
+            const tamanhos = await this.redis.hgetall(chaveDa(orgId)).then((campos) => Object.entries(campos).map(([campo, texto]) => [campo, texto.length] as const));
+            const total = tamanhos.reduce((s, [, n]) => s + n, 0);
+            const maiores = tamanhos.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([campo, n]) => `${campo.split('/')[0]} ${Math.round(n / 1024)} KB`);
+            this.informar(`memória da John Deere no Redis, fazenda ${orgId}: ${tamanhos.length} campos, ${Math.round(total / 1024)} KB (os maiores: ${maiores.join(', ')})`);
+          }
+          this.descargas.set(orgId, (this.descargas.get(orgId) ?? 0) + 1);
+        }
       } catch (e) {
         this.falhou(e);
       }

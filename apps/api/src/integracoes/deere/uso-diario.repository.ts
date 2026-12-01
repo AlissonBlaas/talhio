@@ -22,6 +22,8 @@ export class UsoDiarioRepository implements ArmazemDeUso {
   private recentesDe(orgId: string): Promise<Map<string, UsoDoDiaGuardado>> {
     const guardado = this.recentes.get(orgId);
     if (guardado && guardado.ate > Date.now()) return guardado.dados;
+    // As leituras vencidas das outras fazendas saem (cada uma são 120 dias de fechamentos na memória).
+    for (const [outra, g] of this.recentes) if (g.ate <= Date.now()) this.recentes.delete(outra);
     const corte = new Date(Date.now() - 120 * 86_400_000).toISOString().slice(0, 10);
     const dados = this.db
       .select()

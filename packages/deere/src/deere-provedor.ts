@@ -1,5 +1,5 @@
 import { densificarCaminho, simplificarCaminho, type TrechoDoCaminho } from './caminho';
-import { coberturaDoCaminho, temArea, type CoberturaDoTalhao } from './cobertura';
+import { coberturaDoCaminho, temArea, type CoberturaDoTalhao, type CoberturasEmConstrucao, type MascarasDosTalhoes } from './cobertura';
 import { ClienteDeere, DeereErro, type ChamadaDeere } from './deere-cliente';
 import { marcaDoRefeito, oQueMudou, passaPerto, type MarcaDoRefeito } from './marca-do-refeito';
 import { ContasNaThread, ContasNoProcesso, naFilaDoRefazer, type ContasDosDias, type VezNaThread } from './refazer-fila';
@@ -194,7 +194,17 @@ export interface MemoriaDoProvedor {
 }
 
 /** O que `guardado` copia para a memória durável (o primeiro trecho da chave). O resto é barato ou só de relatório. */
-const LEMBRADOS = new Set(['talhoes', 'campos', 'maquinas', 'larguras', 'resumo', 'nome', 'horas', 'ligado', 'ligado62', 'estado']);
+const LEMBRADOS = new Set(['talhoes', 'campos', 'maquinas', 'linhas', 'larguras', 'resumo', 'nome', 'horas', 'ligado', 'ligado62', 'estado']);
+/**
+ * Consultas guardadas cuja chave leva um período ou um nome (a análise de uma máquina de tal dia a tal dia, uma lista
+ * do cadastro): cada pedido diferente cria uma entrada nova, que não serve para mais ninguém depois de vencer. A
+ * `faxina` apaga essas (valor e "último valor"); as outras têm uma entrada por fazenda, máquina ou talhão e ficam.
+ */
+const PASSAGEIROS = new Set(['analise', 'cadastro']);
+/** De quanto em quanto tempo a faxina do que ficou velho na memória roda (no caminho de uma consulta qualquer). */
+const FAXINA_A_CADA_MS = 10 * 60_000;
+/** Quantas áreas de operação (uma por operação de campo, que não muda) ficam guardadas; passou disso, saem as mais antigas. */
+const AREAS_GUARDADAS = 5_000;
 /** O caminho de hoje de cada máquina é grande: vai para a memória durável no máximo uma vez por minuto. */
 const CAMINHO_LEMBRADO_A_CADA_MS = 60_000;
 
@@ -552,7 +562,7 @@ export interface ContasDoCaminhoGuardado {
  * por turno e cobertura). Função pura e pesada (a grade de cobertura): `refazerPeloCaminho` a chama numa thread à
  * parte (`refazer-trabalhador.ts`), nunca na thread que atende a API.
  */
-export function contasDoCaminhoGuardado(trechos: TrechoDoCaminho[], talhoes: TalhaoExterno[], larguras: Map<string, number>, larguraDaMaquina?: number | null): ContasDoCaminhoGuardado {
+export function contasDoCaminhoGuardado(trechos: TrechoDoCaminho[], talhoes: TalhaoExterno[], larguras: Map<string, number>, larguraDaMaquina?: number | null, mascaras?: MascarasDosTalhoes): ContasDoCaminhoGuardado {
   const pontos = densificarCaminho(trechos);
   const area = areasDoCaminho(pontos, talhoes, larguras, larguraDaMaquina);
   return {
@@ -560,7 +570,7 @@ export function contasDoCaminhoGuardado(trechos: TrechoDoCaminho[], talhoes: Tal
     areaForaHa: area.foraHa,
     porTalhao: tempoNosTalhoes(pontos, talhoes),
     areaPorTurno: usoPorTurno(pontos, talhoes, larguras, larguraDaMaquina).map((t) => [t.turno, t.areaHa]),
-    cobertura: coberturaDoCaminho(pontos, talhoes, larguras, larguraDaMaquina),
+    cobertura: coberturaDoCaminho(pontos, talhoes, larguras, larguraDaMaquina, mascaras),
   };
 }
 
@@ -576,20 +586,33 @@ export interface ContasDoDia {
 export type PedidoDeContas =
   | { tipo: 'guardado'; trechos: TrechoDoCaminho[]; largura?: number | null }
   | { tipo: 'dia'; pontos: PontoDoCaminho[]; largura?: number | null }
-  | { tipo: 'cobertura'; pontos: { t: number; lng: number; lat: number; kmh: number }[]; largura?: number | null };
+  | { tipo: 'cobertura'; pontos: { t: number; lng: number; lat: number; kmh: number }[]; largura?: number | null; /** Máquina e dia ("orgId/maquinaId|dia"): com ela, a thread guarda a cobertura em construção e só acrescenta os pontos novos. */ chave?: string };
+
+/** O que a thread de contas guarda de uma conta para a outra (ver `GuardaDeMascaras` e `CoberturasEmConstrucao`). */
+export interface ApoioDasContas {
+  mascaras?: MascarasDosTalhoes;
+  emConstrucao?: CoberturasEmConstrucao;
+  /** Identifica a lista de talhões e de larguras deste pedido. */
+  conjunto?: string | number;
+}
 
 /**
  * As contas pesadas do caminho de uma máquina, pelas MESMAS funções de sempre (`areasDoCaminho`, `tempoNosTalhoes`,
  * `usoPorTurno`, `coberturaDoCaminho`). É o que a thread de contas executa; o resultado não depende de onde roda.
  */
-export function fazerContas(pedido: PedidoDeContas, talhoes: TalhaoExterno[], larguras: Map<string, number>): ContasDoCaminhoGuardado | ContasDoDia | CoberturaDoTalhao[] {
-  if (pedido.tipo === 'guardado') return contasDoCaminhoGuardado(pedido.trechos, talhoes, larguras, pedido.largura);
-  if (pedido.tipo === 'cobertura') return coberturaDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura);
+export function fazerContas(pedido: PedidoDeContas, talhoes: TalhaoExterno[], larguras: Map<string, number>, apoio: ApoioDasContas = {}): ContasDoCaminhoGuardado | ContasDoDia | CoberturaDoTalhao[] {
+  const { mascaras } = apoio;
+  if (pedido.tipo === 'guardado') return contasDoCaminhoGuardado(pedido.trechos, talhoes, larguras, pedido.largura, mascaras);
+  if (pedido.tipo === 'cobertura') {
+    // Hoje, com onde guardar: só os pontos novos entram na grade. O resultado é o mesmo do caminho inteiro.
+    if (pedido.chave && apoio.emConstrucao && apoio.conjunto !== undefined) return apoio.emConstrucao.calcular(pedido.chave, apoio.conjunto, pedido.pontos, talhoes, larguras, pedido.largura, mascaras);
+    return coberturaDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura, mascaras);
+  }
   return {
     area: areasDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura),
     porTalhao: tempoNosTalhoes(pedido.pontos, talhoes),
     porTurno: usoPorTurno(pedido.pontos, talhoes, larguras, pedido.largura),
-    cobertura: coberturaDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura),
+    cobertura: coberturaDoCaminho(pedido.pontos, talhoes, larguras, pedido.largura, mascaras),
   };
 }
 
@@ -935,7 +958,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       this.agendarRefazerPeloCaminho(orgId);
       this.guardados.delete(`larguras/${orgId}`);
       this.ultimos.delete(`larguras/${orgId}`);
-      this.config.memoria?.apagar(orgId, ['g:talhoes/', 'g:larguras/']);
+      this.config.memoria?.apagar(orgId, ['g:talhoes/', 'g:linhas/', 'g:larguras/']);
     }
     this.guardados.delete(`talhoes/${orgId}`);
     this.ultimos.delete(`talhoes/${orgId}`);
@@ -1301,12 +1324,30 @@ export class DeereProvedor implements ProvedorMaquinas {
     return espera;
   }
 
-  /** Há quanto tempo a máquina deu o último sinal conhecido. Nulo = ainda não se sabe (nenhuma leitura terminou). */
+  /** A hora do último RASTRO (breadcrumb) que a John Deere devolveu de cada máquina; 0 = ela não tem rastro nenhum. */
+  private readonly ultimoServico = new Map<string, number>();
+
+  /**
+   * Há quanto tempo a máquina gravou o último RASTRO, que é o sinal de que está em serviço (o rastro só é gravado com
+   * ela trabalhando). Nulo = ainda não se sabe (nenhuma leitura terminou). É por esta idade que se decide o ritmo das
+   * leituras, e NÃO pela da posição do modem: máquina parada no pátio com o modem dando sinal de tempos em tempos não
+   * está em serviço, e contar esse sinal como "rastro recente" a mantinha no ritmo de máquina que acabou de parar.
+   * Antes da primeira leitura (posição restaurada da memória durável), vale a idade da posição que se tem.
+   */
   private idadeDoSinal(chave: string): number | null {
+    const servico = this.ultimoServico.get(chave);
+    if (servico !== undefined) return servico > 0 ? Date.now() - servico : Infinity;
     const ultimo = this.ultimosRastros.get(chave);
     if (!ultimo) return this.rastrosLidos.has(chave) ? Infinity : null;
     const visto = Date.parse(ultimo.eventTimestamp ?? ultimo.gpsFixTimestamp ?? ultimo.createTimestamp ?? '');
     return Number.isFinite(visto) ? Date.now() - visto : Infinity;
+  }
+
+  /** O ponto é de AGORA (menos de 5 min) e a máquina está andando? Velocidade de ponto velho não diz nada sobre agora. */
+  private andandoAgora(ponto: PontoDeere | undefined): boolean {
+    if (!ponto) return false;
+    const visto = Date.parse(ponto.eventTimestamp ?? ponto.gpsFixTimestamp ?? ponto.createTimestamp ?? '');
+    return Number.isFinite(visto) && Date.now() - visto <= SEM_RASTRO_MS && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5;
   }
 
   /** Último rastro da máquina (posição, velocidade, nível do tanque). Guardado 30 s: posição e medições pedem o mesmo. */
@@ -1326,6 +1367,7 @@ export class DeereProvedor implements ProvedorMaquinas {
         const rastro = lista[0];
         const idade = rastro?.eventTimestamp ? Date.now() - Date.parse(rastro.eventTimestamp) : Infinity;
         this.recuos.delete(`posicao/${chave}`);
+        this.ultimoServico.set(chave, Number.isFinite(idade) ? Date.parse(rastro!.eventTimestamp!) : 0);
         if (rastro && idade < SEM_RASTRO_MS) return rastro;
         const periodica = (await this.cliente.listar<PontoDeere>(orgId, `/machines/${id}/locationHistory?lastKnown=true`).catch(() => [] as PontoDeere[]))[0];
         if (!rastro) return periodica;
@@ -1338,17 +1380,19 @@ export class DeereProvedor implements ProvedorMaquinas {
         return this.ultimosRastros.get(chave);
       });
     // De quanto em quanto tempo a posição é conferida, pelo que se sabe da máquina:
-    // - andando: a cada 5 s (`POSICAO_ANDANDO_MS`), para o movimento aparecer rápido no mapa;
+    // - andando AGORA (a última posição tem menos de 5 min e velocidade): a cada 5 s (`POSICAO_ANDANDO_MS`);
     // - parada, com rastro de menos de 5 min (parou agora, manobra, espera): a cada 12 s;
     // - sem rastro novo há mais de 5 min (não está trabalhando): a cada 30 s. São DUAS consultas por vez (o rastro e
     //   a posição do modem), e era aqui que iam 50 de cada a cada 10 min por máquina parada no pátio;
-    // - sem sinal nenhum há mais de 30 min (desligada no galpão): a cada 60 s.
-    // Quando ela volta a andar ou a dar sinal, o ritmo rápido volta na leitura seguinte.
-    const anteriorAndando = (velocidadeKmHDe(anterior?.speed) ?? 0) >= 0.5;
+    // - sem rastro há mais de 30 min (desligada no galpão): a cada 60 s.
+    // Quando ela volta a andar ou a gravar rastro, o ritmo rápido volta na leitura seguinte.
+    // "Andando" é sempre de ponto RECENTE. Olhando só a velocidade, a máquina cujo último rastro (de uma hora atrás, de
+    // dias atrás) ficou gravado com 0,5 km/h ou mais era lida a cada 5 s para sempre, com as duas consultas.
+    const anteriorAndando = this.andandoAgora(anterior);
     const idade = this.idadeDoSinal(chave);
     const semSinal = idade !== null && idade > SEM_SINAL_MS;
     const semRastro = idade !== null && idade > SEM_RASTRO_MS;
-    const entrada = { ate: Date.now() + (semSinal ? 60_000 : semRastro ? 30_000 : anteriorAndando ? POSICAO_ANDANDO_MS : POSICAO_PARADA_MS), dado };
+    const entrada = { ate: Date.now() + (anteriorAndando ? POSICAO_ANDANDO_MS : semSinal ? 60_000 : semRastro ? 30_000 : POSICAO_PARADA_MS), dado };
     this.cacheRastro.set(chave, entrada);
     void dado.then((ponto) => {
       this.rastrosLidos.add(chave);
@@ -1368,8 +1412,10 @@ export class DeereProvedor implements ProvedorMaquinas {
         caminho.pontos.push({ t, lng, lat, kmh: velocidadeKmHDe(ponto.speed) ?? 0, estado: estadoBrutoDe(ponto), tanque: combustivelPctDe(ponto) });
       }
       // Começou a andar agora (ou voltou a dar sinal): a próxima leitura já vem no ritmo rápido.
-      if ((!anteriorAndando || semRastro) && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5) entrada.ate = Math.min(entrada.ate, Date.now() + POSICAO_ANDANDO_MS);
-      else if (semRastro && Date.now() - t <= SEM_RASTRO_MS) entrada.ate = Math.min(entrada.ate, Date.now() + POSICAO_PARADA_MS);
+      // Só com ponto de AGORA: o mesmo ponto velho devolvido de novo não é "começou a andar".
+      if (!anteriorAndando && this.andandoAgora(ponto)) entrada.ate = Math.min(entrada.ate, Date.now() + POSICAO_ANDANDO_MS);
+      // Voltou a gravar rastro (parada): o ritmo de quem acabou de parar.
+      else if (semRastro && (this.idadeDoSinal(chave) ?? Infinity) <= SEM_RASTRO_MS) entrada.ate = Math.min(entrada.ate, Date.now() + POSICAO_PARADA_MS);
     });
     // Já há um rastro anterior (ou já se sabe que a máquina não tem nenhum): entrega isso na hora e o novo fica pronto
     // para o próximo pedido. Só a primeira leitura de todas espera a John Deere. Antes, máquina sem rastro nenhum
@@ -1878,7 +1924,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     if (emCurso) return emCurso;
     const quantos = pontos.length;
     const conta = this.contasPara(talhoes, larguras, 'hoje')
-      .cobertura(pontos.map(({ t, lng, lat, kmh }) => ({ t, lng, lat, kmh })), largura)
+      .cobertura(pontos.slice(), largura, `${chave}|${dia}`)
       .then((lista) => {
         const guardada = this.coberturasDeHoje.get(chave);
         const maisNova = guardada && guardada.dia === dia && guardada.largura === largura && guardada.pontos > quantos;
@@ -2213,6 +2259,41 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   private readonly guardados = new Map<string, { ate: number; dado: Promise<unknown>; pronto?: boolean }>();
 
+  private ultimaFaxina = Date.now();
+
+  /**
+   * Tira da memória o que só cresce e não serve mais: consultas de período já vencidas (`PASSAGEIROS`), o caminho e as
+   * contas de dias que já passaram (o de hoje fica; o de ontem já foi, ou vai ser, fechado pela busca do passado, que
+   * lê da John Deere), recuos e recusas vencidos, e o excesso de áreas de operação. No máximo uma vez a cada 10 min.
+   * Devolve quantos itens saíram.
+   */
+  faxina(agora = Date.now(), forcar = false): number {
+    if (!forcar && agora - this.ultimaFaxina < FAXINA_A_CADA_MS) return 0;
+    this.ultimaFaxina = agora;
+    let fora = 0;
+    for (const [chave, g] of this.guardados) {
+      if (g.ate > agora - FAXINA_A_CADA_MS || !PASSAGEIROS.has(chave.split('/')[0] ?? '')) continue;
+      this.guardados.delete(chave);
+      this.ultimos.delete(chave);
+      fora++;
+    }
+    const hoje = hojeNaFazenda();
+    for (const [chave, c] of this.caminhos) {
+      if (c.dia === hoje || c.buscando) continue;
+      for (const mapa of [this.caminhos, this.areasPeloCaminho, this.coberturasDeHoje, this.turnosDeHoje, this.temposDeHoje, this.caminhoLembradoEm]) mapa.delete(chave);
+      fora++;
+    }
+    for (const mapa of [this.coberturasDeHoje, this.turnosDeHoje, this.temposDeHoje]) for (const [chave, v] of mapa) if (v.dia !== hoje) mapa.delete(chave);
+    for (const [chave, r] of this.recuos) if (r.ate < agora - 3_600_000) this.recuos.delete(chave);
+    for (const [chave, ate] of this.negadas) if (ate < agora) this.negadas.delete(chave);
+    for (const chave of this.cacheAreas.keys()) {
+      if (this.cacheAreas.size <= AREAS_GUARDADAS) break;
+      this.cacheAreas.delete(chave);
+      fora++;
+    }
+    return fora;
+  }
+
   /** O valor de uma consulta guardada sem aceitar o "de antes": se há leitura em curso, espera por ela (e falha com ela). */
   private async fresco<T>(chave: string, ler: () => Promise<T>): Promise<T> {
     const valor = await ler();
@@ -2222,6 +2303,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /** Guarda o resultado por um tempo e junta pedidos simultâneos: várias telas abertas juntas fazem uma consulta só. */
   private guardado<T>(chave: string, ttlMs: number, buscar: () => Promise<T>): Promise<T> {
+    this.faxina();
     const g = this.guardados.get(chave);
     // Dentro do prazo. Se a leitura ainda está EM CURSO e já houve uma resposta boa, entrega a anterior: antes, só quem
     // disparava a releitura recebia a anterior, e todos os pedidos seguintes ficavam esperando a John Deere terminar
@@ -2288,7 +2370,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       for (const mapa of [this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo]) {
         for (const chave of [...mapa.keys()]) if (chave.split('/').includes(orgId)) mapa.delete(chave);
       }
-      this.config.memoria?.apagar(orgId, [`g:talhoes/`, `g:campos/`, `g:larguras/`, `g:resumo/`, 'o:', 'd:orgDoCampo']);
+      this.config.memoria?.apagar(orgId, [`g:talhoes/`, `g:campos/`, `g:linhas/`, `g:larguras/`, `g:resumo/`, 'o:', 'd:orgDoCampo']);
     }
     this.refazerContasDeHoje(orgId);
     // E os dias passados: o talhão novo (ou de contorno novo) só entra neles se o caminho for relido. Nada é apagado:
@@ -2455,6 +2537,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       this.guardados.delete(chave);
       this.ultimos.delete(chave);
     }
+    this.config.memoria?.apagar(orgId, ['g:linhas/', 'g:larguras/']);
   }
   /** Envia uma linha AB para o talhão (o id do talhão do Talhio é o id do campo na Deere). A API não aceita linhas curvas nem linhas sem talhão. */
   async enviarLinha(orgId: string, linha: LinhaExterna, _chave: string): Promise<void> {

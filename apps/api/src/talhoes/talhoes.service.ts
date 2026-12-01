@@ -1,3 +1,4 @@
+import { aparar } from '../core/aparar.js';
 import { randomUUID } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, temArea, unirCoberturas, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type ResumoFazendaExterno } from '@talhio/deere';
@@ -26,6 +27,9 @@ type DiaDeCobertura = MapaDeCobertura & { maquinaId: string; dia: string };
 const METROS_POR_GRAU = 111_320;
 /** O dia de hoje na fazenda (America/Sao_Paulo, sem horário de verão). */
 const diaNaFazenda = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
+
+/** Quantos talhões ficam com a cobertura guardada na memória (ver `aparar`): os 184 dias de um talhão passam de 1 MB. */
+const TALHOES_GUARDADOS = 300;
 
 @Injectable()
 export class TalhoesService {
@@ -73,6 +77,7 @@ export class TalhoesService {
       this.coberturas.delete(`${orgId}/${id}`);
       throw erro;
     });
+    aparar(this.coberturas, TALHOES_GUARDADOS);
     this.coberturas.set(`${orgId}/${id}`, { ate: Date.now() + 8_000, dado });
     return dado;
   }
@@ -90,6 +95,7 @@ export class TalhoesService {
       this.passados.delete(chave);
       throw erro;
     });
+    aparar(this.passados, TALHOES_GUARDADOS, agora);
     this.passados.set(chave, { ate: agora + 10 * 60_000, dia: hoje, dado });
     return dado;
   }

@@ -28,7 +28,8 @@ export interface ContasDosDias {
   /** Dia inteiro, a partir dos pontos lidos da John Deere (busca do passado). */
   doDia(pontos: PontoDoCaminho[], largura: number | null | undefined): Promise<ContasDoDia>;
   /** Só a cobertura (o dia de hoje, que cresce enquanto a máquina trabalha). */
-  cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined): Promise<CoberturaDoTalhao[]>;
+  /** `chave` (máquina e dia): a thread guarda a cobertura em construção e só acrescenta os pontos novos. */
+  cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined, chave?: string): Promise<CoberturaDoTalhao[]>;
 }
 
 /**
@@ -43,8 +44,13 @@ const ORDEM: Record<VezNaThread, number> = { hoje: 0, passado: 1, refazer: 2 };
 /** O arquivo compilado da thread, ao lado deste (`dist/refazer-trabalhador.js`). */
 export const ARQUIVO_DA_THREAD = join(__dirname, 'refazer-trabalhador.js');
 
-/** A thread guarda os talhões dos últimos conjuntos usados, para não recebê-los de novo a cada conta. */
-const CONJUNTOS_GUARDADOS = 4;
+/**
+ * A thread guarda os talhões dos últimos conjuntos usados, para não recebê-los de novo a cada conta. O número de cada
+ * conjunto não muda enquanto a lista de talhões e o mapa de larguras forem os mesmos objetos (horas): as máscaras e as
+ * coberturas em construção da thread são guardadas por esse número e continuam valendo mesmo que os talhões tenham de
+ * ser mandados de novo.
+ */
+const CONJUNTOS_GUARDADOS = 24;
 
 interface Conjunto {
   id: number;
@@ -57,6 +63,7 @@ interface Tarefa {
   seq: number;
   conjunto: Conjunto;
   pedido: PedidoDeContas;
+  compacto?: Float64Array;
   resolve: (resultado: unknown) => void;
   reject: (erro: Error) => void;
 }
@@ -64,7 +71,7 @@ interface Tarefa {
 /**
  * A thread de contas (worker_threads): UMA por processo, uma conta por vez. A grade de cobertura de um dia leva de
  * décimos de segundo a segundos de processador; feita na thread da API, ninguém era atendido enquanto isso. Nasce no
- * primeiro pedido e morre depois de `ociosaMs` sem trabalho. Se a thread não abre ou cai, o pedido dá erro: nunca
+ * primeiro pedido e morre depois de `ociosaMs` (5 min) sem trabalho, levando as máscaras e as coberturas em construção que guardava. Se a thread não abre ou cai, o pedido dá erro: nunca
  * cai de volta para a thread da API.
  */
 export class ThreadDeContas {
@@ -73,14 +80,14 @@ export class ThreadDeContas {
   private emCurso: Tarefa | null = null;
   private seq = 0;
   private proximoConjunto = 1;
-  /** Conjuntos de talhões recentes (por identidade da lista e do mapa de larguras) e os que a thread viva já recebeu. */
-  private readonly conjuntos: Conjunto[] = [];
+  /** O número de cada conjunto (por identidade da lista de talhões e do mapa de larguras) e os que a thread viva já recebeu. */
+  private readonly conjuntos = new WeakMap<TalhaoExterno[], WeakMap<Map<string, number>, Conjunto>>();
   private readonly recebidos: number[] = [];
   private relogio: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly arquivo = ARQUIVO_DA_THREAD,
-    private readonly ociosaMs = 30_000,
+    private readonly ociosaMs = 5 * 60_000,
   ) {}
 
   /** Há uma thread viva agora? (testes e diagnóstico) */
@@ -88,20 +95,20 @@ export class ThreadDeContas {
     return this.thread !== null;
   }
 
-  pedir<T>(talhoes: TalhaoExterno[], larguras: Map<string, number>, pedido: PedidoDeContas, vez: VezNaThread): Promise<T> {
+  /** `compacto`: os pontos do pedido como números corridos (hora, lng, lat, km/h), entregues à thread sem cópia. */
+  pedir<T>(talhoes: TalhaoExterno[], larguras: Map<string, number>, pedido: PedidoDeContas, vez: VezNaThread, compacto?: Float64Array): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      this.espera.push({ ordem: ORDEM[vez], seq: this.seq++, conjunto: this.conjuntoDe(talhoes, larguras), pedido, resolve: resolve as (r: unknown) => void, reject });
+      this.espera.push({ ordem: ORDEM[vez], seq: this.seq++, conjunto: this.conjuntoDe(talhoes, larguras), pedido, compacto, resolve: resolve as (r: unknown) => void, reject });
       this.seguir();
     });
   }
 
   private conjuntoDe(talhoes: TalhaoExterno[], larguras: Map<string, number>): Conjunto {
-    const achado = this.conjuntos.find((c) => c.talhoes === talhoes && c.larguras === larguras);
-    if (achado) return achado;
-    const novo = { id: this.proximoConjunto++, talhoes, larguras };
-    this.conjuntos.push(novo);
-    if (this.conjuntos.length > CONJUNTOS_GUARDADOS) this.conjuntos.shift();
-    return novo;
+    let dosTalhoes = this.conjuntos.get(talhoes);
+    if (!dosTalhoes) this.conjuntos.set(talhoes, (dosTalhoes = new WeakMap()));
+    let conjunto = dosTalhoes.get(larguras);
+    if (!conjunto) dosTalhoes.set(larguras, (conjunto = { id: this.proximoConjunto++, talhoes, larguras }));
+    return conjunto;
   }
 
   private seguir(): void {
@@ -131,7 +138,7 @@ export class ThreadDeContas {
       this.recebidos.push(conjunto.id);
       while (this.recebidos.length > CONJUNTOS_GUARDADOS) esquecer.push(this.recebidos.shift()!);
     }
-    thread.postMessage({ id: tarefa.seq, conjunto: conjunto.id, novo, esquecer, pedido: tarefa.pedido });
+    thread.postMessage({ id: tarefa.seq, conjunto: conjunto.id, novo, esquecer, pedido: tarefa.pedido, compacto: tarefa.compacto }, tarefa.compacto ? [tarefa.compacto.buffer as ArrayBuffer] : []);
   }
 
   private abrir(): Worker {
@@ -208,8 +215,17 @@ export class ContasNaThread implements ContasDosDias {
     return this.thread.pedir(this.talhoes, this.larguras, { tipo: 'dia', pontos, largura }, this.vez);
   }
 
-  cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined): Promise<CoberturaDoTalhao[]> {
-    return this.thread.pedir(this.talhoes, this.larguras, { tipo: 'cobertura', pontos, largura }, this.vez);
+  cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined, chave?: string): Promise<CoberturaDoTalhao[]> {
+    // O caminho de hoje vai a cada pedido: como números corridos e sem cópia (um dia tem milhares de pontos).
+    const compacto = new Float64Array(pontos.length * 4);
+    for (let i = 0; i < pontos.length; i++) {
+      const p = pontos[i]!;
+      compacto[i * 4] = p.t;
+      compacto[i * 4 + 1] = p.lng;
+      compacto[i * 4 + 2] = p.lat;
+      compacto[i * 4 + 3] = p.kmh;
+    }
+    return this.thread.pedir(this.talhoes, this.larguras, { tipo: 'cobertura', pontos: [], largura, chave }, this.vez, compacto);
   }
 }
 
@@ -234,6 +250,7 @@ export class ContasNoProcesso implements ContasDosDias {
   }
 
   cobertura(pontos: { t: number; lng: number; lat: number; kmh: number }[], largura: number | null | undefined): Promise<CoberturaDoTalhao[]> {
+    // No processo (testes): sempre a conta inteira, sem guardar nada. É a referência com que a incremental é comparada.
     return this.depois({ tipo: 'cobertura', pontos, largura });
   }
 }

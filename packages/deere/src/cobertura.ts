@@ -82,37 +82,132 @@ function gradeDe(talhao: TalhaoExterno, larguraM: number | null): Grade | null {
   return { talhao, larguraM: larguraM ?? celM * 2, rastro: larguraM === null, celM, colunas: Math.ceil(larguraDaGrade / celM), linhas: Math.ceil(alturaDaGrade / celM), lng0, lat0, mPorLng, mascara: null, vezes: null, ultima: null };
 }
 
-function montar(g: Grade): void {
+/**
+ * As máscaras já montadas (1 = célula do talhão), por talhão. A máscara só depende do contorno, e montá-la é o que
+ * custa na cobertura (um teste de "dentro do contorno" por célula: mais de 90% do tempo da conta). Quem faz muitas
+ * contas com os mesmos talhões (a thread de contas) passa um destes e cada talhão é montado uma vez. Guarda por
+ * OBJETO do talhão: talhão de contorno novo é outro objeto, e quando a lista de talhões é descartada as máscaras vão junto.
+ */
+export interface MascarasDosTalhoes {
+  get(talhao: TalhaoExterno): Uint8Array | undefined;
+  set(talhao: TalhaoExterno, mascara: Uint8Array): void;
+}
+
+/**
+ * Guarda de máscaras com teto de memória: passou do teto, saem as que não são usadas há mais tempo (e são montadas de
+ * novo se voltarem a ser pedidas). A chave é `prefixo|id do talhão`; o `prefixo` separa as listas de talhões (uma por
+ * fazenda e por versão do mapa), e a quantidade de pontos e o primeiro ponto do contorno conferem que é o mesmo desenho.
+ */
+export class GuardaDeMascaras {
+  private readonly guardadas = new Map<string, { mascara: Uint8Array; pontos: number; lng: number; lat: number }>();
+  private ocupado = 0;
+
+  constructor(private readonly limiteBytes = 96 * 1024 * 1024) {}
+
+  get bytes(): number {
+    return this.ocupado;
+  }
+
+  /** As máscaras de uma lista de talhões (a do `prefixo`), no formato que `coberturaDoCaminho` aceita. */
+  de(prefixo: string | number): MascarasDosTalhoes {
+    return {
+      get: (talhao) => {
+        const chave = `${prefixo}|${talhao.id}`;
+        const g = this.guardadas.get(chave);
+        if (!g || g.pontos !== talhao.contorno.length || g.lng !== talhao.contorno[0]?.[0] || g.lat !== talhao.contorno[0]?.[1]) return undefined;
+        // Usada agora: vai para o fim da fila de saída.
+        this.guardadas.delete(chave);
+        this.guardadas.set(chave, g);
+        return g.mascara;
+      },
+      set: (talhao, mascara) => {
+        const chave = `${prefixo}|${talhao.id}`;
+        const antiga = this.guardadas.get(chave);
+        if (antiga) this.ocupado -= antiga.mascara.length;
+        this.guardadas.delete(chave);
+        this.guardadas.set(chave, { mascara, pontos: talhao.contorno.length, lng: talhao.contorno[0]?.[0] ?? 0, lat: talhao.contorno[0]?.[1] ?? 0 });
+        this.ocupado += mascara.length;
+        for (const [outra, g] of this.guardadas) {
+          if (this.ocupado <= this.limiteBytes || outra === chave) break;
+          this.guardadas.delete(outra);
+          this.ocupado -= g.mascara.length;
+        }
+      },
+    };
+  }
+}
+
+function montar(g: Grade, mascaras?: MascarasDosTalhoes): void {
   const total = g.colunas * g.linhas;
-  g.mascara = new Uint8Array(total);
   g.vezes = new Uint8Array(total);
   g.ultima = new Float64Array(total);
+  const pronta = mascaras?.get(g.talhao);
+  if (pronta && pronta.length === total) {
+    g.mascara = pronta;
+    return;
+  }
+  g.mascara = new Uint8Array(total);
   for (let l = 0; l < g.linhas; l++) {
     const lat = g.lat0 + ((l + 0.5) * g.celM) / M_POR_GRAU;
     for (let c = 0; c < g.colunas; c++) {
       if (dentroDoAnel(g.lng0 + ((c + 0.5) * g.celM) / g.mPorLng, lat, g.talhao.contorno)) g.mascara[l * g.colunas + c] = 1;
     }
   }
+  mascaras?.set(g.talhao, g.mascara);
 }
 
 /**
- * Cobertura de cada talhão pelo caminho de UMA máquina num dia. Só entram trechos em ritmo de serviço (0,5 a 16 km/h)
- * entre dois pontos com até 30 s de intervalo. A largura é a informada para a máquina ou, sem ela, a das linhas do
- * talhão. Talhão sem nenhuma das duas não tem ÁREA coberta (não se usa largura padrão: seria inventar): dele sai só
- * o RASTRO, uma trilha fina por onde a máquina passou, marcado com `larguraM: 0`. O rastro serve para DESENHAR; quem
- * soma área tem de deixar de fora os itens com `larguraM` 0 (`temArea`).
- * Devolve só os talhões em que alguma célula foi coberta.
+ * A cobertura de UMA máquina num dia, em construção: as grades dos talhões e quantos pontos do caminho já entraram.
+ * Serve para o dia de HOJE, que cresce: em vez de refazer o dia inteiro a cada leitura, `alimentarCobertura` acrescenta
+ * só os pontos novos. O resultado é o mesmo de `coberturaDoCaminho` com o caminho inteiro (que é feita com estas
+ * mesmas três funções), desde que os pontos já alimentados não mudem: `marca` é a impressão digital deles, para
+ * quem guarda o estado conferir (`marcaDosPontos`).
  */
-export function coberturaDoCaminho(pontos: Ponto[], talhoes: TalhaoExterno[], larguras: Map<string, number> = new Map(), larguraDaMaquina?: number | null): CoberturaDoTalhao[] {
+export interface EstadoDaCobertura {
+  grades: Grade[];
+  /** Quantos pontos do caminho já foram alimentados. */
+  pontos: number;
+  /** Impressão digital dos pontos alimentados (ver `marcaDosPontos`). */
+  marca: number;
+  mascaras?: MascarasDosTalhoes;
+}
+
+/** Começa uma cobertura vazia para estes talhões e larguras (as mesmas regras de largura de `coberturaDoCaminho`). */
+export function novaCobertura(talhoes: TalhaoExterno[], larguras: Map<string, number> = new Map(), larguraDaMaquina?: number | null, mascaras?: MascarasDosTalhoes): EstadoDaCobertura {
   const grades = talhoes
     .map((t) => {
       const largura = larguraDaMaquina && larguraDaMaquina > 0 ? larguraDaMaquina : larguras.get(t.id);
       return gradeDe(t, largura && largura > 0 ? largura : null);
     })
     .filter((g): g is Grade => g !== null);
-  if (grades.length === 0) return [];
+  return { grades, pontos: 0, marca: MARCA_VAZIA, mascaras };
+}
 
-  for (let i = 0; i + 1 < pontos.length; i++) {
+const MARCA_VAZIA = 2166136261;
+const numeros = new Float64Array(4);
+const bytes = new Uint8Array(numeros.buffer);
+
+/** Impressão digital de uma sequência de pontos (hora, posição e velocidade de cada um, na ordem), continuando de `marca`. */
+export function marcaDosPontos(pontos: Ponto[], de = 0, ate = pontos.length, marca = MARCA_VAZIA): number {
+  let h = marca;
+  for (let i = de; i < ate; i++) {
+    const p = pontos[i]!;
+    numeros[0] = p.t;
+    numeros[1] = p.lng;
+    numeros[2] = p.lat;
+    numeros[3] = p.kmh;
+    for (let b = 0; b < 32; b++) h = Math.imul(h ^ bytes[b]!, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Acrescenta ao estado os pontos de `pontos` que ainda não entraram (do índice `estado.pontos` em diante). `pontos` é
+ * o caminho INTEIRO do dia até agora: o trecho entre o último ponto antigo e o primeiro novo também é pintado.
+ */
+export function alimentarCobertura(estado: EstadoDaCobertura, pontos: Ponto[]): void {
+  const { grades } = estado;
+  for (let i = Math.max(0, estado.pontos - 1); grades.length > 0 && i + 1 < pontos.length; i++) {
     const p = pontos[i]!;
     const q = pontos[i + 1]!;
     const dt = q.t - p.t;
@@ -129,7 +224,7 @@ export function coberturaDoCaminho(pontos: Ponto[], talhoes: TalhaoExterno[], la
       const l0 = Math.max(0, Math.floor((Math.min(ay, by) - meia) / g.celM));
       const l1 = Math.min(g.linhas - 1, Math.floor((Math.max(ay, by) + meia) / g.celM));
       if (c0 > c1 || l0 > l1) continue;
-      if (!g.mascara) montar(g);
+      if (!g.mascara) montar(g, estado.mascaras);
       const dx = bx - ax;
       const dy = by - ay;
       const comprimento2 = dx * dx + dy * dy;
@@ -148,9 +243,14 @@ export function coberturaDoCaminho(pontos: Ponto[], talhoes: TalhaoExterno[], la
       }
     }
   }
+  estado.marca = marcaDosPontos(pontos, Math.min(estado.pontos, pontos.length), pontos.length, estado.marca);
+  estado.pontos = Math.max(estado.pontos, pontos.length);
+}
 
+/** A cobertura como está agora (só os talhões com alguma célula coberta). Não mexe no estado: pode continuar sendo alimentado. */
+export function coberturaAteAgora(estado: EstadoDaCobertura): CoberturaDoTalhao[] {
   const saida: CoberturaDoTalhao[] = [];
-  for (const g of grades) {
+  for (const g of estado.grades) {
     if (!g.mascara || !g.vezes) continue;
     const bits = new Uint8Array(Math.ceil(g.vezes.length / 8));
     let celulas = 0;
@@ -168,6 +268,82 @@ export function coberturaDoCaminho(pontos: Ponto[], talhoes: TalhaoExterno[], la
     saida.push({ talhaoId: g.talhao.id, nome: g.talhao.nome, celM: g.celM, colunas: g.colunas, linhas: g.linhas, lng0: g.lng0, lat0: g.lat0, celulas, cobertas, repassadas: g.rastro ? 0 : repassadas, larguraM: g.rastro ? 0 : g.larguraM, mapa: Buffer.from(bits).toString('base64') });
   }
   return saida;
+}
+
+/**
+ * As coberturas de HOJE em construção, uma por máquina (`chave`), com teto de memória. A cada pedido chega o caminho
+ * inteiro do dia até agora; se os pontos que já tinham entrado continuam os mesmos (e os talhões e a largura também),
+ * só os novos são acrescentados. Qualquer diferença (ponto que chegou atrasado no meio do caminho, talhões ou largura
+ * novos, outro dia) refaz aquela máquina do zero: o resultado é SEMPRE o de `coberturaDoCaminho` com o caminho inteiro.
+ * Passou do teto, sai o estado da máquina pedida há mais tempo (se ela voltar, é refeita do zero, uma vez).
+ */
+export class CoberturasEmConstrucao {
+  private readonly estados = new Map<string, { conjunto: string | number; largura: number | null; estado: EstadoDaCobertura; bytes: number }>();
+  private ocupado = 0;
+  /** Quantas vezes a conta começou do zero e quantas só acrescentou (para medir e testar). */
+  doZero = 0;
+  acrescentadas = 0;
+
+  constructor(private readonly limiteBytes = 96 * 1024 * 1024) {}
+
+  get bytes(): number {
+    return this.ocupado;
+  }
+  get maquinas(): number {
+    return this.estados.size;
+  }
+
+  /**
+   * `conjunto` identifica a lista de talhões e de larguras das passadas (muda quando qualquer uma delas muda).
+   */
+  calcular(chave: string, conjunto: string | number, pontos: Ponto[], talhoes: TalhaoExterno[], larguras: Map<string, number>, larguraDaMaquina: number | null | undefined, mascaras?: MascarasDosTalhoes): CoberturaDoTalhao[] {
+    const largura = larguraDaMaquina ?? null;
+    let guardado = this.estados.get(chave);
+    if (guardado) {
+      this.estados.delete(chave);
+      this.ocupado -= guardado.bytes;
+      const { estado } = guardado;
+      const serve = guardado.conjunto === conjunto && guardado.largura === largura && estado.pontos <= pontos.length && marcaDosPontos(pontos, 0, estado.pontos) === estado.marca;
+      if (!serve) guardado = undefined;
+    }
+    if (guardado) this.acrescentadas++;
+    else {
+      this.doZero++;
+      guardado = { conjunto, largura, estado: novaCobertura(talhoes, larguras, larguraDaMaquina, mascaras), bytes: 0 };
+    }
+    alimentarCobertura(guardado.estado, pontos);
+    guardado.bytes = bytesDaCobertura(guardado.estado);
+    this.estados.set(chave, guardado);
+    this.ocupado += guardado.bytes;
+    for (const [outra, e] of this.estados) {
+      if (this.ocupado <= this.limiteBytes || outra === chave) break;
+      this.estados.delete(outra);
+      this.ocupado -= e.bytes;
+    }
+    return coberturaAteAgora(guardado.estado);
+  }
+}
+
+/** Quanta memória o estado ocupa, em bytes (as grades já montadas; a máscara é dividida com as outras máquinas e não conta). */
+export function bytesDaCobertura(estado: EstadoDaCobertura): number {
+  let total = 0;
+  for (const g of estado.grades) if (g.vezes) total += g.vezes.length * 9;
+  return total;
+}
+
+/**
+ * Cobertura de cada talhão pelo caminho de UMA máquina num dia. Só entram trechos em ritmo de serviço (0,5 a 16 km/h)
+ * entre dois pontos com até 30 s de intervalo. A largura é a informada para a máquina ou, sem ela, a das linhas do
+ * talhão. Talhão sem nenhuma das duas não tem ÁREA coberta (não se usa largura padrão: seria inventar): dele sai só
+ * o RASTRO, uma trilha fina por onde a máquina passou, marcado com `larguraM: 0`. O rastro serve para DESENHAR; quem
+ * soma área tem de deixar de fora os itens com `larguraM` 0 (`temArea`).
+ * Devolve só os talhões em que alguma célula foi coberta.
+ */
+export function coberturaDoCaminho(pontos: Ponto[], talhoes: TalhaoExterno[], larguras: Map<string, number> = new Map(), larguraDaMaquina?: number | null, mascaras?: MascarasDosTalhoes): CoberturaDoTalhao[] {
+  const estado = novaCobertura(talhoes, larguras, larguraDaMaquina, mascaras);
+  if (estado.grades.length === 0) return [];
+  alimentarCobertura(estado, pontos);
+  return coberturaAteAgora(estado);
 }
 
 /** A cobertura tem ÁREA (largura conhecida)? Falso = é só o rastro da máquina, que serve para desenhar e não para somar hectares. */

@@ -61,7 +61,7 @@ class FechaMemoriaDeere implements OnApplicationShutdown {
     {
       provide: MEMORIA_DEERE,
       inject: [CONFIG],
-      useFactory: (config: Config): MemoriaDeereRedis | null => (config.redisUrl && config.deereProvedor !== 'fake' && config.deere ? MemoriaDeereRedis.daUrl(config.redisUrl, (linha) => logDaDeere.warn(linha)) : null),
+      useFactory: (config: Config): MemoriaDeereRedis | null => (config.redisUrl && config.deereProvedor !== 'fake' && config.deere ? MemoriaDeereRedis.daUrl(config.redisUrl, (linha) => logDaDeere.warn(linha), (linha) => logDaDeere.log(linha)) : null),
     },
     FechaMemoriaDeere,
     {
@@ -99,6 +99,6 @@ class FechaMemoriaDeere implements OnApplicationShutdown {
       },
     },
   ],
-  exports: [PROVEDOR_MAQUINAS, ConexaoDeereService, SincronizacaoDeereService, LarguraImplementoRepository, AtividadeDeereRepository, ConsumoDeereRepository],
+  exports: [MEMORIA_DEERE, PROVEDOR_MAQUINAS, ConexaoDeereService, SincronizacaoDeereService, LarguraImplementoRepository, AtividadeDeereRepository, ConsumoDeereRepository],
 })
 export class DeereModule {}

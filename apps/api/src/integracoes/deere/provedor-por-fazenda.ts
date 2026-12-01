@@ -158,6 +158,9 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
   async restaurar(orgId: string) {
     return (await this.de(orgId).restaurar?.(orgId)) ?? 0;
   }
+  faxina(agora?: number, forcar?: boolean) {
+    return (this.real.faxina?.(agora, forcar) ?? 0) + (this.demo.faxina?.(agora, forcar) ?? 0);
+  }
   operacoesMudaram(orgId: string) {
     this.de(orgId).operacoesMudaram?.(orgId);
   }

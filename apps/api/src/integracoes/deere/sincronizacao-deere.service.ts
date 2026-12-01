@@ -50,7 +50,14 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
       const inicio = Date.now();
       let itens = 0;
       const fazendas = await this.repo.fazendasProntas();
-      for (const orgId of fazendas) itens += await this.provedor.restaurar(orgId).catch(() => 0);
+      const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      for (const orgId of fazendas) {
+        const restaurados = await this.provedor.restaurar(orgId).catch(() => 0);
+        itens += restaurados;
+        // A cobertura de hoje das máquinas com caminho restaurado é refeita já, por trás (a thread de contas não guarda
+        // nada de uma subida para a outra): quando alguém abrir o mapa ela está pronta, e daí em diante só recebe os pontos novos.
+        if (restaurados) void this.provedor.coberturaNoPeriodo?.(orgId, hoje, hoje).catch(() => undefined);
+      }
       if (itens) this.log.log(`Último estado conhecido de ${fazendas.length} fazenda(s) de volta à memória em ${Date.now() - inicio} ms (${itens} itens)`);
     } catch (e) {
       this.log.warn(`Último estado conhecido não restaurado: ${e instanceof Error ? e.message : String(e)}`);

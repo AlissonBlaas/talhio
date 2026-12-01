@@ -9,7 +9,7 @@ try {
 }
 
 const { AppModule } = await import('./app.module.js');
-const { configurarApp, desligarComPrazo } = await import('./configurar-app.js');
+const { configurarApp, desligarComPrazo, manterConexoesParaOProxy, registrarRejeicoesSoltas } = await import('./configurar-app.js');
 
 // forceCloseConnections: ao desligar, fecha também as conexões paradas em keep-alive (a do verificador de saúde, a do
 // proxy), em vez de esperar por elas.
@@ -20,6 +20,9 @@ const config = configurarApp(app);
 // Deere vai para o Redis e o banco fecha as conexões. Com teto de 8 s (o `docker stop` mata aos 10).
 // Atenção: `docker rm -f` e `docker kill` mandam SIGKILL direto, e aí nada disto roda.
 desligarComPrazo(process, undefined, undefined, () => app.close());
+registrarRejeicoesSoltas(process, (linha) => console.error(`[Processo] ${linha}`));
+// Atrás do balanceador (produção): a conexão parada dura mais que a dele, senão ele responde 502 de vez em quando.
+if (config.atrasDeProxy) manterConexoesParaOProxy(app.getHttpServer() as { keepAliveTimeout: number; headersTimeout: number });
 // Com o login padrão de desenvolvimento, a API só atende este computador (simulador e emulador
 // funcionam). Para abrir na rede (celular de verdade), defina as credenciais no .env.
 const endereco = config.credenciaisDeDesenvolvimento ? '127.0.0.1' : '0.0.0.0';

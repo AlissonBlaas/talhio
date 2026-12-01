@@ -32,6 +32,25 @@ export function desligarComPrazo(processo: Pick<NodeJS.Process, 'once' | 'exit'>
     });
 }
 
+/**
+ * Promessa rejeitada que ninguém tratou (trabalho de fundo: uma leitura por trás, um relógio): vira uma linha de erro
+ * no log, e a API continua. O padrão do Node é derrubar o processo, e aí uma falha num canto qualquer tirava todas as
+ * fazendas do ar por alguns segundos e derrubava as conexões do WhatsApp. Erro SÍNCRONO fora de promessa
+ * (`uncaughtException`) continua derrubando: depois dele o estado do processo não é confiável.
+ */
+export function registrarRejeicoesSoltas(processo: Pick<NodeJS.Process, 'on'>, registrar: (linha: string) => void): void {
+  processo.on('unhandledRejection', (motivo: unknown) => registrar(`promessa rejeitada sem tratamento: ${motivo instanceof Error ? (motivo.stack ?? motivo.message) : String(motivo)}`));
+}
+
+/**
+ * Atrás de um balanceador ou proxy, o servidor tem de manter a conexão parada por MAIS tempo que ele (o da AWS espera
+ * 60 s): com os 5 s do padrão do Node, o proxy reaproveita uma conexão que a API está fechando e responde 502 ao app.
+ */
+export function manterConexoesParaOProxy(servidor: { keepAliveTimeout: number; headersTimeout: number }, segundos = 65): void {
+  servidor.keepAliveTimeout = segundos * 1000;
+  servidor.headersTimeout = (segundos + 1) * 1000;
+}
+
 export function configurarApp(app: NestExpressApplication): Config {
   const config = app.get<Config>(CONFIG);
 

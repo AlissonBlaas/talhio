@@ -27,6 +27,8 @@ export function rotaSemIds(rota: string): string {
  */
 export class ResumoDasChamadas {
   private porRota = new Map<string, number>();
+  /** Por rota COM os ids (a máquina, o talhão): para o resumo dizer quem mais gastou chamadas no período. */
+  private porAlvo = new Map<string, number>();
   private total = 0;
   private falhas = 0;
   private lentas = 0;
@@ -49,6 +51,7 @@ export class ResumoDasChamadas {
     const rota = `${c.metodo} ${rotaSemIds(c.rota)}`;
     this.total++;
     this.porRota.set(rota, (this.porRota.get(rota) ?? 0) + 1);
+    if (rota.includes('{id}')) this.porAlvo.set(c.rota, (this.porAlvo.get(c.rota) ?? 0) + 1);
     const falhou = c.status === null || (c.status >= 400 && c.status !== 404);
     if (c.status === 404) this.semDado++;
     if ((c.esperaMs ?? 0) > 1000) this.naFila++;
@@ -70,12 +73,15 @@ export class ResumoDasChamadas {
       const principais = rotas.slice(0, 8).map(([rota, n]) => `${rota} ${n}`);
       const resto = rotas.slice(8).reduce((s, [, n]) => s + n, 0);
       const caladas = Math.max(0, this.linhas - LINHAS_POR_RESUMO);
+      // As 5 máquinas ou talhões com mais chamadas (a rota inteira, com o id): é onde aparece a que está sendo lida demais.
+      const campeas = [...this.porAlvo].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([alvo, n]) => `${alvo} ${n}`);
       this.registrar(
         `${this.total} chamada(s) à John Deere em ${minutos} min (${Math.round((this.total * 60) / minutos)} por hora): ${this.falhas} com falha, ${this.lentas} lenta(s), ${this.semDado} sem dado (404), ${this.naFila} esperaram mais de 1 s na nossa fila (a maior espera: ${this.maiorEspera} ms)` +
-          `${caladas ? `; ${caladas} linha(s) de falha ou lentidão não registradas` : ''}. Por rota: ${principais.join('; ')}${resto ? `; outras ${resto}` : ''}`,
+          `${caladas ? `; ${caladas} linha(s) de falha ou lentidão não registradas` : ''}. Por rota: ${principais.join('; ')}${resto ? `; outras ${resto}` : ''}${campeas.length ? `. Quem mais foi lido: ${campeas.join('; ')}` : ''}`,
       );
     }
     this.porRota = new Map();
+    this.porAlvo = new Map();
     this.total = this.falhas = this.lentas = this.semDado = this.linhas = this.naFila = this.maiorEspera = 0;
     this.desde = agora;
   }
