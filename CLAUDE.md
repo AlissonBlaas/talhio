@@ -870,6 +870,17 @@ Backend (`apps/api/src`)
   com contagem, aviso de máquina fora da tela, arquivar/criar na John Deere pelo painel do talhão e largura no
   painel. A demonstração não tem andamento, cobertura nem rastros: a pintura foi conferida com dados de mentira
   injetados no navegador, NÃO com dado real.
+- Web: desenho que bate com a porcentagem, nomes que cabem e ir ao talhão (30/11, o Alisson com a Mangueira aberta:
+  "se tá 26% por que tá tudo laranja", "esconder um monte de nome", "o clique para ir ao talhão também", "cor mais
+  neutra ao clicar"). (1) ACHADO que vale para o APP também: o `desenho` da cobertura junta o rastro de máquina SEM
+  largura; num talhão em que uma delas andou por tudo ele cobre o talhão inteiro, com 26% medidos. Na web,
+  `features/mapa/areaFeita.ts` pinta a operação MEDIDA pelo `mapa` (o mesmo de onde sai a porcentagem, grade cheia)
+  e só usa o `desenho` na operação sem medida, marcada `rastro` e mais apagada. O app (`features/linhas/feitas.ts` +
+  `CamadaAreaFeita`) ainda pinta sempre o `desenho`: no próximo build ele vai mostrar o talhão todo pintado; corrigir
+  lá do mesmo jeito (NÃO foi mexido). (2) `MapaBase.arrumarNomes`: todos os nomes vão ao mapa, mas só aparecem os que
+  cabem sem se cobrir (medidos na tela, os maiores primeiro, até 40, o selecionado sempre), refeito quando a câmera
+  para. (3) Clicar no talhão enquadra ele. (4) Talhão selecionado com contorno branco e quase sem fundo. (5) Paradas
+  só a partir do zoom 13 e menores; a cor do talhão de longe vai de 0,08 a 0,7 pela porcentagem.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

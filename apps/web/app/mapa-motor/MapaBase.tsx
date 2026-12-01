@@ -17,7 +17,7 @@ export type TalhoesGeo = FeatureCollection<Polygon, { id: string; nome: string; 
 export type RastrosGeo = FeatureCollection<MultiLineString, { id: string }>;
 export type ParadasGeo = FeatureCollection<Point, { minutos: number }>;
 /** O chão já coberto no talhão selecionado, um conjunto por operação. */
-export type AreaFeitaGeo = FeatureCollection<MultiPolygon, { operacao: string }>;
+export type AreaFeitaGeo = FeatureCollection<MultiPolygon, { operacao: string; /** Só o rastro (sem área medida): sai mais apagado. */ rastro?: boolean }>;
 export type Rotulo = { id: string; texto: string; centro: [number, number] };
 /** Para onde a câmera vai agora. Objeto novo = vai de novo. */
 export type Foco = { centro: [number, number]; zoom: number } | { limites: Limites };
@@ -34,8 +34,11 @@ export const ESTILO_SATELITE: StyleSpecification = {
   layers: [{ id: "satelite", type: "raster", source: "satelite" }],
 };
 const VAZIO: FeatureCollection = { type: "FeatureCollection", features: [] };
+/** Quantos nomes de talhão aparecem de uma vez e o respiro, em pixels, entre um e outro. */
+const MAXIMO_DE_NOMES = 40;
+const FOLGA_ENTRE_NOMES = 10;
 /** As cores do mapa do aplicativo: contorno rosa, operações em laranja, azul e verde, máquinas pelo estado. */
-const CORES = { contorno: "#E040FB", selecionado: "#F4C430", plantio: "#F08A3C", pulverizacao: "#5AA9E6", colheita: "#56C486", trabalhando: "#3F7A2C", parada: "#E7B31F", semSinal: "#8C9189", rastro: "#FFFFFF" };
+const CORES = { contorno: "#E040FB", selecionado: "#F4C430", /** O talhão clicado fica neutro (contorno branco, quase sem cor) para a área feita aparecer. */ neutro: "#FFFFFF", plantio: "#F08A3C", pulverizacao: "#5AA9E6", colheita: "#56C486", trabalhando: "#3F7A2C", parada: "#E7B31F", semSinal: "#8C9189", rastro: "#FFFFFF" };
 const COR_DA_OPERACAO: maplibregl.ExpressionSpecification = ["match", ["get", "feita"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.contorno];
 const COR_DA_AREA: maplibregl.ExpressionSpecification = ["match", ["get", "operacao"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.selecionado];
 
@@ -56,14 +59,14 @@ type Props = {
   aoTocarMaquina: (id: string) => void;
 };
 
-/** Pintura dos talhões: o selecionado fica quase sem cor (para a área feita aparecer); os outros, na cor da operação, mais fortes quanto mais feito. */
+/** Pintura dos talhões: o selecionado fica neutro, de contorno branco (para a área feita aparecer); os outros, na cor da operação, mais fortes quanto mais feito. */
 function pinturaDosTalhoes(selecionadoId: string | null) {
   const ativo: maplibregl.ExpressionSpecification = ["==", ["get", "id"], selecionadoId ?? ""];
   const temFeita: maplibregl.ExpressionSpecification = ["has", "feita"];
   return {
-    fundoCor: ["case", ativo, CORES.selecionado, temFeita, COR_DA_OPERACAO, CORES.contorno] as maplibregl.ExpressionSpecification,
-    fundoOpacidade: ["case", ativo, 0.1, temFeita, ["interpolate", ["linear"], ["coalesce", ["get", "feito"], 0], 0, 0.15, 100, 0.6], 0.06] as maplibregl.ExpressionSpecification,
-    linhaCor: ["case", ativo, CORES.selecionado, CORES.contorno] as maplibregl.ExpressionSpecification,
+    fundoCor: ["case", ativo, CORES.neutro, temFeita, COR_DA_OPERACAO, CORES.contorno] as maplibregl.ExpressionSpecification,
+    fundoOpacidade: ["case", ativo, 0.06, temFeita, ["interpolate", ["linear"], ["coalesce", ["get", "feito"], 0], 0, 0.08, 100, 0.7], 0.06] as maplibregl.ExpressionSpecification,
+    linhaCor: ["case", ativo, CORES.neutro, CORES.contorno] as maplibregl.ExpressionSpecification,
     // `interpolate` pelo zoom tem de ser a expressão de fora.
     linhaLargura: ["interpolate", ["linear"], ["zoom"], 11, ["case", ativo, 3, 0.8], 14, ["case", ativo, 4, 2]] as maplibregl.ExpressionSpecification,
   };
@@ -93,12 +96,13 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.addSource("maquinas", { type: "geojson", data: d.maquinas });
       const p = pinturaDosTalhoes(d.talhaoSelecionadoId);
       m.addLayer({ id: "talhoes-fundo", type: "fill", source: "talhoes", paint: { "fill-color": p.fundoCor, "fill-opacity": p.fundoOpacidade } });
-      m.addLayer({ id: "area-feita", type: "fill", source: "area-feita", paint: { "fill-color": COR_DA_AREA, "fill-opacity": 0.6 } });
+      // Sem contorno em cada retângulo: senão a área vira uma grade.
+      m.addLayer({ id: "area-feita", type: "fill", source: "area-feita", paint: { "fill-color": COR_DA_AREA, "fill-opacity": ["case", ["boolean", ["get", "rastro"], false], 0.28, 0.65], "fill-antialias": false } });
       m.addLayer({ id: "talhoes-contorno", type: "line", source: "talhoes", layout: { "line-join": "round" }, paint: { "line-color": p.linhaCor, "line-width": p.linhaLargura } });
       // O caminho de hoje: uma borda escura por baixo para a linha clara não sumir no satélite.
       m.addLayer({ id: "rastros-borda", type: "line", source: "rastros", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "rgba(12,20,16,0.8)", "line-width": 5 } });
       m.addLayer({ id: "rastros", type: "line", source: "rastros", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": CORES.rastro, "line-width": 2.5 } });
-      m.addLayer({ id: "paradas", type: "circle", source: "paradas", paint: { "circle-radius": 4, "circle-color": CORES.parada, "circle-stroke-color": "rgba(12,20,16,0.8)", "circle-stroke-width": 1.5 } });
+      m.addLayer({ id: "paradas", type: "circle", source: "paradas", minzoom: 13, paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 16, 5], "circle-color": CORES.parada, "circle-stroke-color": "rgba(12,20,16,0.8)", "circle-stroke-width": 1.5 } });
       m.addLayer({ id: "maquinas-aureola", type: "circle", source: "maquinas", filter: ["==", ["get", "status"], "trabalhando"], paint: { "circle-radius": 16, "circle-color": CORES.trabalhando, "circle-opacity": 0.3 } });
       m.addLayer({
         id: "maquinas",
@@ -172,7 +176,33 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
     m.setPaintProperty("maquinas", "circle-stroke-width", ["case", marcada, 4, 2]);
   }, [maquinaSelecionadaId]);
 
-  // Nomes dos talhões: elementos da página presos ao mapa. Refeitos só quando a lista muda.
+  // Nomes dos talhões: elementos da página presos ao mapa. Só aparecem os que cabem sem um cobrir o outro (os
+  // primeiros da lista têm a preferência, o selecionado sempre aparece), e a conta é refeita quando a câmera PARA.
+  const nomes = useRef<{ id: string; elemento: HTMLElement; centro: [number, number] }[]>([]);
+  const arrumarNomes = useRef(() => {});
+  arrumarNomes.current = () => {
+    const m = mapa.current;
+    if (!m) return;
+    const tela = m.getContainer().getBoundingClientRect();
+    const ocupados: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const selecionado = dados.current.talhaoSelecionadoId;
+    const naOrdem = [...nomes.current].sort((a, b) => Number(b.id === selecionado) - Number(a.id === selecionado));
+    for (const nome of naOrdem) {
+      const ponto = m.project(nome.centro);
+      // Mede com o nome visível (escondido, a largura é zero).
+      nome.elemento.style.visibility = "hidden";
+      nome.elemento.hidden = false;
+      const largura = nome.elemento.offsetWidth + FOLGA_ENTRE_NOMES;
+      const altura = nome.elemento.offsetHeight + FOLGA_ENTRE_NOMES;
+      const caixaDoNome = { x0: ponto.x - largura / 2, y0: ponto.y - altura / 2, x1: ponto.x + largura / 2, y1: ponto.y + altura / 2 };
+      const naTela = caixaDoNome.x1 > 0 && caixaDoNome.y1 > 0 && caixaDoNome.x0 < tela.width && caixaDoNome.y0 < tela.height;
+      const livre = !ocupados.some((o) => caixaDoNome.x0 < o.x1 && caixaDoNome.x1 > o.x0 && caixaDoNome.y0 < o.y1 && caixaDoNome.y1 > o.y0);
+      const mostra = naTela && (nome.id === selecionado || (livre && ocupados.length < MAXIMO_DE_NOMES));
+      nome.elemento.hidden = !mostra;
+      nome.elemento.style.visibility = "";
+      if (mostra) ocupados.push(caixaDoNome);
+    }
+  };
   useEffect(() => {
     const m = mapa.current;
     if (!m || !rotulos?.length) return;
@@ -180,10 +210,24 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       const elemento = document.createElement("span");
       elemento.className = "rotulo-do-talhao";
       elemento.textContent = rotulo.texto;
-      return new maplibregl.Marker({ element: elemento }).setLngLat(rotulo.centro).addTo(m);
+      elemento.hidden = true;
+      return { id: rotulo.id, elemento, centro: rotulo.centro, marca: new maplibregl.Marker({ element: elemento }).setLngLat(rotulo.centro).addTo(m) };
     });
-    return () => marcas.forEach((marca) => marca.remove());
+    nomes.current = marcas;
+    const arrumar = () => arrumarNomes.current();
+    arrumar();
+    m.on("moveend", arrumar);
+    m.on("load", arrumar);
+    return () => {
+      m.off("moveend", arrumar);
+      m.off("load", arrumar);
+      nomes.current = [];
+      marcas.forEach(({ marca }) => marca.remove());
+    };
   }, [rotulos]);
+  useEffect(() => {
+    arrumarNomes.current();
+  }, [talhaoSelecionadoId]);
 
   // A câmera só anda quando a área a enquadrar muda de verdade.
   const chave = limites ? limites.join(",") : null;

@@ -15,8 +15,6 @@ export const OPERACOES: { valor: OperacaoNoMapa; rotulo: string; cor: string }[]
   { valor: "colheita", rotulo: "Colheita", cor: "#56C486" },
 ];
 const ESTADOS: StatusMaquina[] = ["trabalhando", "parada", "sem-sinal"];
-/** Até quantos nomes de talhão aparecem por cima do mapa (os maiores primeiro). */
-const MAXIMO_DE_ROTULOS = 40;
 const ZOOM_NA_MAQUINA = 15;
 
 type Selecao = { tipo: "talhao" | "maquina"; id: string } | null;
@@ -88,12 +86,12 @@ export function useMapaDaFazenda() {
     }),
     [talhoes, feitoPorTalhao],
   );
-  // O nome leva a porcentagem feita, para ler a fazenda inteira sem clicar em nenhum talhão.
+  // O nome leva a porcentagem feita, para ler a fazenda inteira sem clicar em nenhum talhão. Vão todos, os maiores
+  // primeiro: o mapa mostra só os que cabem sem se cobrir.
   const rotulos = useMemo<Rotulo[]>(
     () =>
       [...talhoes]
         .sort((a, b) => b.areaHa - a.areaHa)
-        .slice(0, MAXIMO_DE_ROTULOS)
         .flatMap((t) => {
           const caixa = limitesDe(t.contorno.coordinates[0] ?? []);
           const feito = feitoPorTalhao.get(t.id);
@@ -174,7 +172,12 @@ export function useMapaDaFazenda() {
     maquinaSelecionada,
     talhaoSelecionadoId: talhaoSelecionado?.id ?? null,
     maquinaSelecionadaId,
-    selecionarTalhao: (id: string | null) => setSelecao(id ? { tipo: "talhao", id } : null),
+    /** Clicar no talhão seleciona e leva a câmera até ele. */
+    selecionarTalhao: (id: string | null) => {
+      setSelecao(id ? { tipo: "talhao", id } : null);
+      const caixa = id ? limitesDe(talhoes.find((t) => t.id === id)?.contorno.coordinates[0] ?? []) : null;
+      if (caixa) setFoco({ limites: caixa });
+    },
     selecionarMaquina: (id: string) => {
       const maquina = todasAsMaquinas.find((m) => m.id === id);
       if (maquina) irParaMaquina(maquina);

@@ -1718,3 +1718,6 @@ input[type="date"] {
 .lista-de-maquinas button[aria-pressed="true"] {
   background: var(--broto);
 }
+.rotulo-do-talhao[hidden] {
+  display: none;
+}
