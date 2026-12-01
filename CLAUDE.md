@@ -853,6 +853,23 @@ Backend (`apps/api/src`)
   Ctrl/Cmd+Z desfaz. Só mouse (sem toque) e sem "arredondar canto". Sessão: o token de acesso fica em
   `sessionStorage` (recarregar não pede renovação; a API limita a 30 por minuto) e a renovação tem trava entre abas.
   Conferido só com a API local de demonstração; a escrita na John Deere pela web NÃO foi testada.
+- Web: o mapa com o que o mapa do app tem (30/11, o Alisson: "falta quanto do talhão já foi feito e mostrar no mapa
+  também", "ao clicar no trator, ele ir ao trator dando zoom", "tudo que o mapa tem no mobile, menos o novo plano").
+  `MapaBase` (motor) ganhou: talhões na cor da operação mais recente (`feita`) com opacidade pelo `feito`, contorno
+  rosa do app, `areaFeita` (chão coberto do talhão selecionado, por operação), `rastros` e `paradas` de hoje, auréola
+  em quem trabalha, anel na máquina selecionada, `rotulos` (nomes como elementos presos ao mapa: o estilo não tem
+  letras; até 40, os maiores) e `foco` (objeto novo = a câmera vai: `flyTo` na máquina ou `fitBounds`).
+  `useMapaDaFazenda` segue a conta do app: `GET /talhoes/andamento` (60 s) pinta a fazenda e põe "T7 · 82%" no nome;
+  `GET /talhoes/:id/cobertura` (15 s) do selecionado vira retângulos em `features/mapa/areaFeita.ts` (cópia da conta
+  de `features/linhas/feitas.ts` do app; mudou lá, mude aqui) e a legenda "O que já foi feito" por operação
+  (`medido` falso = "só o rastro", sem porcentagem); `GET /maquinas/rastros` (30 s). Clicar na máquina (mapa ou
+  lista) seleciona, leva a câmera (zoom 15) e abre o painel dela com "Ver máquina"; "N trabalhando · ver no mapa"
+  enquadra essas. Filtros (operações, máquinas por estado, caminho de hoje, grupos) num `<details>` do painel, valem
+  enquanto a tela está aberta. Início ganhou o cartão "Talhões" ao lado da escala (importar e desenhar). FALTA do
+  mapa do app: as passadas da linha AB (feitas e pendentes) no talhão selecionado, máquinas empilhadas num marcador
+  com contagem, aviso de máquina fora da tela, arquivar/criar na John Deere pelo painel do talhão e largura no
+  painel. A demonstração não tem andamento, cobertura nem rastros: a pintura foi conferida com dados de mentira
+  injetados no navegador, NÃO com dado real.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

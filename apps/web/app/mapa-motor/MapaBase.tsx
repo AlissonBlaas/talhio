@@ -1,4 +1,4 @@
-import type { FeatureCollection, Point, Polygon } from "geojson";
+import type { FeatureCollection, MultiLineString, MultiPolygon, Point, Polygon } from "geojson";
 import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { memo, useEffect, useRef } from "react";
@@ -11,7 +11,16 @@ import { memo, useEffect, useRef } from "react";
  * a seleção é expressão de pintura pelo id e a câmera só anda quando a área a enquadrar muda.
  */
 export type Limites = [oeste: number, sul: number, leste: number, norte: number];
-export type TalhoesGeo = FeatureCollection<Polygon, { id: string; nome: string }>;
+/** `feita` = a operação que mais recentemente cobriu o talhão (plantio, pulverizacao, colheita) e `feito` = quanto (0 a 100). */
+export type TalhoesGeo = FeatureCollection<Polygon, { id: string; nome: string; feita?: string; feito?: number }>;
+/** O caminho de hoje de cada máquina (o `id` é o da máquina) e onde ela parou. */
+export type RastrosGeo = FeatureCollection<MultiLineString, { id: string }>;
+export type ParadasGeo = FeatureCollection<Point, { minutos: number }>;
+/** O chão já coberto no talhão selecionado, um conjunto por operação. */
+export type AreaFeitaGeo = FeatureCollection<MultiPolygon, { operacao: string }>;
+export type Rotulo = { id: string; texto: string; centro: [number, number] };
+/** Para onde a câmera vai agora. Objeto novo = vai de novo. */
+export type Foco = { centro: [number, number]; zoom: number } | { limites: Limites };
 export type MaquinasGeo = FeatureCollection<Point, { id: string; nome: string; status: string }>;
 
 /**
@@ -25,39 +34,72 @@ export const ESTILO_SATELITE: StyleSpecification = {
   layers: [{ id: "satelite", type: "raster", source: "satelite" }],
 };
 const VAZIO: FeatureCollection = { type: "FeatureCollection", features: [] };
-const CORES = { contorno: "#F1F2EC", selecionado: "#E7B31F", trabalhando: "#3F7A2C", parada: "#E7B31F", semSinal: "#8C958F" };
+/** As cores do mapa do aplicativo: contorno rosa, operações em laranja, azul e verde, máquinas pelo estado. */
+const CORES = { contorno: "#E040FB", selecionado: "#F4C430", plantio: "#F08A3C", pulverizacao: "#5AA9E6", colheita: "#56C486", trabalhando: "#3F7A2C", parada: "#E7B31F", semSinal: "#8C9189", rastro: "#FFFFFF" };
+const COR_DA_OPERACAO: maplibregl.ExpressionSpecification = ["match", ["get", "feita"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.contorno];
+const COR_DA_AREA: maplibregl.ExpressionSpecification = ["match", ["get", "operacao"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.selecionado];
 
 type Props = {
   talhoes: TalhoesGeo;
   maquinas: MaquinasGeo;
+  rastros?: RastrosGeo;
+  paradas?: ParadasGeo;
+  areaFeita?: AreaFeitaGeo;
+  /** Nomes por cima dos talhões (o estilo não tem letras: são elementos da página presos ao mapa). */
+  rotulos?: Rotulo[];
   /** A área que a câmera enquadra. Mudou, a câmera vai até ela. */
   limites: Limites | null;
+  foco?: Foco | null;
   talhaoSelecionadoId: string | null;
+  maquinaSelecionadaId?: string | null;
   aoTocarTalhao: (id: string | null) => void;
   aoTocarMaquina: (id: string) => void;
 };
 
-export const MapaBase = memo(function MapaBase({ talhoes, maquinas, limites, talhaoSelecionadoId, aoTocarTalhao, aoTocarMaquina }: Props) {
+/** Pintura dos talhões: o selecionado fica quase sem cor (para a área feita aparecer); os outros, na cor da operação, mais fortes quanto mais feito. */
+function pinturaDosTalhoes(selecionadoId: string | null) {
+  const ativo: maplibregl.ExpressionSpecification = ["==", ["get", "id"], selecionadoId ?? ""];
+  const temFeita: maplibregl.ExpressionSpecification = ["has", "feita"];
+  return {
+    fundoCor: ["case", ativo, CORES.selecionado, temFeita, COR_DA_OPERACAO, CORES.contorno] as maplibregl.ExpressionSpecification,
+    fundoOpacidade: ["case", ativo, 0.1, temFeita, ["interpolate", ["linear"], ["coalesce", ["get", "feito"], 0], 0, 0.15, 100, 0.6], 0.06] as maplibregl.ExpressionSpecification,
+    linhaCor: ["case", ativo, CORES.selecionado, CORES.contorno] as maplibregl.ExpressionSpecification,
+    // `interpolate` pelo zoom tem de ser a expressão de fora.
+    linhaLargura: ["interpolate", ["linear"], ["zoom"], 11, ["case", ativo, 3, 0.8], 14, ["case", ativo, 4, 2]] as maplibregl.ExpressionSpecification,
+  };
+}
+
+export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, paradas, areaFeita, rotulos, limites, foco, talhaoSelecionadoId, maquinaSelecionadaId = null, aoTocarTalhao, aoTocarMaquina }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const mapa = useRef<maplibregl.Map | null>(null);
   const pronto = useRef(false);
   // Os manipuladores podem ser recriados à vontade: o mapa sempre chama o mais novo.
   const tocar = useRef({ aoTocarTalhao, aoTocarMaquina });
   tocar.current = { aoTocarTalhao, aoTocarMaquina };
-  const dados = useRef({ talhoes, maquinas, talhaoSelecionadoId });
-  dados.current = { talhoes, maquinas, talhaoSelecionadoId };
+  const dados = useRef({ talhoes, maquinas, rastros, paradas, areaFeita, talhaoSelecionadoId, maquinaSelecionadaId });
+  dados.current = { talhoes, maquinas, rastros, paradas, areaFeita, talhaoSelecionadoId, maquinaSelecionadaId };
 
   useEffect(() => {
     if (!caixa.current) return;
-    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO_SATELITE, center: [-52.3, -31.7], zoom: 9, maxZoom: 20, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO_SATELITE, center: [-52.3, -31.7], zoom: 9, maxZoom: 21, attributionControl: { compact: true } });
     mapa.current = m;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     m.on("load", () => {
-      m.addSource("talhoes", { type: "geojson", data: dados.current.talhoes });
-      m.addSource("maquinas", { type: "geojson", data: dados.current.maquinas });
-      const ativo: maplibregl.ExpressionSpecification = ["==", ["get", "id"], dados.current.talhaoSelecionadoId ?? ""];
-      m.addLayer({ id: "talhoes-fundo", type: "fill", source: "talhoes", paint: { "fill-color": ["case", ativo, CORES.selecionado, CORES.contorno], "fill-opacity": ["case", ativo, 0.3, 0.06] } });
-      m.addLayer({ id: "talhoes-contorno", type: "line", source: "talhoes", layout: { "line-join": "round" }, paint: { "line-color": ["case", ativo, CORES.selecionado, CORES.contorno], "line-width": ["interpolate", ["linear"], ["zoom"], 11, ["case", ativo, 3, 0.8], 14, ["case", ativo, 4, 2]] } });
+      const d = dados.current;
+      m.addSource("talhoes", { type: "geojson", data: d.talhoes });
+      m.addSource("area-feita", { type: "geojson", data: d.areaFeita ?? VAZIO });
+      m.addSource("rastros", { type: "geojson", data: d.rastros ?? VAZIO });
+      m.addSource("paradas", { type: "geojson", data: d.paradas ?? VAZIO });
+      m.addSource("maquinas", { type: "geojson", data: d.maquinas });
+      const p = pinturaDosTalhoes(d.talhaoSelecionadoId);
+      m.addLayer({ id: "talhoes-fundo", type: "fill", source: "talhoes", paint: { "fill-color": p.fundoCor, "fill-opacity": p.fundoOpacidade } });
+      m.addLayer({ id: "area-feita", type: "fill", source: "area-feita", paint: { "fill-color": COR_DA_AREA, "fill-opacity": 0.6 } });
+      m.addLayer({ id: "talhoes-contorno", type: "line", source: "talhoes", layout: { "line-join": "round" }, paint: { "line-color": p.linhaCor, "line-width": p.linhaLargura } });
+      // O caminho de hoje: uma borda escura por baixo para a linha clara não sumir no satélite.
+      m.addLayer({ id: "rastros-borda", type: "line", source: "rastros", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "rgba(12,20,16,0.8)", "line-width": 5 } });
+      m.addLayer({ id: "rastros", type: "line", source: "rastros", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": CORES.rastro, "line-width": 2.5 } });
+      m.addLayer({ id: "paradas", type: "circle", source: "paradas", paint: { "circle-radius": 4, "circle-color": CORES.parada, "circle-stroke-color": "rgba(12,20,16,0.8)", "circle-stroke-width": 1.5 } });
+      m.addLayer({ id: "maquinas-aureola", type: "circle", source: "maquinas", filter: ["==", ["get", "status"], "trabalhando"], paint: { "circle-radius": 16, "circle-color": CORES.trabalhando, "circle-opacity": 0.3 } });
       m.addLayer({
         id: "maquinas",
         type: "circle",
@@ -65,8 +107,8 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, limites, tal
         paint: {
           "circle-radius": ["match", ["get", "status"], "trabalhando", 9, "parada", 7, 5],
           "circle-color": ["match", ["get", "status"], "trabalhando", CORES.trabalhando, "parada", CORES.parada, CORES.semSinal],
-          "circle-stroke-color": "#FFFFFF",
-          "circle-stroke-width": 2,
+          "circle-stroke-color": ["case", ["==", ["get", "id"], d.maquinaSelecionadaId ?? ""], CORES.selecionado, "#FFFFFF"],
+          "circle-stroke-width": ["case", ["==", ["get", "id"], d.maquinaSelecionadaId ?? ""], 4, 2],
         },
       });
       m.on("click", (evento) => {
@@ -93,23 +135,55 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, limites, tal
   }, []);
 
   // Dado novo troca só o conteúdo da fonte.
+  const trocar = (fonte: string, dado: FeatureCollection | undefined) => {
+    if (pronto.current) (mapa.current?.getSource(fonte) as GeoJSONSource | undefined)?.setData(dado ?? VAZIO);
+  };
   useEffect(() => {
-    if (pronto.current) (mapa.current?.getSource("talhoes") as GeoJSONSource | undefined)?.setData(talhoes ?? VAZIO);
+    trocar("talhoes", talhoes);
   }, [talhoes]);
   useEffect(() => {
-    if (pronto.current) (mapa.current?.getSource("maquinas") as GeoJSONSource | undefined)?.setData(maquinas ?? VAZIO);
+    trocar("maquinas", maquinas);
   }, [maquinas]);
+  useEffect(() => {
+    trocar("rastros", rastros);
+  }, [rastros]);
+  useEffect(() => {
+    trocar("paradas", paradas);
+  }, [paradas]);
+  useEffect(() => {
+    trocar("area-feita", areaFeita);
+  }, [areaFeita]);
 
   // Seleção: muda só a pintura.
   useEffect(() => {
     const m = mapa.current;
     if (!m || !pronto.current) return;
-    const ativo: maplibregl.ExpressionSpecification = ["==", ["get", "id"], talhaoSelecionadoId ?? ""];
-    m.setPaintProperty("talhoes-fundo", "fill-color", ["case", ativo, CORES.selecionado, CORES.contorno]);
-    m.setPaintProperty("talhoes-fundo", "fill-opacity", ["case", ativo, 0.3, 0.06]);
-    m.setPaintProperty("talhoes-contorno", "line-color", ["case", ativo, CORES.selecionado, CORES.contorno]);
-    m.setPaintProperty("talhoes-contorno", "line-width", ["interpolate", ["linear"], ["zoom"], 11, ["case", ativo, 3, 0.8], 14, ["case", ativo, 4, 2]]);
+    const p = pinturaDosTalhoes(talhaoSelecionadoId);
+    m.setPaintProperty("talhoes-fundo", "fill-color", p.fundoCor);
+    m.setPaintProperty("talhoes-fundo", "fill-opacity", p.fundoOpacidade);
+    m.setPaintProperty("talhoes-contorno", "line-color", p.linhaCor);
+    m.setPaintProperty("talhoes-contorno", "line-width", p.linhaLargura);
   }, [talhaoSelecionadoId]);
+  useEffect(() => {
+    const m = mapa.current;
+    if (!m || !pronto.current) return;
+    const marcada: maplibregl.ExpressionSpecification = ["==", ["get", "id"], maquinaSelecionadaId ?? ""];
+    m.setPaintProperty("maquinas", "circle-stroke-color", ["case", marcada, CORES.selecionado, "#FFFFFF"]);
+    m.setPaintProperty("maquinas", "circle-stroke-width", ["case", marcada, 4, 2]);
+  }, [maquinaSelecionadaId]);
+
+  // Nomes dos talhões: elementos da página presos ao mapa. Refeitos só quando a lista muda.
+  useEffect(() => {
+    const m = mapa.current;
+    if (!m || !rotulos?.length) return;
+    const marcas = rotulos.map((rotulo) => {
+      const elemento = document.createElement("span");
+      elemento.className = "rotulo-do-talhao";
+      elemento.textContent = rotulo.texto;
+      return new maplibregl.Marker({ element: elemento }).setLngLat(rotulo.centro).addTo(m);
+    });
+    return () => marcas.forEach((marca) => marca.remove());
+  }, [rotulos]);
 
   // A câmera só anda quando a área a enquadrar muda de verdade.
   const chave = limites ? limites.join(",") : null;
@@ -122,6 +196,14 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, limites, tal
     // `limites` entra pela chave: o mesmo retângulo num objeto novo não move a câmera.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chave]);
+
+  // Ir a um lugar a pedido (clicar numa máquina, "N trabalhando"): cada pedido é um objeto novo.
+  useEffect(() => {
+    const m = mapa.current;
+    if (!m || !foco || !pronto.current) return;
+    if ("limites" in foco) m.fitBounds([foco.limites[0], foco.limites[1], foco.limites[2], foco.limites[3]], { padding: 80, duration: 700, maxZoom: 16 });
+    else m.flyTo({ center: foco.centro, zoom: Math.max(m.getZoom(), foco.zoom), duration: 900 });
+  }, [foco]);
 
   return <div ref={caixa} className="mapa" role="application" aria-label="Mapa da fazenda" />;
 });

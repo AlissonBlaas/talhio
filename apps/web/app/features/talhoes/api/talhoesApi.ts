@@ -1,4 +1,4 @@
-import { ArquivamentoDoTalhaoSchema, ListaDeTalhoesArquivadosSchema, TalhaoApagadoSchema, TalhaoSchema, type ArquivamentoDoTalhao, type EditarTalhao, type NovoTalhao, type Talhao, type TalhaoApagado, type TalhaoArquivado } from "@talhio/shared";
+import { AndamentoDosTalhoesSchema, ArquivamentoDoTalhaoSchema, CoberturaDoTalhaoOuNadaSchema, ListaDeTalhoesArquivadosSchema, TalhaoApagadoSchema, TalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EditarTalhao, type NovoTalhao, type Talhao, type TalhaoApagado, type TalhaoArquivado } from "@talhio/shared";
 
 import { apiClient } from "~/shared/lib/apiClient";
 
@@ -17,6 +17,10 @@ export const talhoesApi = {
     const conexao = (await apiClient.get("/deere/conexao")) as { modo?: string; estado?: string } | null;
     return conexao?.modo === "deere" && conexao.estado === "pronto";
   },
+  /** Quanto de cada talhão já foi coberto, por operação (sem os mapas): é o que pinta a fazenda inteira. */
+  andamento: async (): Promise<AndamentoDosTalhoes> => AndamentoDosTalhoesSchema.parse(await apiClient.get("/talhoes/andamento")),
+  /** O chão por onde as máquinas já passaram num talhão (nulo = nenhuma passada guardada). */
+  cobertura: async (id: string): Promise<CoberturaDoTalhao | null> => CoberturaDoTalhaoOuNadaSchema.parse(await apiClient.get(`/talhoes/${encodeURIComponent(id)}/cobertura`)),
   /** Talhão desenhado aqui. Com `enviarParaDeere`, a API também o cria na conta John Deere da fazenda. */
   criar: async (dados: NovoTalhao): Promise<Talhao> => TalhaoSchema.parse(await apiClient.post("/talhoes", dados)),
   /** Muda nome, cultura e contorno de um talhão desenhado no Talhio. O id continua o mesmo (linhas, planos e escala seguem valendo). */

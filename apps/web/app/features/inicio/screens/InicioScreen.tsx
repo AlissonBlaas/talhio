@@ -1,13 +1,17 @@
+import { useState } from "react";
 import { Link } from "react-router";
 
 import { detalheDoItem, itensComOperador, useEscala } from "~/features/escala";
+import { ImportarTalhoes } from "~/features/importacao";
 import { MapaResumo } from "~/features/mapa";
 import { useRelatorio } from "~/features/relatorios";
 import { useEnviarAoGrupo } from "~/features/whatsapp";
 import { Cabecalho } from "~/shared/components/Cabecalho";
+import { Dialogo } from "~/shared/components/Dialogo";
 import { Carregando, ErroComTentarDeNovo } from "~/shared/components/EstadoTela";
 import { Icone } from "~/shared/components/Icone";
 import { hectares, hoje, litros } from "~/shared/lib/formato";
+import { useSouAdmin } from "~/shared/lib/sessao";
 import { duracaoDesde, horasMinutos } from "~/shared/lib/tempo";
 
 import { usePainel } from "../hooks/usePainel";
@@ -65,9 +69,12 @@ export function InicioScreen() {
               <p className="apoio">{Math.round(painel.operacaoAtual.percentual)}% feito</p>
             </div>
           ) : null}
-          <EscalaDeHoje />
         </div>
         <RelatorioDeHoje />
+      </div>
+      <div className="colunas">
+        <EscalaDeHoje />
+        <ImportarNoInicio />
       </div>
     </section>
   );
@@ -151,6 +158,35 @@ function EscalaDeHoje() {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** Importar talhões direto do Início (como no aplicativo): abre a mesma janela da tela Talhões. Só administrador. */
+function ImportarNoInicio() {
+  const admin = useSouAdmin();
+  const [aberto, setAberto] = useState(false);
+  if (!admin) return null;
+  return (
+    <div className="cartao">
+      <div className="cartao__topo">
+        <h2 className="cartao__titulo">Talhões</h2>
+        <Link to="/talhoes" className="botao botao--neutro botao--pequeno">
+          Ver todos
+        </Link>
+      </div>
+      <p className="apoio">Traga os talhões de um arquivo (KML, KMZ, DXF do CAD, Shapefile ou a pasta do monitor) ou desenhe no mapa.</p>
+      <div className="acoes acoes--inicio">
+        <button type="button" className="botao botao--principal" onClick={() => setAberto(true)}>
+          <Icone nome="baixar" tamanho={18} /> Importar talhões
+        </button>
+        <Link to="/talhoes/novo" className="botao botao--neutro">
+          <Icone nome="mais" tamanho={18} /> Desenhar talhão
+        </Link>
+      </div>
+      <Dialogo aberto={aberto} titulo="Importar talhões" aoFechar={() => setAberto(false)}>
+        <ImportarTalhoes aoTerminar={() => setAberto(false)} />
+      </Dialogo>
     </div>
   );
 }

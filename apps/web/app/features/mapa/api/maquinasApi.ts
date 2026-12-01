@@ -1,4 +1,4 @@
-import { MaquinaSchema, type Maquina } from "@talhio/shared";
+import { ListaRastrosSchema, MaquinaSchema, type Maquina, type RastroDaMaquina } from "@talhio/shared";
 
 import { apiClient } from "~/shared/lib/apiClient";
 
@@ -12,4 +12,6 @@ export const maquinasApi = {
       return lida.success ? [lida.data] : [];
     });
   },
+  /** O caminho de hoje de cada máquina que deu sinal, em trechos, e as paradas de 2 min ou mais. */
+  rastros: async (): Promise<RastroDaMaquina[]> => ListaRastrosSchema.parse(await apiClient.get("/maquinas/rastros")),
 };

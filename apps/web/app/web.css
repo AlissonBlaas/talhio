@@ -1652,3 +1652,69 @@ input[type="date"] {
     height: auto;
   }
 }
+
+/* Mapa: o que já foi feito, filtros e nomes dos talhões */
+.rotulo-do-talhao {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(21, 50, 31, 0.78);
+  color: #fff;
+  font: 600 0.75rem/1.4 var(--titulo);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.feito {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.feito li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  align-items: center;
+}
+.feito .barra,
+.feito .nota {
+  grid-column: 1 / -1;
+}
+.feito__nome {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.feito--oculto {
+  opacity: 0.5;
+}
+.filtros-do-mapa {
+  background: var(--papel);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+  padding: 4px 18px;
+}
+.filtros-do-mapa summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font: 600 0.95rem var(--titulo);
+}
+.filtros-do-mapa[open] {
+  padding-bottom: 14px;
+}
+.filtros-do-mapa .grupo-de-opcoes {
+  margin-top: 10px;
+}
+.filtros-do-mapa .grupo-de-opcoes legend {
+  font-size: 0.9rem;
+  margin-bottom: 2px;
+  color: var(--tinta-suave);
+}
+.filtros-do-mapa .opcao {
+  min-height: 38px;
+}
+.lista-de-maquinas button[aria-pressed="true"] {
+  background: var(--broto);
+}

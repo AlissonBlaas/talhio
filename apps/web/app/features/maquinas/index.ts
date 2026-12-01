@@ -4,4 +4,4 @@ export { MaquinaScreen } from "./screens/MaquinaScreen";
 export { SeloDeStatus } from "./components/SeloDeStatus";
 export { useMaquinas } from "./hooks/useMaquinas";
 export { maquinasKeys } from "./maquinas.keys";
-export { ICONE_DO_TIPO, ROTULO_DO_STATUS } from "./textos";
+export { ICONE_DO_TIPO, ROTULO_DO_STATUS, agora as oQueFazAgora } from "./textos";

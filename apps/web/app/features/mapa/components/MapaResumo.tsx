@@ -10,7 +10,7 @@ export function MapaResumo() {
   if (mapa.carregando || mapa.erro) return <div className="mapa-resumo mapa-resumo--vazio" />;
   return (
     <div className="mapa-resumo">
-      <MapaBase talhoes={mapa.talhoesGeo} maquinas={mapa.maquinasGeo} limites={mapa.limites} talhaoSelecionadoId={null} aoTocarTalhao={nada} aoTocarMaquina={nada} />
+      <MapaBase talhoes={mapa.talhoesGeo} maquinas={mapa.maquinasGeo} rastros={mapa.rastrosGeo} limites={mapa.limites} talhaoSelecionadoId={null} aoTocarTalhao={nada} aoTocarMaquina={nada} />
     </div>
   );
 }
