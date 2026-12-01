@@ -95,7 +95,7 @@ export interface ProvedorMaquinas {
   /** Joga fora o que estava guardado da fazenda (ex.: trocou de organização). */
   esquecer?(orgId: string): void;
   /** O mapa mudou no fornecedor (talhão, contorno, linha): relê o mapa SEM perder o caminho do dia das máquinas. */
-  mapaMudou?(orgId: string): void;
+  mapaMudou?(orgId: string, opcoes?: { semEsperar?: boolean }): void;
   /** Ao subir: devolve à memória o último estado conhecido da fazenda, para o primeiro pedido não esperar o fornecedor. Devolve quantos itens. */
   restaurar?(orgId: string): Promise<number>;
   /** O fornecedor avisou de operação de campo nova ou alterada: as operações guardadas da fazenda são relidas. */

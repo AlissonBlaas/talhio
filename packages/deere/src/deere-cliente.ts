@@ -40,6 +40,8 @@ export interface ChamadaDeere {
   /** Resposta HTTP; nulo = não houve resposta (prazo estourado, rede). */
   status: number | null;
   ms: number;
+  /** Os parâmetros do endereço (datas, filtros), sem o "?". Só para explicar uma falha no log; nunca levam token. */
+  consulta?: string;
 }
 
 type Pagina<T> = { values?: T; links?: { rel: string; uri: string }[] };
@@ -167,6 +169,7 @@ export class ClienteDeere {
   private async executar<T>(orgId: string, url: string, envio?: { method: string; corpo: unknown; cabecalhos?: Record<string, string> }, bruto = false, aceita: string = ACEITA_JSON, extras?: Record<string, string>): Promise<T> {
     const rota = url.replace(this.cfg.baseUrl, '').replace(/^https?:\/\/[^/]+/, '').split('?')[0];
     const metodo = envio?.method ?? 'GET';
+    const consulta = url.split('?')[1];
     // Para o log: caminho com os parâmetros (datas, filtros), sem o endereço do servidor.
     const alvo = `${envio?.method ?? 'GET'} ${url.replace(/^https?:\/\/[^/]+/, '')}`;
     for (let tentativa = 1; ; tentativa++) {
@@ -185,11 +188,11 @@ export class ClienteDeere {
         });
       } catch (erro) {
         this.cfg.registrar?.(`${alvo} -> SEM RESPOSTA em ${Date.now() - inicio} ms (${erro instanceof Error ? erro.name : 'erro'})`);
-        this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: null, ms: Date.now() - inicio });
+        this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: null, ms: Date.now() - inicio, consulta });
         throw erro;
       }
       const ms = Date.now() - inicio;
-      this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: resposta.status, ms });
+      this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: resposta.status, ms, consulta });
       if (resposta.ok) {
         if (bruto) {
           this.cfg.registrar?.(`${alvo} -> ${resposta.status} em ${ms} ms`);

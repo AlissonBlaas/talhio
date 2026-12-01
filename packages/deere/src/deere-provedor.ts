@@ -194,7 +194,7 @@ export interface MemoriaDoProvedor {
 }
 
 /** O que `guardado` copia para a memória durável (o primeiro trecho da chave). O resto é barato ou só de relatório. */
-const LEMBRADOS = new Set(['talhoes', 'campos', 'maquinas', 'larguras', 'resumo', 'nome', 'horas', 'ligado', 'estado']);
+const LEMBRADOS = new Set(['talhoes', 'campos', 'maquinas', 'larguras', 'resumo', 'nome', 'horas', 'ligado', 'ligado62', 'estado']);
 /** O caminho de hoje de cada máquina é grande: vai para a memória durável no máximo uma vez por minuto. */
 const CAMINHO_LEMBRADO_A_CADA_MS = 60_000;
 
@@ -767,6 +767,19 @@ const SIMULTANEAS = 5;
 export const OPERACOES_VALEM_MS = 12 * 60_000;
 /** Máquina sem sinal há mais tempo que isto está desligada ou fora de área: a posição é conferida mais devagar. */
 export const SEM_SINAL_MS = 30 * 60_000;
+/** Sem rastro novo há mais que isto, a máquina não está trabalhando (o rastro só é gravado em serviço). */
+export const SEM_RASTRO_MS = 5 * 60_000;
+/**
+ * Por quanto tempo valem os talhões (com os contornos), a lista de campos, as linhas de guia e as larguras tiradas
+ * delas. Quase nunca mudam, e quando mudam a John Deere avisa (`mapaMudou`) ou foi o próprio Talhio que mexeu. Com
+ * 10 min (como era), eram umas 220 consultas (contornos e linhas, talhão por talhão) a cada 10 min por fazenda.
+ */
+export const MAPA_VALE_MS = 6 * 3_600_000;
+/**
+ * Leitura por máquina que falha em seguida espera cada vez mais para tentar de novo: 20 s, 1 min, 5 min e daí em
+ * diante 30 min. Deu certo uma vez, volta ao ritmo normal.
+ */
+export const RECUO_MS = [20_000, 60_000, 5 * 60_000, 30 * 60_000] as const;
 
 /** Espera o resultado por `ms`; passado o prazo devolve `padrao` e deixa a conta terminar em segundo plano (os caches guardam o resultado). */
 function ate<T>(promessa: Promise<T>, ms: number, padrao: T): Promise<T> {
@@ -829,19 +842,26 @@ export class DeereProvedor implements ProvedorMaquinas {
     const [horas, rastro] = await Promise.all([
       // O horímetro anda devagar: 5 min guardado. Só a última leitura (`lastKnown`) e só UMA página: sem isso a Deere
       // devolve o histórico inteiro, de 10 em 10, e são centenas de consultas por máquina.
-      this.guardado(`horas/${orgId}/${maquinaId}`, 5 * 60_000, () => (this.semAcesso(orgId, maquinaId) ? Promise.resolve([]) : this.umaPagina<HorasDoMotorDeere>(orgId, `/machines/${encodeURIComponent(maquinaId)}/engineHours?lastKnown=true`))),
+      this.guardado(`horas/${orgId}/${maquinaId}`, 5 * 60_000, () => this.paginaDaMaquina<HorasDoMotorDeere>('horímetro', orgId, maquinaId, `/machines/${encodeURIComponent(maquinaId)}/engineHours?lastKnown=true`)),
       this.ultimoRastro(orgId, maquinaId),
     ]);
     const medicoes = medicoesDe(horas, rastro);
     return { ...medicoes, combustivelSuspeito: medicoes.combustivelPct !== null && medicoes.combustivelPct >= 99.5 && tanqueTravado(this.caminhoDeHoje(orgId, maquinaId)) };
   }
 
-  /** Uma página só de uma lista (sem seguir `nextPage`). Erro vira lista vazia. */
-  private async umaPagina<T>(orgId: string, caminho: string): Promise<T[]> {
+  /**
+   * Uma página de uma leitura POR MÁQUINA (estado do aparelho, horímetro), com recuo: se ela falha em seguida, as
+   * próximas tentativas se espaçam (`RECUO_MS`) em vez de repetir no ritmo normal para sempre. Erro vira lista vazia.
+   */
+  private async paginaDaMaquina<T>(oQue: string, orgId: string, maquinaId: string, caminho: string): Promise<T[]> {
+    const chave = `${oQue}/${orgId}/${maquinaId}`;
+    if (this.semAcesso(orgId, maquinaId) || this.emRecuo(chave)) return [];
     try {
       const valores = (await this.cliente.obter<{ values?: T | T[] }>(orgId, caminho)).values;
+      this.recuos.delete(chave);
       return valores === undefined ? [] : Array.isArray(valores) ? valores : [valores];
-    } catch {
+    } catch (erro) {
+      if (!(erro instanceof DeereErro && erro.status === 403)) this.falhou(chave, `${oQue} da máquina ${maquinaId}`, erro);
       return [];
     }
   }
@@ -876,6 +896,9 @@ export class DeereProvedor implements ProvedorMaquinas {
     }
     this.guardados.delete(`talhoes/${orgId}`);
     this.ultimos.delete(`talhoes/${orgId}`);
+    // As linhas do arquivo entram na lista de linhas guardada.
+    this.guardados.delete(`linhas/${orgId}`);
+    this.ultimos.delete(`linhas/${orgId}`);
     // O trator que já estava dentro de um talhão recém-importado passa a contar nele na hora, não 30 pontos depois.
     this.refazerContasDeHoje(orgId);
   }
@@ -1113,38 +1136,61 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /**
    * Horas com a chave ligada em cada dia dos últimos 62 dias (Hours of Operation: `engineState` 1), por máquina.
-   * UMA leitura cobre o período todo: o relatório de qualquer dia, semana ou mês sai daqui sem pedir de novo.
-   * Guardado 2 min; enquanto atualiza, entrega a leitura anterior.
+   * O relatório de qualquer dia, semana ou mês sai daqui sem pedir de novo.
+   *
+   * São duas leituras: os 62 dias inteiros (várias páginas), relidos a cada 6 h, e só os ÚLTIMOS DIAS (uma página), a
+   * cada 2 min. Ontem e hoje valem pela leitura curta (ou pela longa, se ela tiver mais); os mais antigos, pela longa. Antes, os 62 dias eram
+   * relidos a cada 2 min por máquina, para saber de dias que não mudam mais. Enquanto atualiza, entrega a anterior.
    */
-  private ligadoPorDia(orgId: string, maquinaId: string): Promise<Map<string, number>> {
-    return this.guardado(`ligado/${orgId}/${maquinaId}`, 2 * 60_000, async () => {
-      const porDia = new Map<string, number>();
-      if (this.semAcesso(orgId, maquinaId)) return porDia;
-      const agora = Date.now();
-      const inicio = Date.parse(`${hojeNaFazenda()}T00:00:00-03:00`) - 62 * 86_400_000;
-      const periodos = await this.cliente
-        .listar<{ startDate?: string; endDate?: string; engineState?: number | string }>(
-          orgId,
-          `/machines/${encodeURIComponent(maquinaId)}/hoursOfOperation?startDate=${new Date(inicio).toISOString()}&endDate=${new Date(agora).toISOString()}&itemLimit=100`,
-        )
-        .catch(() => []);
-      const ms = new Map<string, number>();
-      for (const p of periodos) {
-        if (Number(p.engineState) !== 1) continue;
-        let de = Math.max(inicio, Date.parse(p.startDate ?? ''));
-        const fim = Math.min(agora, Date.parse(p.endDate ?? '') || agora);
-        // Um período que atravessa a meia-noite é repartido entre os dias (no fuso da fazenda).
-        while (Number.isFinite(de) && de < fim) {
-          const dia = new Date(de - 3 * 3_600_000).toISOString().slice(0, 10);
-          const viradaDoDia = Date.parse(`${dia}T00:00:00-03:00`) + 86_400_000;
-          const ate = Math.min(fim, viradaDoDia);
-          ms.set(dia, (ms.get(dia) ?? 0) + (ate - de));
-          de = ate;
-        }
+  private async ligadoPorDia(orgId: string, maquinaId: string): Promise<Map<string, number>> {
+    const inicioDeHoje = Date.parse(`${hojeNaFazenda()}T00:00:00-03:00`);
+    const [antigos, recentes] = await Promise.all([
+      this.guardado(`ligado62/${orgId}/${maquinaId}`, 6 * 3_600_000, () => this.ligadoDesde(orgId, maquinaId, inicioDeHoje - 62 * 86_400_000)),
+      // Começa em anteontem: o período que vinha ligado desde antes da meia-noite de ontem entra inteiro.
+      this.guardado(`ligado/${orgId}/${maquinaId}`, 2 * 60_000, () => this.ligadoDesde(orgId, maquinaId, inicioDeHoje - 2 * 86_400_000)),
+    ]);
+    const ontem = new Date(inicioDeHoje - 86_400_000 - 3 * 3_600_000 + 12 * 3_600_000).toISOString().slice(0, 10);
+    // As horas de um dia só crescem conforme a máquina manda os períodos: entre as duas leituras, vale a maior.
+    const porDia = new Map(antigos);
+    for (const [dia, horas] of recentes) if (dia >= ontem) porDia.set(dia, Math.max(horas, porDia.get(dia) ?? 0));
+    return porDia;
+  }
+
+  /** Horas com a chave ligada em cada dia, de `inicio` (o começo de um dia na fazenda) até agora. Falha vira mapa vazio. */
+  private async ligadoDesde(orgId: string, maquinaId: string, inicio: number): Promise<Map<string, number>> {
+    const porDia = new Map<string, number>();
+    const recuo = `horas ligada/${orgId}/${maquinaId}`;
+    if (this.semAcesso(orgId, maquinaId) || this.emRecuo(recuo)) return porDia;
+    const agora = Date.now();
+    const periodos = await this.cliente
+      .listar<{ startDate?: string; endDate?: string; engineState?: number | string }>(
+        orgId,
+        `/machines/${encodeURIComponent(maquinaId)}/hoursOfOperation?startDate=${new Date(inicio).toISOString()}&endDate=${new Date(agora).toISOString()}&itemLimit=100`,
+      )
+      .then((lista) => {
+        this.recuos.delete(recuo);
+        return lista;
+      })
+      .catch((erro: unknown) => {
+        if (!(erro instanceof DeereErro && erro.status === 403)) this.falhou(recuo, `horas com a chave ligada da máquina ${maquinaId}`, erro);
+        return [];
+      });
+    const ms = new Map<string, number>();
+    for (const p of periodos) {
+      if (Number(p.engineState) !== 1) continue;
+      let de = Math.max(inicio, Date.parse(p.startDate ?? ''));
+      const fim = Math.min(agora, Date.parse(p.endDate ?? '') || agora);
+      // Um período que atravessa a meia-noite é repartido entre os dias (no fuso da fazenda).
+      while (Number.isFinite(de) && de < fim) {
+        const dia = new Date(de - 3 * 3_600_000).toISOString().slice(0, 10);
+        const viradaDoDia = Date.parse(`${dia}T00:00:00-03:00`) + 86_400_000;
+        const ate = Math.min(fim, viradaDoDia);
+        ms.set(dia, (ms.get(dia) ?? 0) + (ate - de));
+        de = ate;
       }
-      for (const [dia, total] of ms) porDia.set(dia, Math.round((total / 3_600_000) * 10) / 10);
-      return porDia;
-    });
+    }
+    for (const [dia, total] of ms) porDia.set(dia, Math.round((total / 3_600_000) * 10) / 10);
+    return porDia;
   }
 
   /** Horas com a chave ligada no dia (0 se a máquina não ligou ou a Deere não informou). */
@@ -1191,13 +1237,43 @@ export class DeereProvedor implements ProvedorMaquinas {
   private readonly equipamentoDe = new Map<string, string>();
 
   private readonly cacheRastro = new Map<string, { ate: number; dado: Promise<PontoDeere | undefined> }>();
+  /** Máquinas cujo último rastro já foi lido ao menos uma vez (mesmo sem haver nenhum): daí em diante ninguém espera a John Deere por ele. */
+  private readonly rastrosLidos = new Set<string>();
+
+  /** Leituras que estão falhando em seguida, por "o quê/orgId/maquinaId": quantas vezes e até quando esperar. */
+  private readonly recuos = new Map<string, { falhas: number; ate: number }>();
+
+  /** A leitura está de castigo (falhou há pouco)? */
+  private emRecuo(chave: string): boolean {
+    return (this.recuos.get(chave)?.ate ?? 0) > Date.now();
+  }
+
+  /** A leitura falhou: a próxima tentativa fica para depois, cada vez mais longe (`RECUO_MS`). Devolve a espera. */
+  private falhou(chave: string, oQue: string, erro: unknown): number {
+    const falhas = (this.recuos.get(chave)?.falhas ?? 0) + 1;
+    const espera = RECUO_MS[Math.min(falhas, RECUO_MS.length) - 1]!;
+    this.recuos.set(chave, { falhas, ate: Date.now() + espera });
+    // Uma nota só, quando chega na espera longa: é o sinal de que a máquina não tem esse dado (ou o pedido está errado).
+    if (falhas === RECUO_MS.length) this.config.registrar?.(`${oQue}: falhou ${falhas} vezes seguidas (${erro instanceof DeereErro ? `HTTP ${erro.status}` : erro instanceof Error ? erro.name : 'erro'}); agora só de ${Math.round(espera / 60_000)} em ${Math.round(espera / 60_000)} min, até dar certo`);
+    return espera;
+  }
+
+  /** Há quanto tempo a máquina deu o último sinal conhecido. Nulo = ainda não se sabe (nenhuma leitura terminou). */
+  private idadeDoSinal(chave: string): number | null {
+    const ultimo = this.ultimosRastros.get(chave);
+    if (!ultimo) return this.rastrosLidos.has(chave) ? Infinity : null;
+    const visto = Date.parse(ultimo.eventTimestamp ?? ultimo.gpsFixTimestamp ?? ultimo.createTimestamp ?? '');
+    return Number.isFinite(visto) ? Date.now() - visto : Infinity;
+  }
 
   /** Último rastro da máquina (posição, velocidade, nível do tanque). Guardado 30 s: posição e medições pedem o mesmo. */
   private ultimoRastro(orgId: string, maquinaId: string): Promise<PontoDeere | undefined> {
     const chave = `${orgId}/${maquinaId}`;
     const guardado = this.cacheRastro.get(chave);
-    if (guardado && guardado.ate > Date.now()) return guardado.dado;
-    if (this.semAcesso(orgId, maquinaId)) return Promise.resolve(undefined);
+    const anterior = this.ultimosRastros.get(chave);
+    // Dentro do prazo: a mesma leitura. Mas quem já tem um valor (ou já sabe que não há) nunca espera a que está em curso.
+    if (guardado && guardado.ate > Date.now()) return anterior || this.rastrosLidos.has(chave) ? Promise.resolve(anterior) : guardado.dado;
+    if (this.semAcesso(orgId, maquinaId) || this.emRecuo(`posicao/${chave}`)) return Promise.resolve(anterior);
     const id = encodeURIComponent(maquinaId);
     const dado = this.cliente
       .listar<PontoDeere>(orgId, `/machines/${id}/breadcrumbs?lastKnown=true`)
@@ -1206,27 +1282,34 @@ export class DeereProvedor implements ProvedorMaquinas {
         // periódica do modem (locationHistory) pode ser mais nova: fica a mais recente das duas.
         const rastro = lista[0];
         const idade = rastro?.eventTimestamp ? Date.now() - Date.parse(rastro.eventTimestamp) : Infinity;
-        if (rastro && idade < 5 * 60_000) return rastro;
+        this.recuos.delete(`posicao/${chave}`);
+        if (rastro && idade < SEM_RASTRO_MS) return rastro;
         const periodica = (await this.cliente.listar<PontoDeere>(orgId, `/machines/${id}/locationHistory?lastKnown=true`).catch(() => [] as PontoDeere[]))[0];
         if (!rastro) return periodica;
         return periodica?.eventTimestamp && Date.parse(periodica.eventTimestamp) > Date.parse(rastro.eventTimestamp ?? '') ? periodica : rastro;
       })
       .catch((erro: unknown) => {
         if (erro instanceof DeereErro && erro.status === 403) this.negadas.set(chave, Date.now() + 15 * 60_000);
-        return undefined;
+        else this.falhou(`posicao/${chave}`, `posição da máquina ${maquinaId}`, erro);
+        // A leitura falhou: vale a posição que já se tinha (antes, a máquina sumia do mapa até a leitura seguinte).
+        return this.ultimosRastros.get(chave);
       });
-    // Máquina andando: confere a posição a cada 2 s, para o movimento aparecer rápido no mapa. Parada: a cada 12 s,
-    // para não gastar o limite de consultas da John Deere com quem não saiu do lugar.
-    // Sem sinal há mais de 30 min (desligada no galpão): a cada 60 s. Eram duas consultas a cada 12 s por máquina
-    // parada, o dia e a noite inteiros; quando ela volta a dar sinal, o ritmo rápido volta na leitura seguinte.
-    const anterior = this.ultimosRastros.get(chave);
+    // De quanto em quanto tempo a posição é conferida, pelo que se sabe da máquina:
+    // - andando: a cada 2 s, para o movimento aparecer rápido no mapa;
+    // - parada, com rastro de menos de 5 min (parou agora, manobra, espera): a cada 12 s;
+    // - sem rastro novo há mais de 5 min (não está trabalhando): a cada 30 s. São DUAS consultas por vez (o rastro e
+    //   a posição do modem), e era aqui que iam 50 de cada a cada 10 min por máquina parada no pátio;
+    // - sem sinal nenhum há mais de 30 min (desligada no galpão): a cada 60 s.
+    // Quando ela volta a andar ou a dar sinal, o ritmo rápido volta na leitura seguinte.
     const anteriorAndando = (velocidadeKmHDe(anterior?.speed) ?? 0) >= 0.5;
-    const visto = Date.parse(anterior?.eventTimestamp ?? anterior?.gpsFixTimestamp ?? anterior?.createTimestamp ?? '');
-    const semSinal = anterior !== undefined && Number.isFinite(visto) && Date.now() - visto > SEM_SINAL_MS;
-    const entrada = { ate: Date.now() + (anteriorAndando && !semSinal ? 2_000 : semSinal ? 60_000 : 12_000), dado };
+    const idade = this.idadeDoSinal(chave);
+    const semSinal = idade !== null && idade > SEM_SINAL_MS;
+    const semRastro = idade !== null && idade > SEM_RASTRO_MS;
+    const entrada = { ate: Date.now() + (semSinal ? 60_000 : semRastro ? 30_000 : anteriorAndando ? 2_000 : 12_000), dado };
     this.cacheRastro.set(chave, entrada);
     void dado.then((ponto) => {
-      if (!ponto) return;
+      this.rastrosLidos.add(chave);
+      if (!ponto || ponto === anterior) return;
       this.ultimosRastros.set(chave, ponto);
       this.lembrar(orgId, `r:${maquinaId}`, ponto);
       // Cada posição nova já entra no caminho do dia: a linha no mapa acompanha o trator sem esperar a próxima leitura do período.
@@ -1234,15 +1317,21 @@ export class DeereProvedor implements ProvedorMaquinas {
       const t = Date.parse(ponto.eventTimestamp ?? ponto.gpsFixTimestamp ?? ponto.createTimestamp ?? '');
       const lat = Number(ponto.point?.lat ?? ponto.lat);
       const lng = Number(ponto.point?.lon ?? ponto.lon);
-      if (caminho && caminho.dia === hojeNaFazenda() && Number.isFinite(t) && Number.isFinite(lat) && Number.isFinite(lng) && t > (caminho.pontos.at(-1)?.t ?? 0)) {
+      // Só ponto DE HOJE e que não esteja no futuro: a última posição conhecida de uma máquina parada pode ser de
+      // dias atrás (ou vir com o relógio adiantado), e no caminho de hoje ela virava o começo da próxima leitura do
+      // rastro: um período que a John Deere recusa (400), para sempre.
+      const inicioDeHoje = Date.parse(`${hojeNaFazenda()}T00:00:00-03:00`);
+      if (caminho && caminho.dia === hojeNaFazenda() && Number.isFinite(t) && t >= inicioDeHoje && t <= Date.now() + 60_000 && Number.isFinite(lat) && Number.isFinite(lng) && t > (caminho.pontos.at(-1)?.t ?? 0)) {
         caminho.pontos.push({ t, lng, lat, kmh: velocidadeKmHDe(ponto.speed) ?? 0, estado: estadoBrutoDe(ponto), tanque: combustivelPctDe(ponto) });
       }
       // Começou a andar agora (ou voltou a dar sinal): a próxima leitura já vem no ritmo rápido.
-      if ((!anteriorAndando || semSinal) && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5) entrada.ate = Math.min(entrada.ate, Date.now() + 2_000);
-      else if (semSinal && Date.now() - t <= SEM_SINAL_MS) entrada.ate = Math.min(entrada.ate, Date.now() + 12_000);
+      if ((!anteriorAndando || semRastro) && (velocidadeKmHDe(ponto.speed) ?? 0) >= 0.5) entrada.ate = Math.min(entrada.ate, Date.now() + 2_000);
+      else if (semRastro && Date.now() - t <= SEM_RASTRO_MS) entrada.ate = Math.min(entrada.ate, Date.now() + 12_000);
     });
-    // Já há um rastro anterior: entrega esse na hora e o novo fica pronto para o próximo pedido (segundos depois).
-    return anterior ? Promise.resolve(anterior) : dado;
+    // Já há um rastro anterior (ou já se sabe que a máquina não tem nenhum): entrega isso na hora e o novo fica pronto
+    // para o próximo pedido. Só a primeira leitura de todas espera a John Deere. Antes, máquina sem rastro nenhum
+    // fazia TODO pedido de máquinas esperar a consulta dela (até o prazo de 20 s, se a John Deere demorasse).
+    return anterior || this.rastrosLidos.has(chave) ? Promise.resolve(anterior) : dado;
   }
 
   private readonly ultimosRastros = new Map<string, PontoDeere>();
@@ -1325,13 +1414,21 @@ export class DeereProvedor implements ProvedorMaquinas {
       c = { dia, pontos: [], lidoAte: Date.parse(`${dia}T00:00:00-03:00`), conferidoEm: 0, buscando: false };
       this.caminhos.set(chave, c);
     }
-    if (!c.buscando && Date.now() - c.conferidoEm > 20_000 && !this.semAcesso(orgId, maquinaId)) {
+    // O pedaço novo do caminho é lido a cada 20 s com a máquina em serviço. Sem rastro novo há mais de 5 min (ela não
+    // está gravando caminho): a cada 1 min; sem sinal há mais de 30 min: a cada 5 min. Voltou a trabalhar, a posição
+    // (`ultimoRastro`) mostra na leitura seguinte e o ritmo de 20 s volta.
+    const idade = this.idadeDoSinal(chave);
+    const intervalo = idade !== null && idade > SEM_SINAL_MS ? 5 * 60_000 : idade !== null && idade > SEM_RASTRO_MS ? 60_000 : 20_000;
+    if (!c.buscando && Date.now() - c.conferidoEm > intervalo && !this.semAcesso(orgId, maquinaId) && !this.emRecuo(`rastro/${chave}`)) {
       const atual = c;
       atual.buscando = true;
       const agora = Date.now();
+      // O período pedido fica sempre dentro de hoje e termina agora (começo depois do fim a John Deere recusa).
+      const desde = Math.min(Math.max(atual.lidoAte, Date.parse(`${dia}T00:00:00-03:00`)), agora - 1000);
       void this.cliente
-        .listar<PontoDeere>(orgId, `/machines/${encodeURIComponent(maquinaId)}/breadcrumbs?startDate=${new Date(atual.lidoAte).toISOString()}&endDate=${new Date(agora).toISOString()}&itemLimit=100`)
+        .listar<PontoDeere>(orgId, `/machines/${encodeURIComponent(maquinaId)}/breadcrumbs?startDate=${new Date(desde).toISOString()}&endDate=${new Date(agora).toISOString()}&itemLimit=100`)
         .then((lista) => {
+          this.recuos.delete(`rastro/${chave}`);
           for (const p of lista) {
             const t = Date.parse(p.eventTimestamp ?? p.gpsFixTimestamp ?? p.createTimestamp ?? '');
             const lat = Number(p.point?.lat ?? p.lat);
@@ -1358,7 +1455,11 @@ export class DeereProvedor implements ProvedorMaquinas {
           const estados = [...porEstado].map(([estado, e]) => `${estado}: ${e.n} pts, ${(e.soma / e.n).toFixed(1)} km/h`).join('; ');
           this.config.registrar(`rastro de hoje da máquina ${maquinaId}: ${lista.length} ponto(s) novos, ${atual.pontos.length} no total; estado da máquina -> ${estados || 'sem pontos'}`);
         })
-        .catch((erro) => this.config.registrar?.(`rastro de hoje da máquina ${maquinaId}: FALHOU (${erro instanceof Error ? erro.message : 'erro'})`))
+        .catch((erro) => {
+          if (erro instanceof DeereErro && erro.status === 403) this.negadas.set(chave, Date.now() + 15 * 60_000);
+          else this.falhou(`rastro/${chave}`, `rastro de hoje da máquina ${maquinaId}`, erro);
+          if (!this.config.logEnxuto) this.config.registrar?.(`rastro de hoje da máquina ${maquinaId}: FALHOU (${erro instanceof Error ? erro.message : 'erro'})`);
+        })
         .finally(() => {
           atual.buscando = false;
           atual.conferidoEm = Date.now();
@@ -1443,7 +1544,10 @@ export class DeereProvedor implements ProvedorMaquinas {
   /** O trabalho de `refazerPeloCaminho` para uma fazenda. Sempre dentro da fila do processo. */
   private async refazerUmaFazenda(orgId: string, diario: ArmazemDeUso): Promise<number> {
     if (!diario.diasComCaminho || !diario.caminhos) return 0;
-    const [talhoes, larguras, larguraPorMaquina] = await Promise.all([this.listarTalhoes(orgId), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
+    // Os talhões e as larguras de AGORA: se há uma releitura em curso (mapa mudou), espera por ela. O valor de antes,
+    // que as telas recebem enquanto isso, aqui daria a marca antiga e a mudança ficaria sem refazer.
+    const talhoes = await this.fresco(`talhoes/${orgId}`, () => this.listarTalhoes(orgId));
+    const [larguras, larguraPorMaquina] = await Promise.all([this.fresco(`larguras/${orgId}`, () => this.largurasDasPassadas(orgId)), this.largurasInformadas(orgId)]);
     const marca = marcaDoRefeito(talhoes, larguras, larguraPorMaquina);
     const anterior = (await diario.marcaDoRefeito?.(orgId).catch(() => null)) ?? null;
     if (anterior && anterior.versao === marca.versao && anterior.resumo === marca.resumo) return 0;
@@ -1756,9 +1860,10 @@ export class DeereProvedor implements ProvedorMaquinas {
    * comprimento somado das passadas. Talhão sem linhas não entra (vale a largura padrão).
    */
   private largurasDasPassadas(orgId: string): Promise<Map<string, number>> {
-    return this.guardado(`larguras/${orgId}`, 10 * 60_000, async () => {
+    return this.guardado(`larguras/${orgId}`, MAPA_VALE_MS, async () => {
       const larguras = new Map<string, number>();
-      const [talhoes, linhas] = await Promise.all([this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.listarLinhas(orgId).catch(() => [] as LinhaExterna[])]);
+      // Sempre com os talhões e as linhas de AGORA (ver `fresco`): esta conta fica guardada por horas.
+      const [talhoes, linhas] = await Promise.all([this.fresco(`talhoes/${orgId}`, () => this.listarTalhoes(orgId)).catch(() => [] as TalhaoExterno[]), this.fresco(`linhas/${orgId}`, () => this.listarLinhas(orgId)).catch(() => [] as LinhaExterna[])]);
       for (const t of talhoes) {
         const metros = linhas.filter((l) => l.talhaoId === t.id).reduce((s, l) => s + (l.passadas ?? []).reduce((m, p) => m + comprimentoM(p), 0), 0);
         const largura = metros > 0 ? (t.areaHa * 10_000) / metros : 0;
@@ -1912,8 +2017,9 @@ export class DeereProvedor implements ProvedorMaquinas {
     const [rastro, estados] = await Promise.all([
       this.ultimoRastro(orgId, maquinaId),
       // Só os relatórios das últimas 6 h e só UMA página: sem data, a Deere devolve 2 meses, de 10 em 10.
-      this.guardado(`estado/${orgId}/${maquinaId}`, 30_000, () =>
-        this.semAcesso(orgId, maquinaId) ? Promise.resolve([]) : this.umaPagina<EstadoDoAparelhoDeere>(orgId, `/machines/${id}/deviceStateReports?startDate=${new Date(Math.floor(Date.now() / 60_000) * 60_000 - 6 * 3_600_000).toISOString()}&itemLimit=100`),
+      // Motor ligado ou desligado: a cada 30 s; máquina sem sinal há mais de 30 min (ou que nunca deu sinal), a cada 5 min.
+      this.guardado(`estado/${orgId}/${maquinaId}`, (this.idadeDoSinal(`${orgId}/${maquinaId}`) ?? 0) > SEM_SINAL_MS ? 5 * 60_000 : 30_000, () =>
+        this.paginaDaMaquina<EstadoDoAparelhoDeere>('estado do aparelho', orgId, maquinaId, `/machines/${id}/deviceStateReports?startDate=${new Date(Math.floor(Date.now() / 60_000) * 60_000 - 6 * 3_600_000).toISOString()}&itemLimit=100`),
       ),
     ]);
     return posicaoDe(maquinaId, rastro ? [rastro] : [], estados);
@@ -1921,7 +2027,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /** Talhões não arquivados com o contorno ativo (Fields + Boundaries). Talhão sem contorno fica de fora. */
   listarTalhoes(orgId: string): Promise<TalhaoExterno[]> {
-    return this.guardado(`talhoes/${orgId}`, 10 * 60_000, async () => {
+    return this.guardado(`talhoes/${orgId}`, MAPA_VALE_MS, async () => {
       const todos: TalhaoExterno[] = [];
       const importados = this.importadas.get(orgId)?.talhoes ?? [];
       try {
@@ -2029,7 +2135,7 @@ export class DeereProvedor implements ProvedorMaquinas {
    * lista: um talhão sem desenho não aparece no mapa, mas o trabalho feito nele conta no relatório.
    */
   private camposDaDeere(orgId: string): Promise<{ id: string }[]> {
-    return this.guardado(`campos/${orgId}`, 10 * 60_000, async () => {
+    return this.guardado(`campos/${orgId}`, MAPA_VALE_MS, async () => {
       const todos: { id: string }[] = [];
       for (const orgDeere of await this.organizacoes(orgId)) {
         const campos = await this.cliente.listar<CampoDeere>(orgId, `/organizations/${encodeURIComponent(orgDeere)}/fields?embed=boundaries&itemLimit=100`);
@@ -2049,14 +2155,26 @@ export class DeereProvedor implements ProvedorMaquinas {
     return this.orgDoCampo.get(`${orgId}/${talhaoId}`) ?? (await this.config.obterOrganizacao(orgId));
   }
 
-  private readonly guardados = new Map<string, { ate: number; dado: Promise<unknown> }>();
+  private readonly guardados = new Map<string, { ate: number; dado: Promise<unknown>; pronto?: boolean }>();
+
+  /** O valor de uma consulta guardada sem aceitar o "de antes": se há leitura em curso, espera por ela (e falha com ela). */
+  private async fresco<T>(chave: string, ler: () => Promise<T>): Promise<T> {
+    const valor = await ler();
+    const emCurso = this.guardados.get(chave);
+    return emCurso ? ((await emCurso.dado) as T) : valor;
+  }
 
   /** Guarda o resultado por um tempo e junta pedidos simultâneos: várias telas abertas juntas fazem uma consulta só. */
   private guardado<T>(chave: string, ttlMs: number, buscar: () => Promise<T>): Promise<T> {
     const g = this.guardados.get(chave);
-    if (g && g.ate > Date.now()) return g.dado as Promise<T>;
+    // Dentro do prazo. Se a leitura ainda está EM CURSO e já houve uma resposta boa, entrega a anterior: antes, só quem
+    // disparava a releitura recebia a anterior, e todos os pedidos seguintes ficavam esperando a John Deere terminar
+    // (a lista de talhões leva vários segundos). Era o que fazia um pedido do app levar 16 s de vez em quando.
+    if (g && g.ate > Date.now()) return g.pronto || !this.ultimos.has(chave) ? (g.dado as Promise<T>) : Promise.resolve(this.ultimos.get(chave) as T);
+    const entrada: { ate: number; dado: Promise<unknown>; pronto?: boolean } = { ate: Date.now() + ttlMs, dado: Promise.resolve() };
     const dado = buscar()
       .then((valor) => {
+        entrada.pronto = true;
         this.ultimos.set(chave, valor);
         const [tipo, orgId] = chave.split('/');
         if (orgId && LEMBRADOS.has(tipo ?? '')) this.lembrar(orgId, `g:${chave}`, valor);
@@ -2066,7 +2184,8 @@ export class DeereProvedor implements ProvedorMaquinas {
         this.guardados.delete(chave);
         throw e;
       });
-    this.guardados.set(chave, { ate: Date.now() + ttlMs, dado });
+    entrada.dado = dado;
+    this.guardados.set(chave, entrada);
     // Venceu, mas já houve uma resposta boa: entrega a anterior na hora e atualiza por trás. Só a primeira
     // consulta de todas espera a John Deere; daí em diante ninguém fica olhando para a tela carregando.
     if (this.ultimos.has(chave)) {
@@ -2096,15 +2215,25 @@ export class DeereProvedor implements ProvedorMaquinas {
    * o rastro some do mapa e o tempo no talhão recomeça do zero até a John Deere devolver o dia inteiro de novo.
    * Era o que acontecia a cada talhão criado ou editado pelo próprio Talhio (a John Deere avisa a mudança).
    */
-  mapaMudou(orgId: string): void {
-    for (const chave of [`talhoes/${orgId}`, `campos/${orgId}`, `larguras/${orgId}`, `resumo/${orgId}`]) {
+  mapaMudou(orgId: string, opcoes: { semEsperar?: boolean } = {}): void {
+    for (const chave of [`talhoes/${orgId}`, `campos/${orgId}`, `linhas/${orgId}`, `larguras/${orgId}`, `resumo/${orgId}`]) {
       this.guardados.delete(chave);
-      this.ultimos.delete(chave);
+      // `semEsperar` (o aviso da John Deere, que chega a qualquer hora): o mapa de antes continua valendo para quem
+      // pedir enquanto o novo é lido por trás. Sem isto, o primeiro pedido do app depois de cada aviso esperava a
+      // releitura inteira (talhões e contornos, um a um: vários segundos).
+      if (!opcoes.semEsperar) this.ultimos.delete(chave);
     }
-    for (const mapa of [this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo]) {
-      for (const chave of [...mapa.keys()]) if (chave.split('/').includes(orgId)) mapa.delete(chave);
+    if (opcoes.semEsperar) void this.listarTalhoes(orgId).catch(() => undefined);
+    if (opcoes.semEsperar) {
+      // As operações também: a lista de antes serve enquanto a nova é lida (e a organização de cada talhão fica, senão
+      // a leitura nova das operações iria à organização errada).
+      this.operacoesMudaram(orgId);
+    } else {
+      for (const mapa of [this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo]) {
+        for (const chave of [...mapa.keys()]) if (chave.split('/').includes(orgId)) mapa.delete(chave);
+      }
+      this.config.memoria?.apagar(orgId, [`g:talhoes/`, `g:campos/`, `g:larguras/`, `g:resumo/`, 'o:', 'd:orgDoCampo']);
     }
-    this.config.memoria?.apagar(orgId, [`g:talhoes/`, `g:campos/`, `g:larguras/`, `g:resumo/`, 'o:', 'd:orgDoCampo']);
     this.refazerContasDeHoje(orgId);
     // E os dias passados: o talhão novo (ou de contorno novo) só entra neles se o caminho for relido. Nada é apagado:
     // cada dia continua valendo como estava até a releitura dele chegar.
@@ -2247,16 +2376,29 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /** Linhas de guia de todos os talhões: retas (AB) e curvas (com o traçado, `embed=shapes`). Pivô não é lido. */
-  async listarLinhas(orgId: string): Promise<LinhaExterna[]> {
-    // Só os talhões que existem na Deere são consultados lá; os do arquivo já trazem as linhas deles.
-    const talhoes = (await this.listarTalhoes(orgId)).filter((t) => !this.ehImportado(orgId, t.id));
-    const doArquivo = this.importadas.get(orgId)?.linhas ?? [];
-    const porTalhao = await emLotes(talhoes, async (t) => {
-      const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, t.id));
-      const linhas = await this.cliente.listar<LinhaDeere>(orgId, `/organizations/${org}/fields/${encodeURIComponent(t.id)}/guidanceLines?embed=shapes`).catch(() => []);
-      return linhas.map((l) => linhaDe(l, t.id)).filter((l): l is LinhaExterna => l !== null);
+  listarLinhas(orgId: string): Promise<LinhaExterna[]> {
+    // É uma consulta por talhão (128 numa fazenda de 143): fica guardada como o resto do mapa (`MAPA_VALE_MS`) e é
+    // relida quando a John Deere avisa de linha nova (`mapaMudou`) ou o Talhio envia uma (`enviarLinha`). Antes, cada
+    // abertura da tela de linhas e cada conta de larguras lia tudo de novo.
+    return this.guardado(`linhas/${orgId}`, MAPA_VALE_MS, async () => {
+      // Só os talhões que existem na Deere são consultados lá; os do arquivo já trazem as linhas deles.
+      const talhoes = (await this.fresco(`talhoes/${orgId}`, () => this.listarTalhoes(orgId))).filter((t) => !this.ehImportado(orgId, t.id));
+      const doArquivo = this.importadas.get(orgId)?.linhas ?? [];
+      const porTalhao = await emLotes(talhoes, async (t) => {
+        const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, t.id));
+        const linhas = await this.cliente.listar<LinhaDeere>(orgId, `/organizations/${org}/fields/${encodeURIComponent(t.id)}/guidanceLines?embed=shapes`).catch(() => []);
+        return linhas.map((l) => linhaDe(l, t.id)).filter((l): l is LinhaExterna => l !== null);
+      });
+      return [...porTalhao.flat(), ...doArquivo];
     });
-    return [...porTalhao.flat(), ...doArquivo];
+  }
+
+  /** As linhas (e as larguras tiradas delas) guardadas não valem mais: a próxima leitura vai à John Deere. */
+  private linhasMudaram(orgId: string): void {
+    for (const chave of [`linhas/${orgId}`, `larguras/${orgId}`]) {
+      this.guardados.delete(chave);
+      this.ultimos.delete(chave);
+    }
   }
   /** Envia uma linha AB para o talhão (o id do talhão do Talhio é o id do campo na Deere). A API não aceita linhas curvas nem linhas sem talhão. */
   async enviarLinha(orgId: string, linha: LinhaExterna, _chave: string): Promise<void> {
@@ -2264,6 +2406,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     if (linha.passadas) throw new Error('A John Deere só recebe linha reta (AB). Linha curva não pode ser enviada.');
     const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, linha.talhaoId));
     await this.cliente.criar(orgId, `/organizations/${org}/fields/${encodeURIComponent(linha.talhaoId)}/guidanceLines`, linhaParaEnviar(linha.nome, linha.a, linha.b));
+    this.linhasMudaram(orgId);
   }
   /**
    * Procura pelo NOME um item do cadastro da fazenda na John Deere (`/organizations/{org}/{lista}`) e devolve o
@@ -2561,7 +2704,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   // --- Operações de campo, com cache curto para não estourar o limite de chamadas da Deere ---
 
-  private readonly cacheOperacoes = new Map<string, { ate: number; dados: Promise<OperacaoDeere[]> }>();
+  private readonly cacheOperacoes = new Map<string, { ate: number; dados: Promise<OperacaoDeere[]>; pronto?: boolean }>();
   private readonly cacheAreas = new Map<string, Promise<number>>();
 
   /** Última lista boa de cada talhão: enquanto a nova é buscada, quem pede recebe esta, sem esperar a Deere. */
@@ -2579,7 +2722,10 @@ export class DeereProvedor implements ProvedorMaquinas {
     if (this.ehImportado(orgId, talhaoId)) return Promise.resolve([]); // talhão do arquivo: a Deere não o conhece
     const chave = `${orgId}/${talhaoId}`;
     const guardado = this.cacheOperacoes.get(chave);
-    if (guardado && guardado.ate > Date.now()) return guardado.dados;
+    const antiga = this.ultimasOperacoes.get(chave);
+    // Leitura em curso e já há uma lista: entrega a que há (como em `guardado`).
+    if (guardado && guardado.ate > Date.now()) return guardado.pronto || !antiga ? guardado.dados : Promise.resolve(antiga);
+    const entrada: { ate: number; dados: Promise<OperacaoDeere[]>; pronto?: boolean } = { ate: Date.now() + OPERACOES_VALEM_MS, dados: Promise.resolve([]) };
     const dados = this.organizacaoDoTalhao(orgId, talhaoId)
       .then((org) => this.cliente.listar<OperacaoDeere>(orgId, `/organizations/${encodeURIComponent(org)}/fields/${encodeURIComponent(talhaoId)}/fieldOperations`))
       .catch((e) => {
@@ -2589,12 +2735,13 @@ export class DeereProvedor implements ProvedorMaquinas {
       })
       .then((lista) => this.comMaquinasConhecidas(orgId, lista))
       .then((lista) => {
+        entrada.pronto = true;
         this.ultimasOperacoes.set(chave, lista);
         this.lembrar(orgId, `o:${talhaoId}`, lista);
         return lista;
       });
-    this.cacheOperacoes.set(chave, { ate: Date.now() + OPERACOES_VALEM_MS, dados });
-    const antiga = this.ultimasOperacoes.get(chave);
+    entrada.dados = dados;
+    this.cacheOperacoes.set(chave, entrada);
     if (antiga) {
       dados.catch(() => undefined); // a atualização falhar não derruba quem recebeu a lista antiga
       return Promise.resolve(antiga);

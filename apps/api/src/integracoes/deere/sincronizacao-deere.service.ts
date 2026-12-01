@@ -91,7 +91,11 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
     if (mapaMudou && agora - this.ultimaLimpezaPorAviso >= LIMPEZA_POR_AVISO_MS) {
       this.ultimaLimpezaPorAviso = agora;
       // Só o mapa: `esquecer` apagaria também o caminho do dia das máquinas (o rastro sumia a cada talhão criado).
-      for (const orgId of await this.repo.fazendasProntas().catch(() => [] as string[])) (this.provedor.mapaMudou ?? this.provedor.esquecer)?.call(this.provedor, orgId);
+      // `semEsperar`: o mapa de antes continua servindo às telas enquanto o novo é lido (o aviso chega a qualquer hora).
+      for (const orgId of await this.repo.fazendasProntas().catch(() => [] as string[])) {
+        if (this.provedor.mapaMudou) this.provedor.mapaMudou(orgId, { semEsperar: true });
+        else this.provedor.esquecer?.(orgId);
+      }
     }
     if (agora - this.ultimaRodadaPorAviso < RODADA_POR_AVISO_MS) return;
     this.ultimaRodadaPorAviso = agora;

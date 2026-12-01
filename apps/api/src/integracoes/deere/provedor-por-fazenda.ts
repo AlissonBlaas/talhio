@@ -161,9 +161,9 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
   operacoesMudaram(orgId: string) {
     this.de(orgId).operacoesMudaram?.(orgId);
   }
-  mapaMudou(orgId: string) {
+  mapaMudou(orgId: string, opcoes?: { semEsperar?: boolean }) {
     const provedor = this.de(orgId);
-    if (provedor.mapaMudou) provedor.mapaMudou(orgId);
+    if (provedor.mapaMudou) provedor.mapaMudou(orgId, opcoes);
     else provedor.esquecer?.(orgId);
   }
 }

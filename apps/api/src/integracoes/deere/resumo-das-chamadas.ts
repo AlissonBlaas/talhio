@@ -52,8 +52,9 @@ export class ResumoDasChamadas {
     else if (c.ms > CHAMADA_LENTA_MS) this.lentas++;
     else return;
     if (this.linhas++ >= LINHAS_POR_RESUMO) return;
-    // A rota vai inteira (com os ids, sem os parâmetros): é o que permite achar a máquina ou o talhão do problema.
-    this.avisar(`${c.metodo} ${c.rota} -> ${c.status ?? 'SEM RESPOSTA'} em ${c.ms} ms${falhou ? '' : ' (lenta)'}`);
+    // A rota vai inteira (com os ids): é o que permite achar a máquina ou o talhão do problema. Na que FALHOU vão
+    // também os parâmetros (datas e filtros): um 400 quase sempre é o período pedido, e sem eles não dá para saber.
+    this.avisar(`${c.metodo} ${c.rota}${falhou && c.consulta ? `?${c.consulta.slice(0, 300)}` : ''} -> ${c.status ?? 'SEM RESPOSTA'} em ${c.ms} ms${falhou ? '' : ' (lenta)'}`);
   }
 
   /** Registra o resumo do período e recomeça a contagem. Sem chamada no período, não registra nada. */
