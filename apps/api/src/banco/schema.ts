@@ -1,4 +1,4 @@
-import type { FazendaImportada } from '@talhio/deere';
+import type { FazendaImportada, MarcaDoRefeito } from '@talhio/deere';
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 /**
@@ -360,6 +360,17 @@ export const caminhoDiario = pgTable(
   },
   (t) => [primaryKey({ columns: [t.orgId, t.maquinaId, t.dia] })],
 );
+
+/**
+ * Com que talhões e larguras os dias passados de cada fazenda foram refeitos pela última vez
+ * (`DeereProvedor.refazerPeloCaminho`). Enquanto a marca de agora for igual à guardada, não há o que refazer: sem
+ * isto, toda subida da API refazia centenas de dias. Fazenda sem linha aqui = nunca refeita (refaz uma vez).
+ */
+export const diasRefeitos = pgTable('dias_refeitos', {
+  orgId: text('org_id').primaryKey().references(() => organizacoes.id, { onDelete: 'cascade' }),
+  marca: jsonb('marca').$type<MarcaDoRefeito>().notNull(),
+  refeitoEm: timestamp('refeito_em', { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** Fechamento do dia de cada máquina, calculado do caminho que ela fez (busca do passado). Um por máquina e dia. */
 export const usoDiario = pgTable(

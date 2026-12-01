@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, inArray, lte, notExists } from 'drizzle-orm';
-import type { ArmazemDeUso, CoberturaGuardada, UsoDoDiaGuardado } from '@talhio/deere';
+import type { ArmazemDeUso, CoberturaGuardada, MarcaDoRefeito, UsoDoDiaGuardado } from '@talhio/deere';
 import type { Banco } from '../../banco/banco.js';
 import { BANCO } from '../../banco/banco.module.js';
-import { caminhoDiario, coberturaDiaria, usoDiario } from '../../banco/schema.js';
+import { caminhoDiario, coberturaDiaria, diasRefeitos, usoDiario } from '../../banco/schema.js';
 
 /** Quantos dias para trás a busca do passado relê na John Deere (o mesmo `diasAtras` de `recuperarPassado`). */
 const DIAS_QUE_DA_PARA_REFAZER = 45;
@@ -115,6 +115,19 @@ export class UsoDiarioRepository implements ArmazemDeUso {
   /** Todos os dias com linha guardada, de qualquer idade. */
   async diasComCaminho(orgId: string): Promise<{ maquinaId: string; dia: string }[]> {
     return this.db.select({ maquinaId: caminhoDiario.maquinaId, dia: caminhoDiario.dia }).from(caminhoDiario).where(and(eq(caminhoDiario.orgId, orgId), gt(caminhoDiario.pontos, 0))).orderBy(desc(caminhoDiario.dia));
+  }
+
+  /** Com que talhões e larguras os dias passados da fazenda foram refeitos pela última vez. Nulo = nunca. */
+  async marcaDoRefeito(orgId: string): Promise<MarcaDoRefeito | null> {
+    const [linha] = await this.db.select({ marca: diasRefeitos.marca }).from(diasRefeitos).where(eq(diasRefeitos.orgId, orgId));
+    return linha?.marca ?? null;
+  }
+
+  async guardarMarcaDoRefeito(orgId: string, marca: MarcaDoRefeito): Promise<void> {
+    await this.db
+      .insert(diasRefeitos)
+      .values({ orgId, marca })
+      .onConflictDoUpdate({ target: diasRefeitos.orgId, set: { marca, refeitoEm: new Date() } });
   }
 
   /**

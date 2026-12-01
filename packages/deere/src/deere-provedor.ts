@@ -1,6 +1,8 @@
 import { densificarCaminho, simplificarCaminho, type TrechoDoCaminho } from './caminho';
 import { coberturaDoCaminho, temArea, type CoberturaDoTalhao } from './cobertura';
 import { ClienteDeere, DeereErro } from './deere-cliente';
+import { marcaDoRefeito, oQueMudou, passaPerto, type MarcaDoRefeito } from './marca-do-refeito';
+import { ContasForaDoProcesso, ContasNoProcesso, naFilaDoRefazer, type ContasDosDias } from './refazer-fila';
 import { lerExportacao, resumoDoExport, type DiaDeMaquina } from './exportacao';
 import { acharIdsDeMedicao, lerConsumoDiario, type ConsumoDoDia } from './medicoes';
 import { lerAlertas, type AlertaDaMaquina } from './alertas';
@@ -121,6 +123,9 @@ export interface ArmazemDeUso {
   diasComCaminho?(orgId: string): Promise<{ maquinaId: string; dia: string }[]>;
   /** Marca os fechamentos que ainda dá para refazer (últimos 45 dias) para a busca do passado RELER, sem apagar nada. */
   refazer?(orgId: string): Promise<void>;
+  /** A marca dos talhões e larguras com que os dias passados foram refeitos pela última vez (ver `MarcaDoRefeito`). Nulo = nunca. */
+  marcaDoRefeito?(orgId: string): Promise<MarcaDoRefeito | null>;
+  guardarMarcaDoRefeito?(orgId: string, marca: MarcaDoRefeito): Promise<void>;
   /** Apaga os fechamentos da fazenda, para serem refeitos (os talhões mudaram). */
   limpar?(orgId: string): Promise<void>;
 }
@@ -203,6 +208,11 @@ export interface DeereConfig {
    * o sensor do tanque não bate com o monitor, e número de combustível que não é exato não entra no relatório.
    */
   combustivelPeloTanque?: boolean;
+  /**
+   * Faz as contas de `refazerPeloCaminho` na própria thread da API, em vez de numa thread à parte. Só para testes e
+   * para comparar os dois caminhos: em produção isto prende a API enquanto calcula.
+   */
+  contasNoProcesso?: boolean;
   /** Só para testes. */
   http?: typeof fetch;
   esperar?: (ms: number) => Promise<void>;
@@ -494,6 +504,33 @@ export function areasDoCaminho(pontos: PontoDoCaminho[], talhoes: TalhaoExterno[
   const foraHa = (metrosFora * larguraGeral) / 10_000;
   const um = (v: number) => Math.round(v * 10) / 10;
   return { totalHa: um(dentroHa + foraHa), dentroHa: um(dentroHa), foraHa: um(foraHa) };
+}
+
+/** O que `refazerPeloCaminho` recalcula de um dia: só o que depende dos talhões e das larguras. */
+export interface ContasDoCaminhoGuardado {
+  areaHa: number;
+  areaForaHa: number;
+  porTalhao: { talhaoId: string | null; nome: string; andandoH: number; paradoH: number }[];
+  /** Hectares de cada turno que tem caminho (as horas do turno não saem daqui). */
+  areaPorTurno: [TurnoDoUso, number][];
+  cobertura: CoberturaDoTalhao[];
+}
+
+/**
+ * As contas de um dia a partir do caminho GUARDADO (`densificarCaminho` e depois hectares, tempo por talhão, hectares
+ * por turno e cobertura). Função pura e pesada (a grade de cobertura): `refazerPeloCaminho` a chama numa thread à
+ * parte (`refazer-trabalhador.ts`), nunca na thread que atende a API.
+ */
+export function contasDoCaminhoGuardado(trechos: TrechoDoCaminho[], talhoes: TalhaoExterno[], larguras: Map<string, number>, larguraDaMaquina?: number | null): ContasDoCaminhoGuardado {
+  const pontos = densificarCaminho(trechos);
+  const area = areasDoCaminho(pontos, talhoes, larguras, larguraDaMaquina);
+  return {
+    areaHa: area.totalHa,
+    areaForaHa: area.foraHa,
+    porTalhao: tempoNosTalhoes(pontos, talhoes),
+    areaPorTurno: usoPorTurno(pontos, talhoes, larguras, larguraDaMaquina).map((t) => [t.turno, t.areaHa]),
+    cobertura: coberturaDoCaminho(pontos, talhoes, larguras, larguraDaMaquina),
+  };
 }
 
 /** Só o total (dentro + fora dos talhões). */
@@ -1170,7 +1207,7 @@ export class DeereProvedor implements ProvedorMaquinas {
    * servidor. Dia em que a máquina nem ligou é fechado zerado, sem consultar. Hoje nunca entra (ainda está aberto).
    */
   private readonly refazerEm = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly refazendo = new Map<string, { deNovo: boolean }>();
+  private readonly refazendo = new Map<string, { comecou: boolean; deNovo: boolean }>();
 
   /**
    * Os talhões (ou uma largura) mudaram: daqui a 15 s, refaz as contas dos dias passados com o caminho GUARDADO. A
@@ -1189,55 +1226,91 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
-   * Refaz, para todo dia que tem o caminho guardado (de qualquer idade, não só os 45 dias que a John Deere devolve), o
+   * Refaz, para os dias que têm o caminho guardado (de qualquer idade, não só os 45 dias que a John Deere devolve), o
    * que depende dos TALHÕES e das larguras: tempo em cada talhão, hectares dentro e fora, hectares por turno e o chão
-   * coberto. Não pede nada à John Deere, então termina em segundos e o talhão recém-importado já aparece com o
-   * que as máquinas fizeram nele. O que NÃO depende dos talhões (horas por estado, paradas, combustível, horas de
-   * cada turno) fica como foi fechado com o caminho inteiro. Devolve quantos dias de máquina refez.
+   * coberto. Não pede nada à John Deere. O que NÃO depende dos talhões (horas por estado, paradas, combustível, horas
+   * de cada turno) fica como foi fechado com o caminho inteiro. Devolve quantos dias de máquina refez.
+   *
+   * São contas pesadas (centenas de dias, uma grade de cobertura por talhão em cada um), então:
+   * - só roda se os talhões ou as larguras MUDARAM desde a última vez (`MarcaDoRefeito`, guardada por fazenda): subir
+   *   a API de novo, ou um aviso da John Deere que não mudou nada, não refaz nada;
+   * - mudou um talhão: só os dias cujo caminho passa perto dele (antes ou depois da mudança) são refeitos;
+   * - as contas rodam numa thread à parte (`ContasForaDoProcesso`): a API continua atendendo enquanto isso;
+   * - uma fazenda por vez no processo inteiro (`naFilaDoRefazer`).
+   * Se a lista de talhões não pôde ser lida, nada é refeito (dá erro): refazer com a lista vazia apagaria o que
+   * estava certo.
    */
   async refazerPeloCaminho(orgId: string): Promise<number> {
     const diario = this.config.diario;
     if (!diario?.diasComCaminho || !diario.caminhos) return 0;
     const emCurso = this.refazendo.get(orgId);
     if (emCurso) {
-      // Mudou de novo enquanto refazia: termina esta e roda mais uma, com os talhões de agora.
-      emCurso.deNovo = true;
+      // Mudou de novo enquanto refazia: termina esta e roda mais uma, com os talhões de agora. Se ainda está na fila
+      // (não leu os talhões), a rodada que vem já pega a mudança.
+      if (emCurso.comecou) emCurso.deNovo = true;
       return 0;
     }
-    const estado = { deNovo: false };
+    const estado = { comecou: false, deNovo: false };
     this.refazendo.set(orgId, estado);
     let refeitos = 0;
     try {
-      const [dias, talhoes, larguras, larguraPorMaquina] = await Promise.all([diario.diasComCaminho(orgId), this.listarTalhoes(orgId).catch(() => [] as TalhaoExterno[]), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
-      // Os fechamentos são lidos todos ANTES de gravar: cada gravação invalida a leitura em lote do armazém.
-      const antigos = await Promise.all(dias.map((d) => diario.buscar(orgId, d.maquinaId, d.dia).catch(() => null)));
+      refeitos = await naFilaDoRefazer(() => {
+        estado.comecou = true;
+        return this.refazerUmaFazenda(orgId, diario);
+      });
+    } finally {
+      this.refazendo.delete(orgId);
+    }
+    if (estado.deNovo) return refeitos + (await this.refazerPeloCaminho(orgId));
+    return refeitos;
+  }
+
+  /** O trabalho de `refazerPeloCaminho` para uma fazenda. Sempre dentro da fila do processo. */
+  private async refazerUmaFazenda(orgId: string, diario: ArmazemDeUso): Promise<number> {
+    if (!diario.diasComCaminho || !diario.caminhos) return 0;
+    const [talhoes, larguras, larguraPorMaquina] = await Promise.all([this.listarTalhoes(orgId), this.largurasDasPassadas(orgId), this.largurasInformadas(orgId)]);
+    const marca = marcaDoRefeito(talhoes, larguras, larguraPorMaquina);
+    const anterior = (await diario.marcaDoRefeito?.(orgId).catch(() => null)) ?? null;
+    if (anterior && anterior.versao === marca.versao && anterior.resumo === marca.resumo) return 0;
+    // Nulo = todos os dias. Senão, só os que passam perto de um talhão que entrou, saiu ou mudou.
+    const perto = oQueMudou(anterior, marca);
+    // Quanto um talhão alcança além da caixa dele: meia largura do maior implemento, e uma folga.
+    const margemM = Math.max(0, ...larguras.values(), ...larguraPorMaquina.values()) / 2 + 50;
+    const dias = await diario.diasComCaminho(orgId);
+    // Os fechamentos são lidos todos ANTES de gravar: cada gravação invalida a leitura em lote do armazém.
+    const antigos = await Promise.all(dias.map((d) => diario.buscar(orgId, d.maquinaId, d.dia).catch(() => null)));
+    const contas: ContasDosDias = this.config.contasNoProcesso
+      ? new ContasNoProcesso((trechos, largura) => contasDoCaminhoGuardado(trechos, talhoes, larguras, largura))
+      : new ContasForaDoProcesso(talhoes, larguras);
+    let refeitos = 0;
+    try {
       for (const [i, { maquinaId, dia }] of dias.entries()) {
         const antigo = antigos[i];
         if (!antigo) continue;
         const [guardado] = await diario.caminhos(orgId, maquinaId, dia, dia);
         if (!guardado || guardado.trechos.length === 0) continue;
-        const pontos = densificarCaminho(guardado.trechos);
-        const largura = larguraPorMaquina.get(maquinaId);
-        const area = areasDoCaminho(pontos, talhoes, larguras, largura);
-        const areaDoTurno = new Map(usoPorTurno(pontos, talhoes, larguras, largura).map((t) => [t.turno, t.areaHa]));
+        if (perto && !passaPerto(guardado.trechos, perto, margemM)) continue;
+        const doDia = await contas.calcular(guardado.trechos, larguraPorMaquina.get(maquinaId));
+        const areaDoTurno = new Map(doDia.areaPorTurno);
         await diario.guardar(orgId, maquinaId, dia, {
           ...antigo,
-          areaHa: area.totalHa,
-          areaForaHa: area.foraHa,
-          porTalhao: tempoNosTalhoes(pontos, talhoes),
+          areaHa: doDia.areaHa,
+          areaForaHa: doDia.areaForaHa,
+          porTalhao: doDia.porTalhao,
           // As horas de cada turno ficam; só a área dele muda. Dia marcado para reler (turnos nulos) continua marcado.
           porTurno: antigo.porTurno ? antigo.porTurno.map((t) => ({ ...t, areaHa: areaDoTurno.get(t.turno) ?? t.areaHa })) : antigo.porTurno,
-          cobertura: coberturaDoCaminho(pontos, talhoes, larguras, largura),
+          cobertura: doDia.cobertura,
         });
         refeitos++;
       }
-      // As contas de hoje e o que estava guardado em memória também valem para os talhões de antes.
-      this.refazerContasDeHoje(orgId);
-      this.config.registrar?.(`talhões ou larguras mudaram: ${refeitos} dia(s) de máquina refeitos pelo caminho guardado, sem consultar a John Deere`);
     } finally {
-      this.refazendo.delete(orgId);
+      await contas.fechar().catch(() => undefined);
     }
-    if (estado.deNovo) return refeitos + (await this.refazerPeloCaminho(orgId));
+    // As contas de hoje e o que estava guardado em memória também valem para os talhões de antes.
+    this.refazerContasDeHoje(orgId);
+    // Só agora, com todos os dias gravados: se a API cair no meio, a marca antiga fica e a próxima subida refaz.
+    await diario.guardarMarcaDoRefeito?.(orgId, marca).catch((e) => this.config.registrar?.(`marca dos dias refeitos não foi gravada (a próxima subida refaz de novo): ${e instanceof Error ? e.message : String(e)}`));
+    this.config.registrar?.(`talhões ou larguras mudaram: ${refeitos} de ${dias.length} dia(s) de máquina refeitos pelo caminho guardado${perto ? ' (só os que passam perto do que mudou)' : ''}, sem consultar a John Deere`);
     return refeitos;
   }
 

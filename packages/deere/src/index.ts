@@ -13,5 +13,7 @@ export * from './medicoes-analise';
 export * from './alertas';
 export * from './cobertura';
 export * from './caminho';
+export * from './marca-do-refeito';
+export * from './refazer-fila';
 export * from './shapefile';
 export * from './dxf';

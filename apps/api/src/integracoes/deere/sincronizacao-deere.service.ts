@@ -110,7 +110,11 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
     }
   }
 
-  /** Fazendas que já tiveram os dias passados conferidos com os talhões de agora, desde que esta API subiu. */
+  /**
+   * Fazendas que já tiveram os dias passados conferidos com os talhões de agora, desde que esta API subiu. Conferir é
+   * barato: o provedor só refaz as contas se os talhões ou as larguras mudaram desde a última vez (marca guardada no
+   * banco), e aí faz numa thread à parte, uma fazenda por vez.
+   */
   private readonly passadoConferido = new Set<string>();
 
   async sincronizar(orgId: string): Promise<void> {
@@ -118,12 +122,17 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
       await this.garantirAvisos(orgId);
       // Primeiro o que as telas pedem ao abrir (rápido); depois os exports (lentos).
       await this.provedor.aquecer?.(orgId).catch((e: unknown) => this.log.warn(`Fazenda ${orgId} (aquecer): ${e instanceof Error ? e.message : String(e)}`));
-      // Uma vez por subida: os dias com caminho guardado são refeitos com os talhões que existem AGORA (os que foram
-      // importados antes desta versão, ou enquanto a API estava fora, entram sem ninguém precisar mexer neles).
+      // Uma vez por subida: se os talhões ou as larguras mudaram enquanto a API estava fora (ou nunca foram
+      // conferidos), os dias com caminho guardado são refeitos com os de AGORA. Nada mudou: não refaz nada.
       if (!this.passadoConferido.has(orgId)) {
-        this.passadoConferido.add(orgId);
-        const refeitos = await this.provedor.refazerPeloCaminho?.(orgId).catch(() => 0);
-        if (refeitos) this.log.log(`Fazenda ${orgId}: ${refeitos} dia(s) de máquina conferidos com os talhões de agora, pelo caminho guardado`);
+        try {
+          const refeitos = await this.provedor.refazerPeloCaminho?.(orgId);
+          this.passadoConferido.add(orgId);
+          if (refeitos) this.log.log(`Fazenda ${orgId}: ${refeitos} dia(s) de máquina conferidos com os talhões de agora, pelo caminho guardado`);
+        } catch (e) {
+          // Fica para a próxima rodada (ex.: a John Deere não devolveu os talhões agora).
+          this.log.warn(`Fazenda ${orgId} (dias passados): ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
       const r = await this.provedor.sincronizar?.(orgId);
       if (r) this.log.log(`Fazenda ${orgId}: ${r.lidas} lidas, ${r.esperando} esperando, ${r.falhas} falhas`);
