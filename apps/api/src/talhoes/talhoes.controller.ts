@@ -1,9 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { AgruparTalhoesSchema, EditarTalhaoSchema, NovoTalhaoSchema, PedidoDeApagarTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { TalhoesService } from './talhoes.service.js';
+
+/** O corpo de `POST /talhoes/apagar`: até 200 talhões por pedido. */
+export const ApagarTalhoesSchema = z.object({ ids: z.array(IdSchema).min(1).max(200), naDeere: z.boolean().optional() });
 
 @Controller('talhoes')
 export class TalhoesController {
@@ -63,6 +66,17 @@ export class TalhoesController {
   @HttpCode(200)
   agrupar(@OrgAtual() orgId: string, @Body(new ZodPipe(AgruparTalhoesSchema)) dados: z.output<typeof AgruparTalhoesSchema>): Promise<{ mudados: number }> {
     return this.talhoes.agrupar(orgId, dados.ids, dados.grupo);
+  }
+
+  /**
+   * Apaga vários talhões num pedido só (o mesmo que `DELETE /talhoes/:id` para cada um, na ordem). Responde 200 com o
+   * resultado de CADA talhão: um que falha não impede os outros. `naDeere: true` = apagar também da conta John Deere.
+   */
+  @SoAdmin()
+  @Post('apagar')
+  @HttpCode(200)
+  apagarVarios(@OrgAtual() orgId: string, @Body(new ZodPipe(ApagarTalhoesSchema)) dados: z.output<typeof ApagarTalhoesSchema>) {
+    return this.talhoes.apagarVarios(orgId, dados.ids, dados.naDeere === true);
   }
 
   @Get('deere')

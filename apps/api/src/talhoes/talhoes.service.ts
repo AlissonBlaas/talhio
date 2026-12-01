@@ -422,6 +422,23 @@ export class TalhoesService {
     return resultado;
   }
 
+  /**
+   * Apaga vários talhões, um depois do outro (a John Deere recebe uma exclusão por vez), e devolve o que aconteceu com
+   * cada um. O que falha não interrompe os demais: a tela mostra quais ficaram.
+   */
+  async apagarVarios(orgId: string, ids: string[], naDeere: boolean): Promise<{ resultados: ({ id: string; apagado: true; naDeere: TalhaoApagado['naDeere'] } | { id: string; apagado: false; codigo: string; mensagem: string })[] }> {
+    const resultados: Awaited<ReturnType<TalhoesService['apagarVarios']>>['resultados'] = [];
+    for (const id of [...new Set(ids)]) {
+      try {
+        resultados.push({ id, apagado: true, naDeere: (await this.apagar(orgId, id, naDeere)).naDeere });
+      } catch (erro) {
+        const corpo = (erro as { getResponse?: () => unknown }).getResponse?.() as { codigo?: string; mensagem?: string } | undefined;
+        resultados.push({ id, apagado: false, codigo: corpo?.codigo ?? 'ERRO', mensagem: corpo?.mensagem ?? 'Não foi possível apagar este talhão.' });
+      }
+    }
+    return { resultados };
+  }
+
   private async apagarDeVez(orgId: string, id: string, naDeere: boolean): Promise<TalhaoApagado> {
     if (!(await this.repositorio.buscar(orgId, id))) return this.apagarDeFora(orgId, id, naDeere);
     const { deereId } = await this.doApp(orgId, id);

@@ -495,13 +495,15 @@ describe('DeereProvedor: escrita', () => {
     expect(vazio.escritas[1]!.corpo.name).toBe('Várzea Nova');
   });
 
-  it('apagar um talhão da conta: DELETE e nada mais; já apagado conta como feito; recusa sobe o erro, sem arquivar', async () => {
-    const montar = (statusAoApagar: number) => {
+  it('apagar um talhão da conta: DELETE e a conferência só dele; já apagado conta como feito; recusa sobe o erro, sem arquivar', async () => {
+    const montar = (statusAoApagar: number, continuaLa = false) => {
       const escritas: string[] = [];
       const http = (async (url: string, init?: RequestInit) => {
         const metodo = init?.method ?? 'GET';
         if (metodo !== 'GET') escritas.push(`${metodo} ${url}`);
         if (metodo === 'DELETE') return new Response(statusAoApagar === 204 ? null : '{}', { status: statusAoApagar });
+        // A conferência depois do DELETE: o talhão não responde mais (404), a não ser que a John Deere não o tenha apagado.
+        if (url === `${BASE}/organizations/111/fields/F7`) return continuaLa ? new Response(JSON.stringify({ id: 'F7', name: 'Várzea' }), { status: 200 }) : new Response('{}', { status: 404 });
         return new Response(JSON.stringify({ values: [] }), { status: 200 });
       }) as unknown as typeof fetch;
       const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined });
@@ -512,6 +514,8 @@ describe('DeereProvedor: escrita', () => {
       await ok.provedor.apagarTalhao('org', 'F7');
       expect(ok.escritas).toEqual([`DELETE ${BASE}/organizations/111/fields/F7`]);
     }
+    // A John Deere disse que apagou (ou que não achou), mas o talhão continua respondendo: é erro, não "apagado".
+    for (const status of [204, 404]) await expect(montar(status, true).provedor.apagarTalhao('org', 'F7')).rejects.toMatchObject({ codigo: 'DEERE_ERRO', status: 409 });
     for (const status of [400, 403, 409, 500]) {
       const recusou = montar(status);
       await expect(recusou.provedor.apagarTalhao('org', 'F7')).rejects.toBeInstanceOf(DeereErro);

@@ -812,6 +812,14 @@ export const OPERACOES_VALEM_MS = 12 * 60_000;
  * guardado aqui: quem decide quando a John Deere é consultada é este prazo.
  */
 export const POSICAO_ANDANDO_MS = 2_000;
+/** Depois de uma escrita do Talhio na conta, a releitura do mapa espera isto (cada escrita nova adia de novo)... */
+export const RELER_MAPA_DEPOIS_MS = 8_000;
+/** ...mas sai no máximo isto depois da primeira escrita da sequência. */
+export const RELER_MAPA_NO_MAXIMO_MS = 60_000;
+/** Por quanto tempo um talhão que o Talhio tirou da conta é ignorado se a John Deere ainda o devolver na lista. */
+const TIRADO_VALE_MS = 10 * 60_000;
+/** Talhões ou larguras mudaram: os dias passados são refeitos depois deste tempo sem mudança nova (eram 15 s, e quem apagava talhões um a um disparava o recálculo no meio). */
+export const REFAZER_DEPOIS_MS = 45_000;
 /** Quanto um pedido do app espera pela PRIMEIRA leitura de uma máquina (posição, estado, horímetro) antes de seguir sem ela. */
 export const PRIMEIRA_LEITURA_MS = 2_000;
 /** Posição da máquina parada com rastro recente (parou agora, manobra, espera). */
@@ -1009,7 +1017,29 @@ export class DeereProvedor implements ProvedorMaquinas {
    * Cada importação substitui a anterior. Para gravar na Deere existe `enviarFazendaParaDeere`, que ninguém chama sozinho.
    */
   async importarFazenda(orgId: string, fazenda: FazendaImportada, opcoes: { aoSubir?: boolean } = {}): Promise<void> {
+    const anterior = this.importadas.get(orgId);
     this.importadas.set(orgId, fazenda);
+    if (!opcoes.aoSubir && this.ultimos.has(`talhoes/${orgId}`)) {
+      // Com a fazenda já em memória (importar de novo, apagar um talhão de arquivo): a lista guardada é refeita NO
+      // LUGAR com a mesma regra de `listarTalhoes` (os da John Deere ficam; os do arquivo entram se não houver um de
+      // lá com o mesmo nome), as linhas do arquivo antigo dão lugar às do novo, e a John Deere é relida por trás.
+      await (this.config.diario?.refazer ?? this.config.diario?.limpar)?.call(this.config.diario, orgId).catch(() => undefined);
+      this.agendarRefazerPeloCaminho(orgId);
+      const linhas = this.ultimos.get(`linhas/${orgId}`) as LinhaExterna[] | undefined;
+      if (linhas) {
+        const antigas = new Set((anterior?.linhas ?? []).map((l) => l.id));
+        const novas = [...linhas.filter((l) => !antigas.has(l.id)), ...fazenda.linhas];
+        this.ultimos.set(`linhas/${orgId}`, novas);
+        this.guardados.set(`linhas/${orgId}`, { ate: Date.now() + MAPA_VALE_MS, dado: Promise.resolve(novas), pronto: true });
+        this.lembrar(orgId, `g:linhas/${orgId}`, novas);
+      }
+      this.talhoesMudaram(orgId, (lista) => {
+        const daDeere = lista.filter((t) => !t.deArquivo);
+        const nomes = new Set(daDeere.map((t) => t.nome.trim().toLowerCase()));
+        return [...daDeere, ...fazenda.talhoes.filter((t) => !nomes.has(t.nome.trim().toLowerCase())).map((t) => ({ ...t, deArquivo: true }))];
+      });
+      return;
+    }
     // Talhões novos mudam o "dentro ou fora" e os hectares dos dias já fechados: eles são refeitos na próxima busca.
     // Ao subir o servidor a fazenda só está sendo devolvida à memória, nada mudou.
     if (!opcoes.aoSubir) {
@@ -1092,10 +1122,66 @@ export class DeereProvedor implements ProvedorMaquinas {
     return id;
   }
 
-  /** Depois de escrever num talhão da conta: a próxima leitura busca de novo na Deere em vez de devolver a lista guardada. */
-  private talhoesMudaram(orgId: string): void {
-    this.guardados.delete(`talhoes/${orgId}`);
-    this.ultimos.delete(`talhoes/${orgId}`);
+  /** Talhões que o Talhio acabou de tirar da conta (apagados ou arquivados), por "orgId/id", e até quando lembrar disso. */
+  private readonly tiradosHaPouco = new Map<string, number>();
+  private readonly relerMapaEm = new Map<string, { relogio: ReturnType<typeof setTimeout>; desde: number }>();
+
+  /**
+   * Depois de uma ESCRITA do próprio Talhio (apagar, arquivar, editar, criar, importar): a lista de talhões guardada é
+   * corrigida NO LUGAR com `editar` (quem lê em seguida já vê o resultado, sem esperar ninguém) e a releitura da John
+   * Deere fica para daqui a pouco, por trás, uma só para todas as escritas em sequência (`RELER_MAPA_DEPOIS_MS`).
+   * Antes, cada escrita jogava a lista fora: o pedido seguinte (e todos os que precisam dos talhões) esperava a
+   * releitura inteira da fazenda, e apagar vinte talhões em sequência deixava o app parado por minutos.
+   */
+  private talhoesMudaram(orgId: string, editar?: (lista: TalhaoExterno[]) => TalhaoExterno[]): void {
+    const chave = `talhoes/${orgId}`;
+    const atual = this.ultimos.get(chave) as TalhaoExterno[] | undefined;
+    if (atual && editar) {
+      const nova = editar(atual);
+      this.ultimos.set(chave, nova);
+      // A leitura em curso (se houver) deixa de ser a corrente: o resultado dela, de antes da escrita, é descartado.
+      this.guardados.set(chave, { ate: Date.now() + MAPA_VALE_MS, dado: Promise.resolve(nova), pronto: true });
+      this.lembrar(orgId, `g:${chave}`, nova);
+    } else if (!atual) this.guardados.delete(chave);
+    this.refazerContasDeHoje(orgId);
+    this.relerMapaDepois(orgId);
+  }
+
+  /** Marca a releitura do mapa na John Deere para daqui a pouco, por trás. Escritas em sequência viram uma releitura só. */
+  private relerMapaDepois(orgId: string): void {
+    const marcada = this.relerMapaEm.get(orgId);
+    if (marcada) clearTimeout(marcada.relogio);
+    const desde = marcada?.desde ?? Date.now();
+    // Cada escrita adia a releitura, mas não para sempre: no máximo `RELER_MAPA_NO_MAXIMO_MS` depois da primeira.
+    const espera = Math.max(0, Math.min(RELER_MAPA_DEPOIS_MS, desde + RELER_MAPA_NO_MAXIMO_MS - Date.now()));
+    const relogio = setTimeout(() => {
+      this.relerMapaEm.delete(orgId);
+      // Os valores de antes continuam servindo às telas enquanto a leitura nova não chega.
+      for (const chave of [`talhoes/${orgId}`, `campos/${orgId}`, `linhas/${orgId}`, `larguras/${orgId}`, `resumo/${orgId}`]) this.guardados.delete(chave);
+      void this.listarTalhoes(orgId).catch(() => undefined);
+    }, espera);
+    (relogio as { unref?: () => void }).unref?.();
+    this.relerMapaEm.set(orgId, { relogio, desde });
+  }
+
+  /** O talhão saiu da conta (apagado ou arquivado): sai de tudo o que está guardado, na hora, e não volta com a releitura. */
+  private talhaoSaiu(orgId: string, deereId: string): void {
+    this.tiradosHaPouco.set(`${orgId}/${deereId}`, Date.now() + TIRADO_VALE_MS);
+    const campos = this.ultimos.get(`campos/${orgId}`) as { id: string }[] | undefined;
+    if (campos) {
+      const semEle = campos.filter((c) => c.id !== deereId);
+      this.ultimos.set(`campos/${orgId}`, semEle);
+      this.guardados.set(`campos/${orgId}`, { ate: Date.now() + MAPA_VALE_MS, dado: Promise.resolve(semEle), pronto: true });
+    }
+    const linhas = this.ultimos.get(`linhas/${orgId}`) as LinhaExterna[] | undefined;
+    if (linhas?.some((l) => l.talhaoId === deereId)) {
+      const semAsDele = linhas.filter((l) => l.talhaoId !== deereId);
+      this.ultimos.set(`linhas/${orgId}`, semAsDele);
+      this.guardados.set(`linhas/${orgId}`, { ate: Date.now() + MAPA_VALE_MS, dado: Promise.resolve(semAsDele), pronto: true });
+    }
+    for (const mapa of [this.cacheOperacoes, this.ultimasOperacoes, this.orgDoCampo]) mapa.delete(`${orgId}/${deereId}`);
+    this.config.memoria?.apagar(orgId, [`o:${deereId}`]);
+    this.talhoesMudaram(orgId, (lista) => lista.filter((t) => t.id !== deereId));
   }
 
   /**
@@ -1134,7 +1220,8 @@ export class DeereProvedor implements ProvedorMaquinas {
       const agora = new Date().toISOString().slice(0, 16).replace('T', ' ');
       await this.cliente.criar(orgId, `${campo}/boundaries`, contornoParaEnviar(vivos.length > 0 ? `${talhao.nome} ${agora}` : talhao.nome, talhao.contorno));
     }
-    this.talhoesMudaram(orgId);
+    // O nome e o desenho novos já valem no que está guardado (a área exata vem com a releitura, por trás).
+    this.talhoesMudaram(orgId, (lista) => lista.map((t) => (t.id === deereId ? { ...t, nome: talhao.nome, contorno: talhao.contorno } : t)));
   }
 
   /**
@@ -1143,14 +1230,27 @@ export class DeereProvedor implements ProvedorMaquinas {
    * documentação de Fields; NÃO testado na conta real.
    */
   async apagarTalhao(orgId: string, deereId: string): Promise<void> {
-    const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
+    const principal = await this.config.obterOrganizacao(orgId);
+    const org = encodeURIComponent(principal);
+    // Onde o talhão está de verdade (pode ser outra organização da conta), anotado antes de ele sair do que está guardado.
+    const ondeEsta = encodeURIComponent(this.orgDoCampo.get(`${orgId}/${deereId}`) ?? principal);
     try {
       await this.cliente.apagar(orgId, `/organizations/${org}/fields/${encodeURIComponent(deereId)}`);
       this.config.registrar?.(`talhão ${deereId}: apagado da conta`);
     } catch (erro) {
       if (!(erro instanceof DeereErro) || erro.status !== 404) throw erro;
     }
-    this.talhoesMudaram(orgId);
+    // Confere em vez de confiar, e só ESTE talhão (uma consulta; antes, quem chamava relia a fazenda inteira): se ele
+    // ainda responde (é de outra organização da conta, ou a John Deere não apagou), o talhão continua lá e isto é erro.
+    let continuaLa = false;
+    try {
+      await this.cliente.obter<CampoDeere>(orgId, `/organizations/${ondeEsta}/fields/${encodeURIComponent(deereId)}`);
+      continuaLa = true;
+    } catch {
+      // 404 = saiu. Qualquer outra falha da conferência não desfaz o que o DELETE já disse.
+    }
+    if (continuaLa) throw new DeereErro('DEERE_ERRO', 'A John Deere não apagou este talhão.', 409, `/organizations/${ondeEsta}/fields/${deereId}`);
+    this.talhaoSaiu(orgId, deereId);
   }
 
   /**
@@ -1165,7 +1265,12 @@ export class DeereProvedor implements ProvedorMaquinas {
     const cliente = await this.nomeDaFazenda(orgId).catch(() => 'Fazenda');
     await this.cliente.atualizar(orgId, campo, campoParaEnviar(atual.name?.trim() || `Talhão ${deereId}`, cliente, arquivado));
     this.config.registrar?.(`talhão ${deereId}: ${arquivado ? 'arquivado' : 'desarquivado'} na conta`);
-    this.talhoesMudaram(orgId);
+    if (arquivado) this.talhaoSaiu(orgId, deereId);
+    else {
+      // Voltou: deixa de ser ignorado, e aparece com a releitura que vem por trás.
+      this.tiradosHaPouco.delete(`${orgId}/${deereId}`);
+      this.talhoesMudaram(orgId);
+    }
   }
 
   /**
@@ -1664,7 +1769,7 @@ export class DeereProvedor implements ProvedorMaquinas {
   private readonly refazendo = new Map<string, { comecou: boolean; deNovo: boolean }>();
 
   /**
-   * Os talhões (ou uma largura) mudaram: daqui a 15 s, refaz as contas dos dias passados com o caminho GUARDADO. A
+   * Os talhões (ou uma largura) mudaram: daqui a 45 s (`REFAZER_DEPOIS_MS`), refaz as contas dos dias passados com o caminho GUARDADO. A
    * espera junta as mudanças em sequência (quem importa cem talhões dispara isto cem vezes) numa conta só.
    */
   private agendarRefazerPeloCaminho(orgId: string): void {
@@ -1674,7 +1779,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     const relogio = setTimeout(() => {
       this.refazerEm.delete(orgId);
       void this.refazerPeloCaminho(orgId).catch((e) => this.config.registrar?.(`refazer pelo caminho guardado falhou: ${e instanceof Error ? e.message : String(e)}`));
-    }, 15_000);
+    }, REFAZER_DEPOIS_MS);
     (relogio as { unref?: () => void }).unref?.();
     this.refazerEm.set(orgId, relogio);
   }
@@ -2252,6 +2357,10 @@ export class DeereProvedor implements ProvedorMaquinas {
       const nomes = new Set(todos.map((t) => t.nome.trim().toLowerCase()));
       for (const t of importados) if (!nomes.has(t.nome.trim().toLowerCase())) todos.push({ ...t, deArquivo: true });
       this.lembrar(orgId, 'd:orgDoCampo', this.daFazenda(this.orgDoCampo, orgId));
+      // O que o Talhio acabou de apagar ou arquivar não volta, mesmo que a John Deere ainda o devolva por uns minutos.
+      const agora = Date.now();
+      for (const [chave, ate] of this.tiradosHaPouco) if (ate < agora) this.tiradosHaPouco.delete(chave);
+      if (this.tiradosHaPouco.size > 0) return todos.filter((t) => !this.tiradosHaPouco.has(`${orgId}/${t.id}`));
       return todos;
     });
   }
@@ -2410,13 +2519,16 @@ export class DeereProvedor implements ProvedorMaquinas {
     const dado = buscar()
       .then((valor) => {
         entrada.pronto = true;
+        // Só a leitura que ainda é a CORRENTE grava o resultado: a que começou antes de uma escrita local (um talhão
+        // apagado, por exemplo) traria de volta o que acabou de sair.
+        if (this.guardados.get(chave) !== entrada) return valor;
         this.ultimos.set(chave, valor);
         const [tipo, orgId] = chave.split('/');
         if (orgId && LEMBRADOS.has(tipo ?? '')) this.lembrar(orgId, `g:${chave}`, valor);
         return valor;
       })
       .catch((e) => {
-        this.guardados.delete(chave);
+        if (this.guardados.get(chave) === entrada) this.guardados.delete(chave);
         throw e;
       });
     entrada.dado = dado;
