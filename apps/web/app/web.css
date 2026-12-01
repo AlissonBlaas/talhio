@@ -1161,10 +1161,10 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* O topo verde vai de ponta a ponta; o conteúdo embaixo tem largura de leitura. */
+/* O topo verde e o conteúdo vão de ponta a ponta: em monitor grande a tela cresce junto com a janela (menu + conteúdo),
+   sem teto de largura. Só as telas de formulário (`tela--estreita`) guardam a largura de leitura. */
 .tela > :not(.tela__topo) {
   width: 100%;
-  max-width: 1280px;
 }
 .tela--estreita {
   max-width: none;
