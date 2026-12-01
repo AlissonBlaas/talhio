@@ -85,6 +85,11 @@ const EnvSchema = z.object({
   LOG_DEERE: z.enum(['0', '1']).default('1'),
   LOG_DEERE_DETALHE: z.enum(['0', '1']).default('0'),
   /**
+   * Teto de chamadas à John Deere por fazenda e por hora (padrão 40000, umas 3 vezes o gasto de uma fazenda de 30
+   * tratores com gente olhando). Perto dele, o que não é ao vivo espera; passou, sai um aviso no log. Ninguém recebe erro.
+   */
+  DEERE_CHAMADAS_POR_HORA: z.coerce.number().int().min(100).optional(),
+  /**
    * Log do canal ao vivo. Por padrão é ENXUTO: um resumo a cada 10 min (quantos envios, tempo de leitura) e a rodada
    * que passou de 3 s. LOG_AO_VIVO_DETALHE=1 volta a registrar cada envio com uma linha por máquina, para depurar.
    */
@@ -150,6 +155,7 @@ export interface Config {
   atrasDeProxy: boolean;
   logDeere: boolean;
   logDeereDetalhe: boolean;
+  deereChamadasPorHora: number | null;
   logAoVivoDetalhe: boolean;
   deereMedicoes: boolean;
   pushAlertas: boolean;
@@ -231,6 +237,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
     atrasDeProxy: r.data.ATRAS_DE_PROXY === '1',
     logDeere: r.data.LOG_DEERE === '1',
     logDeereDetalhe: r.data.LOG_DEERE_DETALHE === '1',
+    deereChamadasPorHora: r.data.DEERE_CHAMADAS_POR_HORA ?? null,
     logAoVivoDetalhe: r.data.LOG_AO_VIVO_DETALHE === '1',
     deereMedicoes: r.data.DEERE_MEDICOES === '1',
     pushAlertas: r.data.PUSH_ALERTAS === '1',

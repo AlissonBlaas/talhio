@@ -11,6 +11,12 @@ import { PerguntaSchema, RespostaSchema } from './assistente';
 export const QuadroDoAppSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('auth'), token: z.string().min(1).max(4000) }),
   z.object({ tipo: z.literal('chat'), id: z.string().min(1).max(64), pergunta: PerguntaSchema }),
+  /**
+   * Opcional: quais máquinas estão na tela de quem está com o app aberto (o mapa aproximado, a ficha de uma máquina).
+   * Só essas são lidas no ritmo ao vivo; as outras, no ritmo de fundo. `null` = todas (é o que vale para o app que
+   * nunca manda este quadro). Mande de novo sempre que a tela mudar.
+   */
+  z.object({ tipo: z.literal('tela'), maquinaIds: z.array(z.string().min(1).max(64)).max(500).nullable() }),
 ]);
 export type QuadroDoApp = z.input<typeof QuadroDoAppSchema>;
 

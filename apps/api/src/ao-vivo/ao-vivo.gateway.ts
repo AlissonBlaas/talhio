@@ -1,11 +1,13 @@
 import type { Server as ServidorHttp } from 'node:http';
-import { Inject, Injectable, Logger, type BeforeApplicationShutdown, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type BeforeApplicationShutdown, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { FECHAMENTO_NAO_AUTENTICADO, QuadroDoAppSchema, type QuadroDoServidor } from '@talhio/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { AssistenteService } from '../assistente/assistente.service.js';
 import { CONFIG, type Config } from '../core/config.js';
 import { TokenService, type DadosDoToken } from '../auth/token.service.js';
+import type { ProvedorMaquinas } from '@talhio/deere';
+import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 
 export const CAMINHO_AO_VIVO = '/v1/ao-vivo';
@@ -60,6 +62,8 @@ interface Cliente {
   vivo: boolean;
   pergunta: boolean;
   perguntas: number[];
+  /** As máquinas na tela deste app (quadro `tela`); nulo = todas (é o caso do app que não manda o quadro). */
+  naTela: string[] | null;
   /** Os quadros de um cliente são tratados um de cada vez, na ordem em que chegaram (o login vale para o quadro seguinte). */
   fila: Promise<void>;
 }
@@ -91,6 +95,7 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
     @Inject(MaquinasService) private readonly maquinas: MaquinasService,
     @Inject(AssistenteService) private readonly assistente: AssistenteService,
     @Inject(CONFIG) private readonly config: Config,
+    @Optional() @Inject(PROVEDOR_MAQUINAS) private readonly provedor?: ProvedorMaquinas,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -145,7 +150,7 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
   }
 
   private aceitar(socket: WebSocket): void {
-    const cliente: Cliente = { socket, dados: null, vivo: true, pergunta: false, perguntas: [], fila: Promise.resolve() };
+    const cliente: Cliente = { socket, dados: null, vivo: true, pergunta: false, perguntas: [], naTela: null, fila: Promise.resolve() };
     this.clientes.add(cliente);
     this.log.log(`App conectou ao canal (${this.clientes.size} conectado(s))`);
     const prazo = setTimeout(() => {
@@ -192,6 +197,11 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
     }
 
     if (!cliente.dados) return cliente.socket.close(FECHAMENTO_NAO_AUTENTICADO, 'Faça login primeiro');
+    if (q.tipo === 'tela') {
+      // O que está na tela deste app: só essas máquinas ficam no ritmo ao vivo (vale a partir da próxima rodada).
+      cliente.naTela = q.maquinaIds;
+      return;
+    }
     await this.perguntar(cliente, cliente.dados, q.id, q.pergunta);
   }
 
@@ -231,6 +241,8 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
         [...fazendas].map(async (orgId) => {
           try {
             const inicio = Date.now();
+            // Há gente olhando esta fazenda: as máquinas dela (ou só as que estão na tela de alguém) vão no ritmo ao vivo.
+            this.provedor?.alguemOlhando?.(orgId, this.naTelaDa(orgId));
             const maquinas = await this.maquinas.listar(orgId);
             const assinatura = JSON.stringify(maquinas);
             const mudou = this.ultimo.get(orgId) !== assinatura;
@@ -258,6 +270,17 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
     } finally {
       this.rodando = false;
     }
+  }
+
+  /** As máquinas na tela de quem está conectado na fazenda: a união das telas, ou nulo (todas) se algum app não disse a dele. */
+  private naTelaDa(orgId: string): string[] | null {
+    const juntas = new Set<string>();
+    for (const c of this.clientes) {
+      if (c.dados?.orgId !== orgId) continue;
+      if (c.naTela === null) return null;
+      for (const id of c.naTela) juntas.add(id);
+    }
+    return [...juntas];
   }
 
   /** Quem não responde à batida é derrubado (celular que saiu da rede sem avisar). */

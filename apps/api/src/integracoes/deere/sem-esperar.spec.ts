@@ -26,7 +26,22 @@ function deere(responder: (url: string) => Resposta | undefined, extras: Partial
   }) as unknown as typeof fetch;
   const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, ...extras });
   const quantas = (trecho: string) => pedidos.filter((u) => u.includes(trecho)).length;
+  comPlateia(provedor);
   return { provedor, pedidos, quantas };
+}
+/**
+ * Estes testes são do ritmo AO VIVO: cada pedido chega como se viesse de alguém com o app aberto (é o que o canal ao
+ * vivo e a web fazem: `alguemOlhando`). O ritmo sem ninguém olhando é testado em plateia-e-teto.spec.ts.
+ */
+function comPlateia(provedor: DeereProvedor): void {
+  const p = provedor as unknown as Record<string, (orgId: string, ...resto: unknown[]) => unknown>;
+  for (const metodo of ['ultimaPosicao', 'medicoes', 'rastroDeHoje', 'atividadeNoDia', 'atividadeDoDia']) {
+    const original = p[metodo]!.bind(provedor);
+    p[metodo] = (orgId, ...resto) => {
+      provedor.alguemOlhando(orgId);
+      return original(orgId, ...resto);
+    };
+  }
 }
 const ponto = (quando: number, kmh = 0) => ({ eventTimestamp: new Date(quando).toISOString(), point: { lat: -30.995, lon: -51.995 }, speed: { valueAsDouble: kmh, unit: 'km1hr-1' } });
 
@@ -302,11 +317,11 @@ describe('4. só o que é ao vivo é lido no ritmo de ao vivo', () => {
   }
   const perto = (valor: number, esperado: number, folga = 2) => expect(Math.abs(valor - esperado)).toBeLessThanOrEqual(folga);
 
-  it('máquina andando: posição a cada 5 s (eram 2 s), rastro a cada 20 s, estado a cada 30 s', async () => {
+  it('máquina andando: posição a cada 2 s, rastro a cada 20 s, estado a cada 30 s', async () => {
     const n = await dezMinutos({ vistoHa: 0, kmh: 8 });
-    // 600 s / 5 s = 120; o canal pede de 2 em 2 s, então a leitura cai no 3º pedido (6 s): 100.
-    expect(n.posicao).toBeGreaterThanOrEqual(98);
-    expect(n.posicao).toBeLessThanOrEqual(122);
+    // 600 s / 2 s = 300: o canal pede de 2 em 2 s e cada pedido já encontra o prazo vencido.
+    expect(n.posicao).toBeGreaterThanOrEqual(280);
+    expect(n.posicao).toBeLessThanOrEqual(302);
     expect(n.modem).toBe(0);
     perto(n.rastro, 30);
     perto(n.estado, 20);
@@ -470,16 +485,16 @@ describe('5. o ritmo da posição olha a IDADE do ponto, não só a velocidade',
     perto(n.modem, 20);
   });
 
-  it('andando de verdade (rastro de agora, com velocidade) continua a cada 5 s, e só com a consulta do rastro', async () => {
+  it('andando de verdade (rastro de agora, com velocidade) continua a cada 2 s, e só com a consulta do rastro', async () => {
     const n = await dezMinutos((agora) => ({ rastro: ponto(agora - 2_000, 8) }));
-    expect(n.rastro).toBeGreaterThanOrEqual(98);
-    expect(n.rastro).toBeLessThanOrEqual(122);
+    expect(n.rastro).toBeGreaterThanOrEqual(280);
+    expect(n.rastro).toBeLessThanOrEqual(302);
     expect(n.modem).toBe(0);
   });
 
-  it('em deslocamento sem rastro (só o modem, de agora e com velocidade): acompanha a cada 5 s', async () => {
+  it('em deslocamento sem rastro (só o modem, de agora e com velocidade): acompanha a cada 2 s', async () => {
     const n = await dezMinutos((agora, t0) => ({ rastro: ponto(t0 - 40 * 60_000, 0), modem: ponto(agora - 2_000, 20) }));
-    expect(n.modem).toBeGreaterThanOrEqual(98);
+    expect(n.modem).toBeGreaterThanOrEqual(280);
   });
 
   it('o resumo de 10 min diz quem mais foi lido (a máquina ou o talhão, com a rota)', () => {

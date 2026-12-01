@@ -64,6 +64,8 @@ interface Tarefa {
   conjunto: Conjunto;
   pedido: PedidoDeContas;
   compacto?: Float64Array;
+  /** Quando entrou na fila. */
+  em: number;
   resolve: (resultado: unknown) => void;
   reject: (erro: Error) => void;
 }
@@ -90,6 +92,20 @@ export class ThreadDeContas {
     private readonly ociosaMs = 5 * 60_000,
   ) {}
 
+  private maiorFila = 0;
+  private maiorEsperaMs = 0;
+  private contas = 0;
+
+  /**
+   * Desde a última vez que isto foi lido: quantas contas a thread começou, o maior tamanho da fila e a maior espera de
+   * uma conta até começar. É o que mostra se a thread de contas está dando conta (para o resumo de saúde do servidor).
+   */
+  medidas(zerar = true): { contas: number; maiorFila: number; maiorEsperaMs: number; naFilaAgora: number } {
+    const lidas = { contas: this.contas, maiorFila: this.maiorFila, maiorEsperaMs: this.maiorEsperaMs, naFilaAgora: this.espera.length };
+    if (zerar) this.contas = this.maiorFila = this.maiorEsperaMs = 0;
+    return lidas;
+  }
+
   /** Há uma thread viva agora? (testes e diagnóstico) */
   get viva(): boolean {
     return this.thread !== null;
@@ -98,7 +114,8 @@ export class ThreadDeContas {
   /** `compacto`: os pontos do pedido como números corridos (hora, lng, lat, km/h), entregues à thread sem cópia. */
   pedir<T>(talhoes: TalhaoExterno[], larguras: Map<string, number>, pedido: PedidoDeContas, vez: VezNaThread, compacto?: Float64Array): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      this.espera.push({ ordem: ORDEM[vez], seq: this.seq++, conjunto: this.conjuntoDe(talhoes, larguras), pedido, compacto, resolve: resolve as (r: unknown) => void, reject });
+      this.espera.push({ ordem: ORDEM[vez], seq: this.seq++, conjunto: this.conjuntoDe(talhoes, larguras), pedido, compacto, em: Date.now(), resolve: resolve as (r: unknown) => void, reject });
+      this.maiorFila = Math.max(this.maiorFila, this.espera.length);
       this.seguir();
     });
   }
@@ -131,6 +148,8 @@ export class ThreadDeContas {
     }
     const tarefa = this.espera.splice(escolhida, 1)[0]!;
     this.emCurso = tarefa;
+    this.maiorEsperaMs = Math.max(this.maiorEsperaMs, Date.now() - tarefa.em);
+    this.contas++;
     const { conjunto } = tarefa;
     const novo = this.recebidos.includes(conjunto.id) ? undefined : { talhoes: conjunto.talhoes, larguras: [...conjunto.larguras] };
     const esquecer: number[] = [];

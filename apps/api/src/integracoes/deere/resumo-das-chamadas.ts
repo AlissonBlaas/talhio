@@ -1,4 +1,5 @@
-import type { ChamadaDeere } from '@talhio/deere';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { threadDeContas, type ChamadaDeere } from '@talhio/deere';
 
 /** Chamada à John Deere que passa disto é registrada mesmo tendo dado certo. */
 export const CHAMADA_LENTA_MS = 3_000;
@@ -29,6 +30,7 @@ export class ResumoDasChamadas {
   private porRota = new Map<string, number>();
   /** Por rota COM os ids (a máquina, o talhão): para o resumo dizer quem mais gastou chamadas no período. */
   private porAlvo = new Map<string, number>();
+  private porFazenda = new Map<string, number>();
   private total = 0;
   private falhas = 0;
   private lentas = 0;
@@ -50,6 +52,7 @@ export class ResumoDasChamadas {
   anotar(c: ChamadaDeere): void {
     const rota = `${c.metodo} ${rotaSemIds(c.rota)}`;
     this.total++;
+    if (c.orgId) this.porFazenda.set(c.orgId, (this.porFazenda.get(c.orgId) ?? 0) + 1);
     this.porRota.set(rota, (this.porRota.get(rota) ?? 0) + 1);
     if (rota.includes('{id}')) this.porAlvo.set(c.rota, (this.porAlvo.get(c.rota) ?? 0) + 1);
     const falhou = c.status === null || (c.status >= 400 && c.status !== 404);
@@ -77,12 +80,48 @@ export class ResumoDasChamadas {
       const campeas = [...this.porAlvo].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([alvo, n]) => `${alvo} ${n}`);
       this.registrar(
         `${this.total} chamada(s) à John Deere em ${minutos} min (${Math.round((this.total * 60) / minutos)} por hora): ${this.falhas} com falha, ${this.lentas} lenta(s), ${this.semDado} sem dado (404), ${this.naFila} esperaram mais de 1 s na nossa fila (a maior espera: ${this.maiorEspera} ms)` +
-          `${caladas ? `; ${caladas} linha(s) de falha ou lentidão não registradas` : ''}. Por rota: ${principais.join('; ')}${resto ? `; outras ${resto}` : ''}${campeas.length ? `. Quem mais foi lido: ${campeas.join('; ')}` : ''}`,
+          `${caladas ? `; ${caladas} linha(s) de falha ou lentidão não registradas` : ''}. Por rota: ${principais.join('; ')}${resto ? `; outras ${resto}` : ''}${campeas.length ? `. Quem mais foi lido: ${campeas.join('; ')}` : ''}` +
+          // Por fazenda, já em chamadas por hora (é o número que o teto DEERE_CHAMADAS_POR_HORA olha).
+          `${this.porFazenda.size ? `. Por fazenda (por hora): ${[...this.porFazenda].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([org, n]) => `${org} ${Math.round((n * 60) / minutos)}`).join('; ')}` : ''}`,
       );
     }
     this.porRota = new Map();
     this.porAlvo = new Map();
+    this.porFazenda = new Map();
     this.total = this.falhas = this.lentas = this.semDado = this.linhas = this.naFila = this.maiorEspera = 0;
     this.desde = agora;
+  }
+}
+
+/**
+ * A saúde do próprio servidor, uma linha a cada resumo (10 min): quanto o event loop atrasou (se passa de dezenas de
+ * milissegundos, alguma conta está presa na thread que atende o app), a memória do processo e como andou a thread de
+ * contas (quantas fez, o maior tamanho da fila e a maior espera de uma conta para começar).
+ */
+export class SaudeDoProcesso {
+  private readonly atraso: ReturnType<typeof monitorEventLoopDelay>;
+
+  constructor(
+    private readonly memoria: () => { rss: number; heapUsed: number } = () => process.memoryUsage(),
+    private readonly thread: () => { contas: number; maiorFila: number; maiorEsperaMs: number; naFilaAgora: number } = () => threadDeContas.medidas(),
+  ) {
+    this.atraso = monitorEventLoopDelay({ resolution: 20 });
+    this.atraso.enable();
+  }
+
+  /** A linha do período, e recomeça a medida. */
+  fechar(): string {
+    // O medidor acorda de 20 em 20 ms: o que ele mede acima disso é o atraso.
+    const ms = (ns: number) => Math.max(0, Math.round(ns / 1e6 - 20));
+    const [maximo, p99] = [ms(this.atraso.max), ms(this.atraso.percentile(99))];
+    this.atraso.reset();
+    const { rss, heapUsed } = this.memoria();
+    const t = this.thread();
+    const mb = (bytes: number) => Math.round(bytes / 1048576);
+    return `servidor: event loop atrasou no máximo ${maximo} ms (p99 ${p99} ms); memória ${mb(rss)} MB (heap ${mb(heapUsed)} MB); thread de contas: ${t.contas} conta(s), fila de até ${t.maiorFila}, maior espera ${t.maiorEsperaMs} ms`;
+  }
+
+  parar(): void {
+    this.atraso.disable();
   }
 }

@@ -1,4 +1,4 @@
-import { ClienteDeere, DeereProvedor, OPERACOES_VALEM_MS, POSICAO_ANDANDO_MS, type ChamadaDeere } from '@talhio/deere';
+import { ClienteDeere, DeereProvedor, OPERACOES_PARADAS_VALEM_MS as OPERACOES_VALEM_MS, POSICAO_ANDANDO_MS, type ChamadaDeere } from '@talhio/deere';
 import { ResumoDasChamadas } from './resumo-das-chamadas.js';
 import { FAZENDAS_POR_VEZ, SincronizacaoDeereService } from './sincronizacao-deere.service.js';
 
@@ -47,9 +47,9 @@ describe('2. as operações de campo não vencem nem são relidas em rajada', ()
     // A primeira leitura (ninguém tem lista ainda) anda de 5 em 5, como sempre.
     expect(estado.maisJuntas).toBeLessThanOrEqual(5);
 
-    // Tudo vencido (o aviso da John Deere vence todas de uma vez: é o pior caso).
+    // Tudo vencido de uma vez (um aviso para cada talhão: é o pior caso).
     estado.maisJuntas = 0;
-    provedor.operacoesMudaram('org');
+    provedor.operacoesMudaram('org', campos.map((c) => c.id));
     const inicio = performance.now();
     await provedor.sincronizar('org'); // recebe as listas anteriores na hora
     expect(performance.now() - inicio).toBeLessThan(150);
@@ -60,7 +60,7 @@ describe('2. as operações de campo não vencem nem são relidas em rajada', ()
     expect(estado.maisJuntas).toBe(2);
   });
 
-  it('cada talhão vence num momento próprio, entre 80% e 120% dos 12 min', async () => {
+  it('cada talhão vence num momento próprio, entre 80% e 120% do prazo (aqui, o longo: nenhum está em uso)', async () => {
     const { provedor, estado } = deere(0);
     let agora = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => agora);
@@ -86,7 +86,7 @@ describe('2. as operações de campo não vencem nem são relidas em rajada', ()
     await outro.sincronizar('org');
     agora = inicio + OPERACOES_VALEM_MS * 1.21;
     await outro.sincronizar('org');
-    await assentar(30);
+    for (let i = 0; i < 50 && doOutro.operacoes < TALHOES * 2; i++) await assentar(20);
     expect(doOutro.operacoes).toBe(TALHOES * 2);
   });
 
@@ -124,8 +124,8 @@ describe('2. as operações de campo não vencem nem são relidas em rajada', ()
     expect(await Promise.race([cliente.listar('org', '/depois'), assentar(500).then(() => 'travou')])).toEqual([]);
   });
 
-  it('a posição da máquina andando é conferida a cada 5 s', () => {
-    expect(POSICAO_ANDANDO_MS).toBe(5_000);
+  it('a posição da máquina andando é conferida a cada 2 s', () => {
+    expect(POSICAO_ANDANDO_MS).toBe(2_000);
   });
 });
 

@@ -1,5 +1,5 @@
 import { Global, Inject, Injectable, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { DeereProvedor, FakeProvedor, lerPastaGen4, type ProvedorMaquinas } from '@talhio/deere';
 import { CONFIG, type Config } from '../../core/config.js';
 import { DeereErroFilter } from './deere-erro.filter.js';
@@ -19,7 +19,8 @@ import { DEERE_HTTP } from './deere.http.js';
 import { PROVEDOR_MAQUINAS } from './deere.tokens.js';
 import { MemoriaDeereRedis } from './memoria-deere.js';
 import { ProvedorPorFazenda } from './provedor-por-fazenda.js';
-import { RESUMO_A_CADA_MS, ResumoDasChamadas } from './resumo-das-chamadas.js';
+import { RESUMO_A_CADA_MS, ResumoDasChamadas, SaudeDoProcesso } from './resumo-das-chamadas.js';
+import { PresencaInterceptor } from './presenca.interceptor.js';
 import { DemonstracaoService } from '../../demonstracao/demonstracao.service.js';
 
 const logDaDeere = new Logger('Deere');
@@ -57,6 +58,7 @@ class FechaMemoriaDeere implements OnApplicationShutdown {
     AreaOperacoesService,
     SincronizacaoDeereService,
     { provide: APP_FILTER, useClass: DeereErroFilter },
+    { provide: APP_INTERCEPTOR, useClass: PresencaInterceptor },
     { provide: DEERE_HTTP, useValue: fetch },
     {
       provide: MEMORIA_DEERE,
@@ -70,7 +72,14 @@ class FechaMemoriaDeere implements OnApplicationShutdown {
       useFactory: (config: Config, conexao: ConexaoDeereService, armazem: AtividadeDeereRepository, diario: UsoDiarioRepository, larguras: LarguraImplementoRepository, combustivel: CombustivelAcumuladoRepository, areas: AreaOperacoesRepository, demonstracao: DemonstracaoService, memoria: MemoriaDeereRedis | null): ProvedorMaquinas => {
         if (config.deereProvedor === 'fake' || !config.deere) return new FakeProvedor(undefined, config.pastaGen4 ? lerPastaGen4(config.pastaGen4) : null);
         const resumo = config.logDeere && !config.logDeereDetalhe ? new ResumoDasChamadas((linha) => logDaDeere.log(linha), (linha) => logDaDeere.warn(linha)) : null;
-        if (resumo) setInterval(() => resumo.fechar(), RESUMO_A_CADA_MS).unref();
+        if (resumo) {
+          const saude = new SaudeDoProcesso();
+          setInterval(() => {
+            resumo.fechar();
+            // Junto do resumo das chamadas: como o próprio servidor está (event loop, memória, thread de contas).
+            logDaDeere.log(saude.fechar());
+          }, RESUMO_A_CADA_MS).unref();
+        }
         const deere = new DeereProvedor({
           clientId: config.deere.clientId,
           clientSecret: config.deere.clientSecret,
@@ -93,6 +102,7 @@ class FechaMemoriaDeere implements OnApplicationShutdown {
           registrar: config.logDeere ? (linha) => logDaDeere.log(linha) : undefined,
           logEnxuto: !config.logDeereDetalhe,
           aoChamar: resumo ? (chamada) => resumo.anotar(chamada) : undefined,
+          chamadasPorHora: config.deereChamadasPorHora ?? undefined,
         });
         // A fazenda de demonstração (a do revisor da Apple) lê os dados de exemplo: nada dela chega à John Deere.
         return new ProvedorPorFazenda(new FakeProvedor(undefined, null), deere, (orgId) => demonstracao.ehDemo(orgId));

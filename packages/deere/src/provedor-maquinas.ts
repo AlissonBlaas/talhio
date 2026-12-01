@@ -101,7 +101,9 @@ export interface ProvedorMaquinas {
   /** Tira da memória o que ficou velho (ver `DeereProvedor.faxina`). Devolve quantos itens saíram. */
   faxina?(agora?: number, forcar?: boolean): number;
   /** O fornecedor avisou de operação de campo nova ou alterada: as operações guardadas da fazenda são relidas. */
-  operacoesMudaram?(orgId: string): void;
+  operacoesMudaram?(orgId: string, talhaoIds?: string[]): void;
+  /** Alguém está com o app aberto nesta fazenda (e, se souber, quais máquinas estão na tela): elas são lidas no ritmo ao vivo. */
+  alguemOlhando?(orgId: string, visiveis?: string[] | null): void;
   /**
    * Cria o plano no fornecedor (John Deere: Work Planner, de onde ele segue ao monitor). `chaveIdempotencia` é um GUID:
    * repetir a mesma chave não cria um segundo plano. `plano.talhaoId` é o id do talhão NO FORNECEDOR.

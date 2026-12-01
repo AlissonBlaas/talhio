@@ -9,6 +9,25 @@ import { ConexaoDeereService } from './conexao-deere.service.js';
 import { PROVEDOR_MAQUINAS } from './deere.tokens.js';
 import { SincronizacaoDeereService } from './sincronizacao-deere.service.js';
 
+/**
+ * Os talhões que um aviso de operação de campo aponta: o trecho `/fields/{id}` do endereço do recurso (`targetResource`
+ * ou um link) ou um campo `fieldId` nos metadados. O corpo vem de fora (a rota é aberta): só serve para escolher QUAL
+ * lista reler, com teto no serviço; id estranho é descartado. Lista vazia = o aviso não diz o talhão.
+ */
+export function talhoesDoAviso(corpo: unknown): string[] {
+  const ids = new Set<string>();
+  const aceitar = (id: unknown) => {
+    if (typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)) ids.add(id);
+  };
+  for (const e of Array.isArray(corpo) ? corpo.slice(0, 50) : []) {
+    const dados = (e ?? {}) as { eventTypeId?: unknown; targetResource?: unknown; links?: { uri?: unknown }[]; metadata?: { key?: unknown; value?: unknown }[] };
+    if (dados.eventTypeId !== 'fieldOperation') continue;
+    for (const texto of [dados.targetResource, ...(Array.isArray(dados.links) ? dados.links.map((l) => l?.uri) : [])]) aceitar(typeof texto === 'string' ? /\/fields\/([^/?#]+)/.exec(texto)?.[1] : undefined);
+    for (const m of Array.isArray(dados.metadata) ? dados.metadata : []) if (m?.key === 'fieldId' || m?.key === 'field') aceitar(m.value);
+  }
+  return [...ids];
+}
+
 @Controller('deere')
 export class ConexaoDeereController {
   private readonly log = new Logger('AvisoDeere');
@@ -77,16 +96,20 @@ export class ConexaoDeereController {
     // Só para acompanhar no log que os avisos estão chegando: tipo, organização e situação. O conteúdo não decide nada.
     const eventos = Array.isArray(corpo) ? corpo.slice(0, 5) : [];
     const resumo = eventos.map((e) => {
-      const dados = (e ?? {}) as { eventTypeId?: unknown; metadata?: { key?: unknown; value?: unknown }[] };
+      const dados = (e ?? {}) as { eventTypeId?: unknown; targetResource?: unknown; metadata?: { key?: unknown; value?: unknown }[] };
       const meta = (chave: string) => String((Array.isArray(dados.metadata) ? dados.metadata : []).find((m) => m?.key === chave)?.value ?? '?').slice(0, 40);
+      // Os NOMES dos campos que vieram (não os valores): é por eles que se sabe se o aviso diz qual talhão mudou.
+      const chaves = (Array.isArray(dados.metadata) ? dados.metadata : []).map((m) => String(m?.key ?? '?').slice(0, 24)).slice(0, 12).join(',');
+      const alvo = typeof dados.targetResource === 'string' ? dados.targetResource.replace(/^https?:\/\/[^/]+/, '').split('?')[0]!.slice(0, 120) : '-';
       // O texto vem de fora: sem quebra de linha nem caractere de controle, para ninguém forjar linhas no log.
-      return `${String(dados.eventTypeId ?? '?').slice(0, 40)} org ${meta('orgId')} ${meta('requestStatus')}`.replace(/[^\x20-\x7E\u00A0-\uFFFF]/g, '?');
+      return `${String(dados.eventTypeId ?? '?').slice(0, 40)} org ${meta('orgId')} ${meta('requestStatus')} campos [${chaves}] alvo ${alvo}`.replace(/[^\x20-\x7E\u00A0-\uFFFF]/g, '?');
     });
     this.log.log(`Aviso da John Deere recebido: ${resumo.length ? resumo.join(' | ') : 'sem eventos no corpo'}`);
     // Mudou talhão, contorno ou linha: o que estava guardado do mapa não vale mais.
     const tipos = (Array.isArray(corpo) ? corpo : []).map((e) => String((e as { eventTypeId?: unknown } | null)?.eventTypeId ?? ''));
     // Operação de campo nova ou alterada: as listas de operações guardadas (12 min) são relidas agora.
-    void this.sincronizacao.avisado(tipos.some((t) => t === 'field' || t === 'boundary' || t === 'guidanceLine'), Date.now(), tipos.includes('fieldOperation'));
+    // Se o aviso disser QUAL talhão (no endereço do recurso ou num campo `fieldId`), só o dele é relido.
+    void this.sincronizacao.avisado(tipos.some((t) => t === 'field' || t === 'boundary' || t === 'guidanceLine'), Date.now(), tipos.includes('fieldOperation'), talhoesDoAviso(corpo));
   }
 
   @Get('organizacoes')

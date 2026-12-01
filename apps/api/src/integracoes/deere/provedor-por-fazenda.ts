@@ -161,8 +161,11 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
   faxina(agora?: number, forcar?: boolean) {
     return (this.real.faxina?.(agora, forcar) ?? 0) + (this.demo.faxina?.(agora, forcar) ?? 0);
   }
-  operacoesMudaram(orgId: string) {
-    this.de(orgId).operacoesMudaram?.(orgId);
+  operacoesMudaram(orgId: string, talhaoIds?: string[]) {
+    this.de(orgId).operacoesMudaram?.(orgId, talhaoIds);
+  }
+  alguemOlhando(orgId: string, visiveis?: string[] | null) {
+    this.de(orgId).alguemOlhando?.(orgId, visiveis);
   }
   mapaMudou(orgId: string, opcoes?: { semEsperar?: boolean }) {
     const provedor = this.de(orgId);

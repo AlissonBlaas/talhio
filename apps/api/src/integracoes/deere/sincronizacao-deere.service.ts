@@ -19,6 +19,8 @@ const RODADA_POR_AVISO_MS = 30_000;
 const LIMPEZA_POR_AVISO_MS = 5 * 60_000;
 /** E uma releitura das operações de campo de todos os talhões (uma consulta por talhão) a cada 5 min. */
 const OPERACOES_POR_AVISO_MS = 5 * 60_000;
+/** Quantos talhões os avisos conseguem mandar reler (um a um) a cada 5 min. */
+export const TALHOES_POR_AVISO = 60;
 
 @Injectable()
 export class SincronizacaoDeereService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -92,8 +94,19 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
    * um estranho chamando a rota em sequência esvaziaria o que está guardado de TODAS as fazendas e faria o servidor
    * gastar o limite de consultas da John Deere, deixando o app lento para todo mundo.
    */
-  async avisado(mapaMudou: boolean, agora = Date.now(), operacoesMudaram = false): Promise<void> {
-    if (operacoesMudaram && agora - this.ultimasOperacoesPorAviso >= OPERACOES_POR_AVISO_MS) {
+  async avisado(mapaMudou: boolean, agora = Date.now(), operacoesMudaram = false, talhaoIds: string[] = []): Promise<void> {
+    if (operacoesMudaram && talhaoIds.length > 0) {
+      // O aviso disse o talhão: só a lista de operações dele é relida (uma consulta). Com teto, porque a rota é aberta:
+      // no máximo `TALHOES_POR_AVISO` talhões a cada 5 min; o que passar disso espera a releitura normal.
+      if (agora - this.janelaDosTalhoes >= OPERACOES_POR_AVISO_MS) {
+        this.janelaDosTalhoes = agora;
+        this.talhoesNaJanela = 0;
+      }
+      const aceitos = talhaoIds.slice(0, Math.max(0, TALHOES_POR_AVISO - this.talhoesNaJanela));
+      this.talhoesNaJanela += aceitos.length;
+      if (aceitos.length) for (const orgId of await this.repo.fazendasProntas().catch(() => [] as string[])) this.provedor.operacoesMudaram?.(orgId, aceitos);
+    } else if (operacoesMudaram && agora - this.ultimasOperacoesPorAviso >= OPERACOES_POR_AVISO_MS) {
+      // O aviso não disse o talhão: o provedor relê os talhões em uso (operação recente ou máquina em cima).
       this.ultimasOperacoesPorAviso = agora;
       for (const orgId of await this.repo.fazendasProntas().catch(() => [] as string[])) this.provedor.operacoesMudaram?.(orgId);
     }
@@ -113,6 +126,8 @@ export class SincronizacaoDeereService implements OnApplicationBootstrap, OnAppl
   private ultimaRodadaPorAviso = 0;
   private ultimaLimpezaPorAviso = 0;
   private ultimasOperacoesPorAviso = 0;
+  private janelaDosTalhoes = 0;
+  private talhoesNaJanela = 0;
 
   async rodar(): Promise<void> {
     if (this.rodando) return;

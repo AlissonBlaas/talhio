@@ -30,6 +30,14 @@ export interface ClienteDeereConfig {
    * sem uma linha de log por chamada). Uma por tentativa.
    */
   aoChamar?: (chamada: ChamadaDeere) => void;
+  /**
+   * Teto de chamadas por fazenda na última hora (padrão `CHAMADAS_POR_HORA`). A partir de 80% dele, as leituras que
+   * não são do ao vivo (passado, horas, operações, mapa) esperam a vez, até 2 min cada; a posição e o estado das
+   * máquinas e tudo o que é escrita passam sempre. Ninguém recebe erro por causa do teto.
+   */
+  chamadasPorHora?: number;
+  /** Chamado uma vez por hora e por fazenda quando ela passa do teto. */
+  aoApertar?: (orgId: string, usadas: number, teto: number) => void;
   /** Consultas simultâneas à John Deere somando todas as fazendas (padrão `SIMULTANEAS_NO_TOTAL`). Por fazenda são sempre 6. */
   simultaneasNoTotal?: number;
 }
@@ -42,6 +50,8 @@ export interface ChamadaDeere {
   /** Resposta HTTP; nulo = não houve resposta (prazo estourado, rede). */
   status: number | null;
   ms: number;
+  /** A fazenda (o id do Talhio) que fez a chamada. */
+  orgId?: string;
   /** Quanto a chamada esperou pela vez na nossa fila (no máximo 6 ao mesmo tempo) ANTES de ir à John Deere. Não entra em `ms`. */
   esperaMs?: number;
   /** Os parâmetros do endereço (datas, filtros), sem o "?". Só para explicar uma falha no log; nunca levam token. */
@@ -60,6 +70,15 @@ const TENTATIVAS = 3;
 export const SIMULTANEAS_POR_FAZENDA = 6;
 /** E no máximo estas no servidor inteiro, somando todas as fazendas (`ClienteDeereConfig.simultaneasNoTotal` troca). */
 export const SIMULTANEAS_NO_TOTAL = 24;
+/**
+ * Teto padrão de chamadas por fazenda e por hora: umas 3 vezes o que uma fazenda de 30 tratores (6 trabalhando) gasta
+ * com alguém olhando o tempo todo (uns 14 mil: só a posição de cada máquina andando, a cada 2 s, são 1.800 por hora).
+ * É um freio para defeito ou abuso, não para o uso normal.
+ */
+export const CHAMADAS_POR_HORA = 40_000;
+/** A partir desta parte do teto, o que não é ao vivo espera. */
+const APERTO = 0.8;
+const ESPERA_MAXIMA_NO_APERTO_MS = 2 * 60_000;
 /** Uma consulta que não responde nesse tempo é cortada, para não deixar a tela esperando. */
 const PRAZO_MS = 20_000;
 const PAGINAS_MAX = 50;
@@ -157,6 +176,48 @@ export class ClienteDeere {
     return new Uint8Array(await resposta.arrayBuffer());
   }
 
+  /** Chamadas de cada fazenda, minuto a minuto, na última hora. */
+  private readonly porMinuto = new Map<string, { minuto: number; n: number }[]>();
+  private readonly avisadaEm = new Map<string, number>();
+
+  /** Quantas chamadas a fazenda fez na última hora. */
+  chamadasNaUltimaHora(orgId: string, agora = Date.now()): number {
+    const minutoAtual = Math.floor(agora / 60_000);
+    const lista = this.porMinuto.get(orgId);
+    if (!lista) return 0;
+    while (lista.length && lista[0]!.minuto <= minutoAtual - 60) lista.shift();
+    let total = 0;
+    for (const m of lista) total += m.n;
+    return total;
+  }
+
+  private contar(orgId: string): void {
+    const minuto = Math.floor(Date.now() / 60_000);
+    let lista = this.porMinuto.get(orgId);
+    if (!lista) this.porMinuto.set(orgId, (lista = []));
+    const ultimo = lista[lista.length - 1];
+    if (ultimo && ultimo.minuto === minuto) ultimo.n++;
+    else lista.push({ minuto, n: 1 });
+    const teto = this.cfg.chamadasPorHora ?? CHAMADAS_POR_HORA;
+    const usadas = this.chamadasNaUltimaHora(orgId);
+    if (usadas > teto && Date.now() - (this.avisadaEm.get(orgId) ?? 0) >= 3_600_000) {
+      this.avisadaEm.set(orgId, Date.now());
+      this.cfg.aoApertar?.(orgId, usadas, teto);
+    }
+  }
+
+  /** É leitura do ao vivo (posição e estado da máquina)? Essas nunca esperam pelo teto. */
+  private aoVivo(url: string): boolean {
+    return url.includes('lastKnown=true') || url.includes('/deviceStateReports');
+  }
+
+  /** Perto do teto da fazenda, a leitura que não é do ao vivo espera a hora andar (até 2 min), e então vai. */
+  private async esperarOTeto(orgId: string, url: string): Promise<void> {
+    if (this.aoVivo(url)) return;
+    const teto = this.cfg.chamadasPorHora ?? CHAMADAS_POR_HORA;
+    for (let esperado = 0; esperado < ESPERA_MAXIMA_NO_APERTO_MS && this.chamadasNaUltimaHora(orgId) >= teto * APERTO; esperado += 5_000) await this.esperar(5_000);
+  }
+
   private temVaga(orgId: string): boolean {
     return this.ativas < (this.cfg.simultaneasNoTotal ?? SIMULTANEAS_NO_TOTAL) && (this.ativasPorFazenda.get(orgId) ?? 0) < SIMULTANEAS_POR_FAZENDA;
   }
@@ -211,6 +272,9 @@ export class ClienteDeere {
       // as duas iam somadas, e uma rajada nossa aparecia no log como "John Deere lenta".
       const token = await this.cfg.obterToken(orgId);
       const pedido = Date.now();
+      // Só leitura espera pelo teto; o que a pessoa mandou fazer (criar, trocar, apagar) vai na hora.
+      if (!envio) await this.esperarOTeto(orgId, url);
+      this.contar(orgId);
       await this.entrar(orgId);
       const inicio = Date.now();
       const esperaMs = inicio - pedido;
@@ -230,12 +294,12 @@ export class ClienteDeere {
       } catch (erro) {
         this.sair(orgId);
         this.cfg.registrar?.(`${alvo} -> SEM RESPOSTA em ${Date.now() - inicio} ms (${erro instanceof Error ? erro.name : 'erro'})`);
-        this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: null, ms: Date.now() - inicio, consulta, esperaMs });
+        this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: null, ms: Date.now() - inicio, consulta, esperaMs, orgId });
         throw erro;
       }
       this.sair(orgId);
       const ms = Date.now() - inicio;
-      this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: resposta.status, ms, consulta, esperaMs });
+      this.cfg.aoChamar?.({ metodo, rota: rota ?? '', status: resposta.status, ms, consulta, esperaMs, orgId });
       if (resposta.ok) {
         if (bruto) {
           this.cfg.registrar?.(`${alvo} -> ${resposta.status} em ${ms} ms`);

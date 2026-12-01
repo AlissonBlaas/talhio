@@ -2,6 +2,7 @@ import {
   ARQUIVO_DA_THREAD,
   ContasNaThread,
   DeereProvedor,
+  OPERACOES_PARADAS_VALEM_MS,
   OPERACOES_VALEM_MS,
   SEM_SINAL_MS,
   ThreadDeContas,
@@ -37,6 +38,12 @@ function deere(extras: Partial<ConstructorParameters<typeof DeereProvedor>[0]> =
   }) as unknown as typeof fetch;
   const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, ...extras });
   const quantas = (trecho: string) => pedidos.filter((u) => u.includes(trecho)).length;
+  // Como se houvesse alguém com o app aberto (o ritmo ao vivo); o ritmo sem plateia é testado em plateia-e-teto.spec.ts.
+  const posicao = provedor.ultimaPosicao.bind(provedor);
+  provedor.ultimaPosicao = (orgId, maquinaId) => {
+    provedor.alguemOlhando(orgId);
+    return posicao(orgId, maquinaId);
+  };
   return { provedor, pedidos, quantas };
 }
 
@@ -46,7 +53,7 @@ const assentar = () => new Promise((r) => setTimeout(r, 20));
 describe('A. chamadas à John Deere', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('as operações de cada talhão são lidas uma vez e valem 12 min, por mais rodadas e telas que peçam', async () => {
+  it('as operações de cada talhão são lidas uma vez e valem o prazo delas (2 h e meia no talhão parado), por mais rodadas e telas que peçam', async () => {
     const { provedor, quantas } = deere({ armazem });
     let agora = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => agora);
@@ -65,7 +72,7 @@ describe('A. chamadas à John Deere', () => {
     expect(quantas('/fieldOperations')).toBe(3);
 
     // Venceu: uma leitura nova por talhão (quem pede recebe a anterior na hora e a nova vem por trás).
-    agora += OPERACOES_VALEM_MS * 1.2 + 1000; // cada talhão vence entre 80% e 120% do prazo
+    agora += OPERACOES_PARADAS_VALEM_MS * 1.2 + 1000; // cada talhão vence entre 80% e 120% do prazo
     await provedor.sincronizar('org');
     await assentar();
     expect(quantas('/fieldOperations')).toBe(6);
@@ -78,7 +85,7 @@ describe('A. chamadas à John Deere', () => {
     await provedor.sincronizar('org');
     await provedor.sincronizar('outra');
     expect(quantas('/fieldOperations')).toBe(6);
-    provedor.operacoesMudaram('org');
+    provedor.operacoesMudaram('org', ['T1', 'T2', 'T3']);
     await provedor.sincronizar('org');
     await provedor.sincronizar('outra');
     await assentar();

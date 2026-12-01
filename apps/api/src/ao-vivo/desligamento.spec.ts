@@ -26,6 +26,12 @@ describe('desligamento limpo', () => {
       ws.on('error', falhou);
     });
 
+    // O quadro opcional `tela` (as máquinas que o app está mostrando) é aceito, e o canal continua aberto.
+    ws.send(JSON.stringify({ tipo: 'tela', maquinaIds: ['754125'] }));
+    ws.send(JSON.stringify({ tipo: 'tela', maquinaIds: null }));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+
     // O mesmo que o SIGTERM dispara com `enableShutdownHooks`: todos os ganchos, o servidor HTTP e o banco.
     const inicio = Date.now();
     await app.close();
