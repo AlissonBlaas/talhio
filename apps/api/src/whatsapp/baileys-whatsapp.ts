@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import makeWASocket, { BufferJSON, DisconnectReason, fetchLatestBaileysVersion, initAuthCreds, makeCacheableSignalKeyStore, proto, type AuthenticationCreds, type SignalDataTypeMap, type WASocket } from '@whiskeysockets/baileys';
+import makeWASocket, { BufferJSON, DisconnectReason, fetchLatestWaWebVersion, initAuthCreds, makeCacheableSignalKeyStore, proto, type AuthenticationCreds, type SignalDataTypeMap, type WASocket } from '@whiskeysockets/baileys';
 import type { GrupoWhatsapp } from '@talhio/shared';
 import { CONFIG, type Config } from '../core/config.js';
 import { cifrar, decifrar } from '../shared/cripto.js';
@@ -26,7 +26,9 @@ interface Pareamento {
 }
 
 /** Versão do WhatsApp Web usada se não der para buscar a mais recente. */
-const VERSAO_PADRAO: [number, number, number] = [2, 3000, 1023561727];
+const VERSAO_PADRAO: [number, number, number] = [2, 3000, 1056616254];
+/** Teto da espera entre tentativas de religar. Insistir sem parar é o que faz o WhatsApp bloquear o número. */
+const ESPERA_MAXIMA_MS = 5 * 60_000;
 const PRAZO_DO_CODIGO_MS = 30_000;
 const PRAZO_PARA_ENVIAR_MS = 15_000;
 /** Pausa entre mensagens da mesma fazenda: mandar rajada é o que faz o WhatsApp banir o número. */
@@ -155,13 +157,12 @@ export class BaileysWhatsapp implements ProvedorWhatsapp, OnModuleInit, OnModule
 
   private async versaoDoWhatsapp(): Promise<[number, number, number]> {
     if (this.versao) return this.versao;
-    try {
-      const { version } = await fetchLatestBaileysVersion();
-      this.versao = version;
-    } catch {
-      this.versao = VERSAO_PADRAO;
-    }
-    return this.versao;
+    // Direto do web.whatsapp.com: a versão publicada pelo Baileys fica para trás e o WhatsApp passa a recusar (405).
+    // Se a busca falhar, usa a padrão sem guardar, para tentar de novo na próxima conexão.
+    const { version, isLatest } = await fetchLatestWaWebVersion({}).catch(() => ({ version: VERSAO_PADRAO, isLatest: false }));
+    if (!isLatest) return VERSAO_PADRAO;
+    this.versao = version;
+    return version;
   }
 
   /** Abre (ou reabre) o socket da fazenda. Uma abertura por vez por fazenda. */
@@ -185,6 +186,8 @@ export class BaileysWhatsapp implements ProvedorWhatsapp, OnModuleInit, OnModule
 
   private async criarSocket(orgId: string, pareamento: Pareamento | null): Promise<void> {
     if (this.encerrando) return;
+    // Lê antes de fechar o socket antigo (fechar tira a sessão do mapa), senão a espera nunca cresce.
+    const tentativas = this.sessoes.get(orgId)?.tentativas ?? 0;
     this.fecharSocket(orgId);
     // Espera o que ainda está sendo gravado das credenciais antes de ler (ver `salvar`).
     await this.gravacoes.get(orgId)?.catch(() => undefined);
@@ -203,7 +206,7 @@ export class BaileysWhatsapp implements ProvedorWhatsapp, OnModuleInit, OnModule
       // Não desligar a sincronização inicial (shouldSyncHistoryMessage: () => false): o Baileys avisa que sem ela perde o
       // mapeamento de LIDs e a sessão fica instável, e o celular recusa o pareamento ("não foi possível conectar").
     });
-    const sessao: Sessao = { socket, situacao: pareamento ? 'pareando' : 'abrindo', numero: null, tentativas: this.sessoes.get(orgId)?.tentativas ?? 0 };
+    const sessao: Sessao = { socket, situacao: pareamento ? 'pareando' : 'abrindo', numero: null, tentativas };
     this.sessoes.set(orgId, sessao);
     socket.ev.on('creds.update', () => void salvar().catch((e) => this.log.error(`salvar credenciais: ${e instanceof Error ? e.message : e}`)));
 
@@ -271,10 +274,12 @@ export class BaileysWhatsapp implements ProvedorWhatsapp, OnModuleInit, OnModule
         this.sessoes.delete(orgId);
         return;
       }
+      // 405: o WhatsApp não aceita mais esta versão. Busca a atual na próxima tentativa.
+      if (motivo === 405) this.versao = null;
       // Queda de rede ou reinício do WhatsApp: religa com espera crescente.
       sessao.situacao = 'abrindo';
       sessao.tentativas += 1;
-      const espera = Math.min(60_000, 2_000 * 2 ** Math.min(sessao.tentativas, 5));
+      const espera = Math.min(ESPERA_MAXIMA_MS, 2_000 * 2 ** Math.min(sessao.tentativas, 8));
       sessao.religar = setTimeout(() => void this.abrir(orgId, null).catch((e) => this.log.error(`religar: ${e instanceof Error ? e.message : e}`)), espera);
     }
   }
