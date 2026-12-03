@@ -6,6 +6,7 @@ import { ConsumoDeereRepository, type ConsumoDoMes } from '../integracoes/deere/
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { PainelService } from '../painel/painel.service.js';
 import { RelatoriosEnvioService } from '../relatorios/relatorios-envio.service.js';
+import { RegistrosService } from '../registros/registros.service.js';
 import { RelatoriosService } from '../relatorios/relatorios.service.js';
 import { diaLocal } from '../shared/dia.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
@@ -134,6 +135,8 @@ export class AssistenteService {
     @Inject(EscalaService) private readonly escala: EscalaService,
     // Opcional: sem ele (módulos de teste), a IA só consulta.
     @Optional() @Inject(RelatoriosEnvioService) private readonly envio?: RelatoriosEnvioService,
+    // Opcional: sem ele, a IA não tem a consulta dos registros de campo.
+    @Optional() @Inject(RegistrosService) private readonly registros?: RegistrosService,
   ) {}
 
   /**
@@ -184,13 +187,16 @@ export class AssistenteService {
           return { erro: e instanceof ContaInvalida ? e.message : 'Não consegui fazer essa conta.' };
         }
       };
-      const ferramentas: Ferramentas = { ...this.ferramentasDa(dono.orgId, agora, (resultado) => consultas.push(resultado), fazerConta), ...this.envioDa(dono, texto, agora, (resultado) => consultas.push(resultado)) };
+      // O que as pessoas escreveram nos registros de campo: é texto livre, então vale como o que o usuário escreve
+      // (basta o número existir), e não como dado calculado.
+      const anotacoes: string[] = [];
+      const ferramentas: Ferramentas = { ...this.ferramentasDa(dono.orgId, agora, (resultado) => consultas.push(resultado), fazerConta, (texto) => anotacoes.push(texto)), ...this.envioDa(dono, texto, agora, (resultado) => consultas.push(resultado)) };
       // As regras (sem os DADOS) e o que a pessoa escreveu: ali basta o número existir. Nos dados, ele tem que estar no lugar certo.
       const regras = instrucoes.slice(0, instrucoes.indexOf(MARCA_DOS_DADOS));
       // Pergunta de continuação não repete a máquina nem o dia: o que a conversa vinha dizendo serve de contexto.
       const contexto = (anterior?.mensagens ?? []).slice(-4).map((m) => m.texto).join('\n');
       const conferir = (escrito: string) =>
-        conferirResposta(escrito, { dados: [retrato, ...consultas], textos: [regras, ...perguntas], pergunta: texto, contexto, ditoPelaPessoa: perguntas.slice(-2), hoje: diaLocal(agora), calculos });
+        conferirResposta(escrito, { dados: [retrato, ...consultas], textos: [regras, ...perguntas, ...anotacoes], pergunta: texto, contexto, ditoPelaPessoa: perguntas.slice(-2), hoje: diaLocal(agora), calculos });
 
       // Em fluxo, cada linha completa é conferida e sai na hora; a que não confere fecha a porta.
       const porta = aoTrecho ? new PortaDeLinhas(conferir, aoTrecho) : null;
@@ -281,8 +287,9 @@ export class AssistenteService {
   }
 
   /** O que o modelo pode buscar sozinho. Sempre da organização de quem perguntou, nunca de outra. */
-  private ferramentasDa(orgId: string, agora: Date, anotar: (resultado: unknown) => void = () => undefined, fazerConta?: (pedido: unknown) => unknown): Ferramentas {
+  private ferramentasDa(orgId: string, agora: Date, anotar: (resultado: unknown) => void = () => undefined, fazerConta?: (pedido: unknown) => unknown, anotarTexto: (texto: string) => void = () => undefined): Ferramentas {
     const Pedido = z.object({ periodo: PeriodoSchema, data: DiaSchema.optional(), de: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional() });
+    const PedidoDeRegistros = z.object({ de: DiaSchema, ate: DiaSchema.optional(), talhao: z.string().min(1).max(100).optional() });
     const PedidoDeHistorico = z.object({ meses: z.number().int().min(1).max(24).optional() });
     const PedidoDeAnalise = z.object({ maquina: z.string().min(1).max(100), de: DiaSchema, ate: DiaSchema.optional() });
     const PedidoDePassagens = z.object({ de: DiaSchema, ate: DiaSchema.optional(), maquinas: z.array(z.string().min(1).max(100)).min(1).max(50).optional(), talhao: z.string().min(1).max(100).optional() });
@@ -292,7 +299,7 @@ export class AssistenteService {
       anotar(pronto);
       return pronto;
     };
-    const consultas: Required<Omit<Ferramentas, 'calcular' | 'enviarRelatorioAoGrupo'>> = {
+    const consultas: Required<Omit<Ferramentas, 'calcular' | 'enviarRelatorioAoGrupo' | 'consultarRegistrosDeCampo'>> = {
       consultarRelatorio: async (pedido) => {
         const lido = Pedido.safeParse(pedido);
         if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana, mes ou intervalo) e, se quiser, data no formato AAAA-MM-DD, de (primeiro dia, só no intervalo) e maquinas (lista de ids).' };
@@ -324,6 +331,18 @@ export class AssistenteService {
       consultarRelatorio: (pedido) => entregar(consultas.consultarRelatorio(pedido)),
       consultarHistoricoMensal: (pedido) => entregar(consultas.consultarHistoricoMensal(pedido)),
       consultarAnaliseDaMaquina: (pedido) => entregar(consultas.consultarAnaliseDaMaquina(pedido)),
+      ...(this.registros
+        ? {
+            consultarRegistrosDeCampo: async (pedido: unknown) => {
+              const lido = PedidoDeRegistros.safeParse(pedido);
+              if (!lido.success) return { erro: 'Pedido inválido: informe de (AAAA-MM-DD); ate (AAAA-MM-DD) e talhao (nome) são opcionais.' };
+              const resultado = await this.registros!.paraAIa(orgId, lido.data.de, lido.data.ate ?? diaLocal(agora), lido.data.talhao);
+              // Vai para a conferência como TEXTO (o que alguém escreveu), não como número calculado pelo sistema.
+              anotarTexto(JSON.stringify(resultado));
+              return resultado;
+            },
+          }
+        : {}),
       ...(fazerConta ? { calcular: async (pedido: unknown) => fazerConta(pedido) } : {}),
     };
   }

@@ -553,6 +553,29 @@ export const notificacoesLidas = pgTable('notificacoes_lidas', {
   limpoAte: timestamp('limpo_ate', { withTimezone: true }),
 });
 
+/**
+ * Registros de campo: o que alguém viu na lavoura, com o lugar. São da fazenda (todos veem). O nome de quem registrou
+ * e o do talhão ficam guardados no próprio registro: continuam legíveis se a pessoa sair ou o talhão for apagado.
+ */
+export const registrosDeCampo = pgTable(
+  'registros_de_campo',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id),
+    usuarioId: text('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    autorNome: text('autor_nome').notNull(),
+    categoria: text('categoria').$type<'daninha' | 'praga' | 'doenca' | 'outro'>().notNull(),
+    texto: text('texto').notNull(),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    precisaoM: doublePrecision('precisao_m'),
+    talhaoId: text('talhao_id'),
+    talhaoNome: text('talhao_nome'),
+    criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('registros_de_campo_org_quando').on(t.orgId, t.criadoEm)],
+);
+
 /** Os avisos que cada usuário desligou para si (push e aba). Sem linha = recebe tudo. */
 export const preferenciasDeNotificacao = pgTable('preferencias_de_notificacao', {
   usuarioId: text('usuario_id').primaryKey().references(() => usuarios.id, { onDelete: 'cascade' }),

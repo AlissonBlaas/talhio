@@ -28,6 +28,8 @@ export interface Ferramentas {
   consultarAnaliseDaMaquina?(pedido: unknown): Promise<unknown>;
   /** Em que talhões cada máquina esteve, dia a dia, num período de até 45 dias. Devolve as passagens ou `{ erro }`. */
   consultarPassagensNosTalhoes?(pedido: unknown): Promise<unknown>;
+  /** O que as pessoas da fazenda anotaram no campo (registros com lugar), num período. Devolve os registros ou `{ erro }`. */
+  consultarRegistrosDeCampo?(pedido: unknown): Promise<unknown>;
   /** Faz uma conta (+ - * /) com números que já vieram dos dados ou da pergunta. Devolve o resultado ou `{ erro }`. */
   calcular?(pedido: unknown): Promise<unknown>;
   /** ENVIA o PDF de um relatório ao grupo do WhatsApp da fazenda. É a única ferramenta que age; só existe quando quem pergunta pode enviar. Devolve `{ enviado, grupo }` ou `{ erro }`. */
@@ -101,6 +103,21 @@ const FERRAMENTA_PASSAGENS = {
   },
 };
 
+const FERRAMENTA_REGISTROS = {
+  name: 'consultar_registros_de_campo',
+  description:
+    'Traz os REGISTROS DE CAMPO: o que as pessoas da fazenda anotaram no aplicativo ao ver algo na lavoura (planta daninha, inseto ou praga, doença, outra observação), com o dia, a hora, o talhão onde estavam e quem registrou. Use para "o que foi anotado no talhão X", "teve registro de daninha este mês", "o que o fulano viu na semana passada", "me lembra do que anotaram em novembro". O texto de cada registro é o que a pessoa escreveu: repita como está, sem interpretar nem completar.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      de: { type: 'string', description: 'Primeiro dia, AAAA-MM-DD.' },
+      ate: { type: 'string', description: 'Último dia, AAAA-MM-DD. Sem ele vale hoje.' },
+      talhao: { type: 'string', description: 'Opcional: nome (ou parte do nome) do talhão, para trazer só os registros feitos nele.' },
+    },
+    required: ['de'],
+  },
+};
+
 const FERRAMENTA_CALCULAR = {
   name: 'calcular',
   description:
@@ -134,12 +151,13 @@ const FERRAMENTA_ENVIAR = {
 
 /** As ferramentas que o servidor oferece nesta resposta e quem atende cada uma. */
 function ferramentasOferecidas(ferramentas: Ferramentas) {
-  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_PASSAGENS | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
+  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_PASSAGENS | typeof FERRAMENTA_REGISTROS | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
     { definicao: FERRAMENTA_RELATORIO, atender: (p) => ferramentas.consultarRelatorio(p) },
   ];
   if (ferramentas.consultarHistoricoMensal) lista.push({ definicao: FERRAMENTA_HISTORICO, atender: (p) => ferramentas.consultarHistoricoMensal!(p) });
   if (ferramentas.consultarAnaliseDaMaquina) lista.push({ definicao: FERRAMENTA_ANALISE, atender: (p) => ferramentas.consultarAnaliseDaMaquina!(p) });
   if (ferramentas.consultarPassagensNosTalhoes) lista.push({ definicao: FERRAMENTA_PASSAGENS, atender: (p) => ferramentas.consultarPassagensNosTalhoes!(p) });
+  if (ferramentas.consultarRegistrosDeCampo) lista.push({ definicao: FERRAMENTA_REGISTROS, atender: (p) => ferramentas.consultarRegistrosDeCampo!(p) });
   if (ferramentas.calcular) lista.push({ definicao: FERRAMENTA_CALCULAR, atender: (p) => ferramentas.calcular!(p) });
   if (ferramentas.enviarRelatorioAoGrupo) lista.push({ definicao: FERRAMENTA_ENVIAR, atender: (p) => ferramentas.enviarRelatorioAoGrupo!(p) });
   return lista;

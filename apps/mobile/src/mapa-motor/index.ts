@@ -15,6 +15,7 @@ export { CamadaPassadas } from './camadas/CamadaPassadas';
 export { CamadaRastros } from './camadas/CamadaRastros';
 export { CamadaPonto } from './camadas/CamadaPonto';
 export { CamadaRegua } from './camadas/CamadaRegua';
+export { CamadaRegistros } from './camadas/CamadaRegistros';
 export { CamadaAreaFeita } from './camadas/CamadaAreaFeita';
 export { CamadaTalhoes, type PropriedadesDoTalhao, type RotuloDeTalhao } from './camadas/CamadaTalhoes';
 export { idDoPoligonoNoPonto } from './poligonoNoPonto';

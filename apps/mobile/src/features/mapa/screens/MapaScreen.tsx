@@ -1,10 +1,11 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CartaoDoRegistro, useRegistros } from '@/features/registros';
 import { limitesDosTalhoes } from '@/features/talhoes';
-import { BotaoDeRumo, BotaoOndeEstou, BotoesDeZoom, CamadaOndeEstou, useOndeEstou, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
+import { BotaoDeRumo, BotaoOndeEstou, BotoesDeZoom, CamadaOndeEstou, CamadaRegistros, useOndeEstou, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -32,6 +33,21 @@ export function MapaScreen() {
   const controle = useRef<MapaControle>(null);
   // Onde a pessoa está (só no aparelho): o ponto azul aparece depois que ela toca no botão e permite.
   const onde = useOndeEstou();
+  // Registros de campo: um ponto por registro; tocar mostra o que foi anotado ali. `?registro=` (vindo da lista) já abre nele.
+  const campo = useRegistros();
+  const { registro: registroPedido } = useLocalSearchParams<{ registro?: string }>();
+  const [registroId, setRegistroId] = useState<string | null>(null);
+  const registroAberto = campo.registros.find((r) => r.id === registroId) ?? null;
+  const jaFoiAoRegistro = useRef(false);
+  useEffect(() => {
+    const pedido = registroPedido ? campo.registros.find((r) => r.id === registroPedido) : null;
+    if (!pedido || jaFoiAoRegistro.current) return;
+    jaFoiAoRegistro.current = true;
+    setRegistroId(pedido.id);
+    // Espera o mapa montar antes de mandar a câmera.
+    const espera = setTimeout(() => controle.current?.irPara([pedido.posicao.lng, pedido.posicao.lat], { zoomMinimo: 16 }), 400);
+    return () => clearTimeout(espera);
+  }, [registroPedido, campo.registros]);
   // O que aparece no mapa é escolhido na tela de filtros (máquinas por estado, caminho de hoje, passadas por operação).
   const { filtros, escondidos } = useFiltrosDoMapa();
   // Máquinas dos estados desligados saem dos PONTOS (não só do desenho: senão contariam nos grupos). A selecionada
@@ -114,6 +130,7 @@ export function MapaScreen() {
         <CamadaAreaFeita geo={mapa.areaFeitaGeo} />
         <CamadaPassadas geo={mapa.linhaGeo} />
         <CamadaRastros geo={filtros.caminhoDeHoje ? mapa.rastrosGeo : SEM_RASTROS} paradas={filtros.caminhoDeHoje ? mapa.paradasGeo : SEM_PARADAS} selecionadaId={mapa.maquinaSelecionadaId} />
+        <CamadaRegistros geo={campo.pontos} selecionadoId={registroId} aoTocar={setRegistroId} />
         {onde.mostrar ? <CamadaOndeEstou /> : null}
         <CamadaMaquinas geo={maquinasNoMapa} selecionadaId={mapa.maquinaSelecionadaId} aoTocar={irParaMaquina} aoTocarGrupo={setGrupo} />
       </MapaBase>
@@ -139,6 +156,16 @@ export function MapaScreen() {
 
       <MaquinasForaDaTela indicadores={foraDaTela.indicadores} aoTocar={irParaMaquina} />
 
+      {registroAberto ? (
+        <View style={[styles.registro, { top: top + 57 }]}>
+          <CartaoDoRegistro registro={registroAberto}>
+            <Pressable accessibilityRole="button" onPress={() => setRegistroId(null)} style={styles.registroFechar}>
+              <Text style={styles.registroFecharTexto}>Fechar</Text>
+            </Pressable>
+          </CartaoDoRegistro>
+        </View>
+      ) : null}
+
       <View style={[styles.lateral, { top: top + 57 }]}>
         <BotoesDeZoom controle={controle} />
         <BotaoDeRumo controle={controle} />
@@ -147,6 +174,12 @@ export function MapaScreen() {
           <Icone nome="mais" cor={cores.sobreEscuro} tamanho={16} espessura={2.4} />
           <Text style={styles.novoTalhaoTexto}>Novo plano</Text>
         </Pressable>
+        {campo.disponivel ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Registrar o que estou vendo, no lugar onde estou" onPress={() => router.navigate('/novo-registro')} style={[styles.novoTalhao, styles.importar]}>
+            <Icone nome="atencao" cor={cores.sobreEscuro} tamanho={16} espessura={2.2} />
+            <Text style={styles.novoTalhaoTexto}>Registrar</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <EscolherMaquina
@@ -197,5 +230,9 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   importar: { backgroundColor: cores.controleMapa },
+  // À esquerda da coluna de botões (zoom, bússola): deixa 76 pt livres para ela.
+  registro: { position: 'absolute', left: 16, right: 76 },
+  registroFechar: { minHeight: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: cores.campoBorda, alignItems: 'center', justifyContent: 'center' },
+  registroFecharTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
   novoTalhaoTexto: { fontFamily: fontes.semi, fontSize: 13, color: cores.sobreEscuro },
 });

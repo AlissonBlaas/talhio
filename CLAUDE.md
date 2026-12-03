@@ -958,6 +958,27 @@ Backend (`apps/api/src`)
   ganhou `ACCESS_FINE_LOCATION` e `ACCESS_COARSE_LOCATION` no Android (precisa de build novo; no iPhone o texto de
   permissão já existia). NÃO testado em aparelho: o pedido de permissão, o ponto azul e a leitura do GPS.
 
+- Registros de campo, primeira parte: observação com lugar, no mapa e na IA, ainda SEM foto (03/12, ideia do Maurício
+  da Mangueira: "estou em algum lugar da lavoura e observo uma infestação de daninha ou inseto... que os outros
+  usuários possam saber certinho onde é", "atrelado à IA para perguntar ou relembrar"). Contrato em
+  `packages/shared/src/registros.ts` (`RegistroDeCampo`, `NovoRegistro`, categorias daninha | praga | doenca | outro,
+  `NOME_DA_CATEGORIA`). API `apps/api/src/registros` (tabela `registros_de_campo`, migração 0044): `GET /v1/registros`
+  (os 300 mais recentes, da fazenda inteira), `POST` (QUALQUER papel: quem está no campo costuma ser `leitura`) e
+  `DELETE /:id` (quem registrou ou o administrador; 403 `REGISTRO_DE_OUTRA_PESSOA`). O talhão é descoberto no
+  servidor pelo ponto (`pontoNoPoligono`) e fica guardado com o nome que tinha, junto com o nome de quem registrou.
+  IA: ferramenta `consultar_registros_de_campo` (`de`, `ate?`, `talhao?`; até 60 por consulta, sem coordenadas); o
+  resultado entra na conferência como TEXTO (`anotarTexto` -> `textos`), porque é o que alguém escreveu e não número
+  calculado; as instruções mandam repetir como foi escrito, sem interpretar, diagnosticar nem recomendar produto.
+  App: feature `registros` (`NovoRegistroScreen` em `/novo-registro`: lê a posição ao abrir, mostra o ponto num mapa
+  parado e a incerteza do GPS, categoria e observação; `RegistrosScreen` em `/registros`, aberta pelo menu da conta,
+  com "Ver no mapa" e "Apagar"); no mapa, `CamadaRegistros` (motor) desenha um alfinete por registro, tocar abre o
+  `CartaoDoRegistro` no topo, o botão "Registrar" fica abaixo de "Novo plano" (só aparece com a API nova) e
+  `/mapa?registro=<id>` já abre no ponto. FALTA: a FOTO (precisa de câmera no app e de um lugar para guardar no
+  servidor: decisão do Alisson pendente, bucket S3 ou não), fila para registrar SEM SINAL (hoje o texto fica na tela
+  e a pessoa tenta de novo), a web (lista e pontos no mapa), aviso aos outros quando alguém registra (não há tipo de
+  notificação para isso, e não se cria tipo novo) e filtro dos registros no mapa. Testes da API passam; o app passa
+  no typecheck; NADA visto num aparelho nem com o modelo de IA de verdade.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o
