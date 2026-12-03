@@ -81,11 +81,11 @@ export function NovoTalhaoScreen() {
   }
 
   if (id && d.carregando) return <Carregando />;
-  if (id && (!d.editado || !d.editado.doApp)) {
+  if (id && (!d.editado || !(d.editado.doApp || d.editado.deArquivo))) {
     return (
       <section className="tela tela--estreita">
         <div className="estado">
-          <p>{d.editado ? "Este talhão veio da John Deere ou de um arquivo: o contorno dele é mudado na origem. Aqui dá para arquivar ou apagar, pela lista." : "Talhão não encontrado."}</p>
+          <p>{d.editado ? "Este talhão veio da conta John Deere da fazenda: o contorno dele é mudado lá, no Operations Center. Aqui dá para arquivar ou apagar, pela lista." : "Talhão não encontrado."}</p>
           <Link to="/talhoes" className="botao botao--neutro">
             Voltar aos talhões
           </Link>
@@ -200,6 +200,7 @@ export function NovoTalhaoScreen() {
           </button>
           {falta ? <p className="nota">{falta}.</p> : null}
           {id && d.deereLigada && d.editado?.naDeere ? <p className="nota">A cópia deste talhão na John Deere também é atualizada.</p> : null}
+          {id && d.editado?.deArquivo ? <p className="nota">Este talhão veio de um arquivo importado. Se o mesmo arquivo for importado de novo, o contorno do arquivo volta a valer.</p> : null}
         </form>
       </aside>
       <MapaDeDesenho

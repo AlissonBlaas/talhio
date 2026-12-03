@@ -378,8 +378,13 @@ export class TalhoesService {
    * Muda nome, cultura ou contorno de um talhão desenhado no app (o id não muda: linhas, planos e escala continuam
    * apontando para ele). Com `enviarParaDeere`, o talhão como ficou vai para o Operations Center: se já tem cópia lá,
    * ela recebe o nome e o contorno novos; se não tem, é criada. A John Deere recusar NÃO desfaz a edição.
+   * Talhão IMPORTADO de arquivo também muda por aqui (`editarDeArquivo`); o que veio da própria John Deere, não.
    */
   async editar(orgId: string, id: string, dados: z.output<typeof EditarTalhaoSchema>): Promise<Talhao> {
+    if (!(await this.repositorio.buscar(orgId, id))) {
+      const importado = (await this.todos(orgId)).find((t) => t.id === id && t.deArquivo);
+      if (importado) return this.editarDeArquivo(orgId, importado, dados);
+    }
     const { talhao: atual, deereId } = await this.doApp(orgId, id);
     const novo: Talhao = { ...atual };
     if (dados.nome !== undefined && dados.nome.toLowerCase() !== atual.nome.toLowerCase()) await this.conferirNome(orgId, dados.nome, id);
@@ -404,6 +409,47 @@ export class TalhoesService {
       return { ...novo, naDeere: true, envioDeere: 'enviado' };
     } catch (erro) {
       this.log.warn(`talhão ${id} alterado, mas a John Deere não aceitou a mudança: ${erro instanceof Error ? erro.message : String(erro)}`);
+      return { ...novo, envioDeere: 'recusado' };
+    }
+  }
+
+  /**
+   * Editar um talhão que veio de ARQUIVO (KML, DXF, Shapefile, pasta do monitor; pedido do Alisson em 03/12: a granja
+   * desenha fora, importa e precisa acertar um canto aqui). A mudança é gravada na fazenda importada, no lugar do
+   * talhão antigo e com o MESMO id (linhas, planos, escala e grupo continuam valendo); a área passa a ser a do contorno
+   * novo, pela conta do aplicativo. Importar o mesmo arquivo de novo traz o contorno do arquivo de volta (mesmo nome).
+   * Na John Deere: só é mexida a cópia que o Talhio criou lá, e só com `enviarParaDeere`; talhão importado sem cópia
+   * continua só no Talhio (não é criado lá por ter sido editado). A John Deere recusar NÃO desfaz a edição.
+   */
+  private async editarDeArquivo(orgId: string, atual: Talhao, dados: z.output<typeof EditarTalhaoSchema>): Promise<Talhao> {
+    const fazenda = await this.importadas?.buscar(orgId);
+    const guardado = fazenda?.talhoes.find((t) => t.id === atual.id);
+    if (!fazenda || !guardado || !this.importadas) {
+      // Só existe a cópia de lá (o arquivo foi substituído por outra importação): não há o que regravar aqui.
+      throw new ConflictException({ codigo: 'TALHAO_DE_FORA', mensagem: 'Este talhão não está mais na fazenda importada. Importe o arquivo de novo para poder mudar o contorno.' });
+    }
+    const novo: Talhao = { ...atual };
+    if (dados.nome !== undefined && dados.nome.toLowerCase() !== atual.nome.toLowerCase()) await this.conferirNome(orgId, dados.nome, atual.id);
+    if (dados.nome !== undefined) novo.nome = dados.nome;
+    if (dados.cultura !== undefined) novo.cultura = dados.cultura;
+    if (dados.contorno) {
+      const { contorno, areaHa } = this.conferirContorno(dados.contorno);
+      novo.contorno = contorno;
+      novo.areaHa = Math.round(areaHa * 10) / 10;
+    }
+    const anel = (novo.contorno.coordinates[0] ?? []) as [number, number][];
+    const mudada = { ...fazenda, talhoes: fazenda.talhoes.map((t) => (t.id === atual.id ? { ...t, nome: novo.nome, cultura: novo.cultura, areaHa: novo.areaHa, contorno: anel } : t)) };
+    // O provedor recebe a fazenda como ficou (o mapa e as contas dos dias guardados são refeitos por ele).
+    await this.provedor.importarFazenda(orgId, mudada);
+    await this.importadas.salvar(orgId, mudada);
+    const copia = (await this.repositorio.naDeere(orgId)).get(atual.id) ?? null;
+    if (!dados.enviarParaDeere || !copia) return { ...novo, envioDeere: 'nao-pedido' };
+    try {
+      if (!this.provedor.atualizarTalhao) throw new Error('este servidor não está ligado à John Deere');
+      await this.provedor.atualizarTalhao(orgId, copia, { nome: novo.nome, contorno: anel });
+      return { ...novo, naDeere: true, envioDeere: 'enviado' };
+    } catch (erro) {
+      this.log.warn(`talhão de arquivo ${atual.id} alterado, mas a John Deere não aceitou a mudança na cópia ${copia}: ${erro instanceof Error ? erro.message : String(erro)}`);
       return { ...novo, envioDeere: 'recusado' };
     }
   }

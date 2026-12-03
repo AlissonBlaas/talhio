@@ -152,7 +152,7 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
             </Pressable>
           </View>
           <CriarNaDeere talhao={selecao.talhao} />
-          {selecao.talhao.doApp ? (
+          {selecao.talhao.doApp || selecao.talhao.deArquivo ? (
             <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
               <Text style={styles.editarTexto}>Editar este talhão</Text>
             </Pressable>

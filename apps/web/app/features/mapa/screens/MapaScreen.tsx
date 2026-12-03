@@ -81,7 +81,7 @@ export function MapaScreen() {
             {talhao.feito.some((f) => !f.medido) ? <p className="nota">"Só o rastro": falta a largura do implemento da máquina para medir a área.</p> : null}
             <p className="nota">É por onde a máquina passou em ritmo de serviço. O Talhio não sabe se o implemento estava baixado.</p>
             <div className="acoes acoes--inicio">
-              {admin && talhao.doApp ? (
+              {admin && (talhao.doApp || talhao.deArquivo) ? (
                 <Link to={`/talhoes/${encodeURIComponent(talhao.id)}/editar`} className="botao botao--neutro botao--pequeno">
                   Editar este talhão
                 </Link>

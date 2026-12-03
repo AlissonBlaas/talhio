@@ -45,8 +45,8 @@ function arredores(limites: [number, number, number, number] | null, fator = 1.2
 }
 
 /**
- * Desenhar um talhão novo ou, com `?id=`, redesenhar um que já existe (só os desenhados no app: os que vêm da John
- * Deere ou de arquivo são alterados na origem). Na edição o desenho começa pelo contorno atual e a tela oferece arquivar.
+ * Desenhar um talhão novo ou, com `?id=`, redesenhar um que já existe: os desenhados no app e os importados de arquivo
+ * (os que vêm da própria John Deere são alterados lá). Na edição o desenho começa pelo contorno atual e a tela oferece arquivar.
  */
 export function NovoTalhaoScreen() {
   const router = useRouter();
@@ -68,7 +68,8 @@ export function NovoTalhaoScreen() {
   const editado = id ? talhoes.find((t) => t.id === id) : undefined;
   const [carregado, setCarregado] = useState<{ id: string; naDeere: boolean; limites: [number, number, number, number] | null } | null>(null);
   useEffect(() => {
-    if (!editado || !editado.doApp || carregado) return;
+    // Dá para redesenhar o talhão feito no app e o importado de arquivo; o que veio da própria John Deere, não.
+    if (!editado || !(editado.doApp || editado.deArquivo) || carregado) return;
     desenho.carregar((editado.contorno.coordinates[0] ?? []) as Canto[]);
     setNome(editado.nome);
     setCarregado({ id: editado.id, naDeere: editado.naDeere === true, limites: arredores(limitesDosTalhoes([editado]), 0.6) });
@@ -148,7 +149,7 @@ export function NovoTalhaoScreen() {
     // Ainda não carregou: ou o talhão não existe mais, ou não é dos desenhados no app.
     return (
       <View style={styles.espera}>
-        <ErroComTentarDeNovo mensagem={editado ? 'Este talhão veio da John Deere ou de um arquivo importado. Ele é alterado lá, não pelo aplicativo.' : 'Não encontrei esse talhão. Ele pode ter sido apagado.'} aoTentar={() => router.back()} />
+        <ErroComTentarDeNovo mensagem={editado ? 'Este talhão veio da conta John Deere da fazenda. O contorno dele é alterado lá, no Operations Center, não pelo aplicativo.' : 'Não encontrei esse talhão. Ele pode ter sido apagado.'} aoTentar={() => router.back()} />
       </View>
     );
   }

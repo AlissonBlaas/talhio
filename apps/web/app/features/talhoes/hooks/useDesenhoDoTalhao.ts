@@ -15,8 +15,8 @@ const VAZIO: Passo = { cantos: [], selecionado: null };
 
 /**
  * A lógica de desenhar um talhão: os cantos, o desfazer, a área (a mesma conta do servidor), se o contorno se cruza e
- * o salvar. Com `id`, EDITA esse talhão: começa pelo contorno atual e grava por cima (só talhão desenhado no Talhio;
- * o que veio da John Deere ou de arquivo é alterado na origem). A tela só desenha.
+ * o salvar. Com `id`, EDITA esse talhão: começa pelo contorno atual e grava por cima (talhão desenhado no Talhio ou
+ * importado de arquivo; o que veio da própria John Deere é alterado lá). A tela só desenha.
  *
  * Precisão: o comprimento de cada lado e o perímetro, o canto marcado levado a uma coordenada exata (`moverSelecionado`)
  * ou empurrado em metros (`empurrar`), e a régua (uma linha à parte, que não entra no talhão nem no desfazer).

@@ -192,7 +192,7 @@ export function TalhoesScreen() {
                         ) : null}
                         <td className="tabela__nome">
                           {t.nome}
-                          {admin && t.doApp ? (
+                          {admin && (t.doApp || t.deArquivo) ? (
                             <Link to={`/talhoes/${encodeURIComponent(t.id)}/editar`} className="elo elo--na-linha" onClick={(e) => e.stopPropagation()}>
                               Editar
                             </Link>

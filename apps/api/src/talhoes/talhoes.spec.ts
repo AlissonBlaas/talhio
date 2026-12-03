@@ -262,15 +262,17 @@ describe('editar e apagar talhão desenhado no app', () => {
   let talhoes: TalhoesService;
   let linhas: LinhasService;
   let provedor: FakeProvedor;
+  let importadas: ImportacoesRepository;
   const editar = (id: string, dados: unknown) => talhoes.editar(ORG, id, EditarTalhaoSchema.parse(dados));
 
   beforeEach(async () => {
     provedor = new FakeProvedor();
     const modulo = await Test.createTestingModule({
-      providers: [TalhoesService, TalhoesRepository, LinhasService, LinhasRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+      providers: [TalhoesService, TalhoesRepository, ImportacoesRepository, LinhasService, LinhasRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
     }).compile();
     talhoes = modulo.get(TalhoesService);
     linhas = modulo.get(LinhasService);
+    importadas = modulo.get(ImportacoesRepository);
   });
 
   it('a lista marca o que é do app e o que tem cópia na John Deere', async () => {
@@ -385,5 +387,43 @@ describe('editar e apagar talhão desenhado no app', () => {
     const talhao = await talhoes.criar(ORG, NovoTalhaoSchema.parse({ nome: 'Teste', contorno: quadrado(10) }));
     await expect(talhoes.apagar('org-outra', talhao.id, false)).rejects.toMatchObject({ response: { codigo: expect.stringMatching(/TALHAO_/) } });
     expect((await talhoes.listar(ORG)).map((t) => t.id)).toContain(talhao.id);
+  });
+  describe('editar talhão importado de arquivo', () => {
+    it('muda o contorno e o nome na fazenda importada, mantém o id e não cria nada na John Deere', async () => {
+      const original = provedor.listarTalhoes.bind(provedor);
+      let fazenda = { cliente: 'Granja', talhoes: [{ id: 'kml-varzea', nome: 'Várzea', areaHa: 4, cultura: null, contorno: quadrado(50).coordinates[0]! as [number, number][] }], linhas: [] };
+      await importadas.salvar(ORG, fazenda as never);
+      provedor.importarFazenda = (async (_org: string, nova: typeof fazenda) => void (fazenda = nova)) as never;
+      provedor.listarTalhoes = async () => [...(await original()), ...fazenda.talhoes.map((t) => ({ ...t, deArquivo: true }))];
+      const enviados: unknown[] = [];
+      provedor.enviarTalhao = (async (...a: unknown[]) => (enviados.push(a), 'deere-1')) as never;
+
+      const editado = await talhoes.editar(ORG, 'kml-varzea', EditarTalhaoSchema.parse({ nome: 'Várzea de baixo', contorno: quadrado(80), enviarParaDeere: true }));
+      expect(editado).toMatchObject({ id: 'kml-varzea', nome: 'Várzea de baixo', deArquivo: true, envioDeere: 'nao-pedido' });
+      expect(enviados).toHaveLength(0);
+      const guardada = (await importadas.buscar(ORG))!.talhoes[0]!;
+      expect(guardada).toMatchObject({ id: 'kml-varzea', nome: 'Várzea de baixo', areaHa: editado.areaHa });
+      expect(guardada.contorno).toEqual(quadrado(80).coordinates[0]);
+      expect((await talhoes.listar(ORG)).find((t) => t.id === 'kml-varzea')).toMatchObject({ nome: 'Várzea de baixo', areaHa: editado.areaHa });
+      // Contorno cruzado continua recusado, e o talhão da própria John Deere continua sem edição.
+      const daDeere = (await talhoes.listar(ORG)).find((t) => !t.doApp && !t.deArquivo)!;
+      await expect(talhoes.editar(ORG, daDeere.id, EditarTalhaoSchema.parse({ nome: 'Outro' }))).rejects.toMatchObject({ response: { codigo: 'TALHAO_DE_FORA' } });
+    });
+
+    it('com cópia criada pelo Talhio na John Deere, a cópia recebe o contorno novo', async () => {
+      const original = provedor.listarTalhoes.bind(provedor);
+      let fazenda = { cliente: 'Granja', talhoes: [{ id: 'kml-coxilha', nome: 'Coxilha', areaHa: 4, cultura: null, contorno: quadrado(50).coordinates[0]! as [number, number][] }], linhas: [] };
+      await importadas.salvar(ORG, fazenda as never);
+      provedor.importarFazenda = (async (_org: string, nova: typeof fazenda) => void (fazenda = nova)) as never;
+      provedor.listarTalhoes = async () => [...(await original()), ...fazenda.talhoes.map((t) => ({ ...t, deArquivo: true }))];
+      provedor.enviarTalhao = (async () => 'deere-coxilha') as never;
+      await talhoes.criarNaDeere(ORG, 'kml-coxilha');
+      const atualizados: unknown[][] = [];
+      provedor.atualizarTalhao = (async (...a: unknown[]) => void atualizados.push(a)) as never;
+      const editado = await talhoes.editar(ORG, 'kml-coxilha', EditarTalhaoSchema.parse({ contorno: quadrado(80), enviarParaDeere: true }));
+      expect(editado.envioDeere).toBe('enviado');
+      expect(atualizados).toHaveLength(1);
+      expect(atualizados[0]![1]).toBe('deere-coxilha');
+    });
   });
 });

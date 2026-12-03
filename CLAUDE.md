@@ -934,6 +934,17 @@ Backend (`apps/api/src`)
   app não tem biblioteca de localização instalada; pôr canto andando pela divisa com o GPS do celular é o próximo
   passo natural e precisa de build nativo e de teste no aparelho). Passa no typecheck; NADA visto num aparelho.
 
+- Editar talhão importado de arquivo (03/12, o Alisson: "tenho que poder editar um talhão importado também").
+  `TalhoesService.editar` manda o talhão `deArquivo` para `editarDeArquivo`: nome, cultura e contorno são trocados
+  DENTRO da fazenda importada (`fazendas_importadas` + `provedor.importarFazenda`, como no apagar), com o MESMO id
+  (linhas, planos, escala e grupo continuam valendo) e a área recalculada pela conta do aplicativo
+  (`areaHaDoPoligono`, que dá cerca de 0,35% a menos que a da importação). Importar o mesmo arquivo de novo traz o
+  contorno do arquivo de volta (talhão de mesmo nome é trocado). Na John Deere só é mexida a cópia que o Talhio criou
+  lá (`atualizarTalhao`), com `enviarParaDeere`; importado sem cópia continua só no Talhio (`envioDeere:
+  'nao-pedido'`). Talhão que veio da PRÓPRIA John Deere continua 409 `TALHAO_DE_FORA`. App e web liberam o "Editar"
+  para `doApp || deArquivo` (painel do mapa, lista da web e as duas telas de desenho). Testado na API com provedor de
+  teste; NÃO testado com a fazenda real nem com a John Deere.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o
