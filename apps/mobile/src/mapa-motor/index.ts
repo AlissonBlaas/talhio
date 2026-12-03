@@ -5,6 +5,7 @@
  */
 export { BotaoDeRumo } from './BotaoDeRumo';
 export { BotoesDeZoom } from './BotoesDeZoom';
+export { BotaoOndeEstou, CamadaOndeEstou, avisarSemLocalizacao, useOndeEstou, type Posicao } from './ondeEstou';
 export { MapaBase } from './MapaBase';
 export { CamadaContornos } from './camadas/CamadaContornos';
 export { CamadaDesenhoTalhao } from './camadas/CamadaDesenhoTalhao';

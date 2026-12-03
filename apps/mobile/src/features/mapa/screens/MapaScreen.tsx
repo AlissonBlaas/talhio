@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { limitesDosTalhoes } from '@/features/talhoes';
-import { BotaoDeRumo, BotoesDeZoom, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
+import { BotaoDeRumo, BotaoOndeEstou, BotoesDeZoom, CamadaOndeEstou, useOndeEstou, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -30,6 +30,8 @@ export function MapaScreen() {
   const router = useRouter();
   const { top } = useSafeAreaInsets();
   const controle = useRef<MapaControle>(null);
+  // Onde a pessoa está (só no aparelho): o ponto azul aparece depois que ela toca no botão e permite.
+  const onde = useOndeEstou();
   // O que aparece no mapa é escolhido na tela de filtros (máquinas por estado, caminho de hoje, passadas por operação).
   const { filtros, escondidos } = useFiltrosDoMapa();
   // Máquinas dos estados desligados saem dos PONTOS (não só do desenho: senão contariam nos grupos). A selecionada
@@ -112,6 +114,7 @@ export function MapaScreen() {
         <CamadaAreaFeita geo={mapa.areaFeitaGeo} />
         <CamadaPassadas geo={mapa.linhaGeo} />
         <CamadaRastros geo={filtros.caminhoDeHoje ? mapa.rastrosGeo : SEM_RASTROS} paradas={filtros.caminhoDeHoje ? mapa.paradasGeo : SEM_PARADAS} selecionadaId={mapa.maquinaSelecionadaId} />
+        {onde.mostrar ? <CamadaOndeEstou /> : null}
         <CamadaMaquinas geo={maquinasNoMapa} selecionadaId={mapa.maquinaSelecionadaId} aoTocar={irParaMaquina} aoTocarGrupo={setGrupo} />
       </MapaBase>
 
@@ -139,6 +142,7 @@ export function MapaScreen() {
       <View style={[styles.lateral, { top: top + 57 }]}>
         <BotoesDeZoom controle={controle} />
         <BotaoDeRumo controle={controle} />
+        <BotaoOndeEstou controle={controle} onde={onde} />
         <Pressable accessibilityRole="button" onPress={() => router.navigate('/novo-plano')} style={styles.novoTalhao}>
           <Icone nome="mais" cor={cores.sobreEscuro} tamanho={16} espessura={2.4} />
           <Text style={styles.novoTalhaoTexto}>Novo plano</Text>

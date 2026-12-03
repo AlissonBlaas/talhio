@@ -946,6 +946,18 @@ Backend (`apps/api/src`)
   para `doApp || deArquivo` (painel do mapa, lista da web e as duas telas de desenho). Testado na API com provedor de
   teste; NÃO testado com a fazenda real nem com a John Deere.
 
+- Onde estou, no aplicativo (03/12, ideia do Maurício da Mangueira: "localização ativada do usuário"). Usa o que a
+  biblioteca de mapa já traz (`LocationManager` e `UserLocation` do `@maplibre/maplibre-react-native`; nenhuma
+  biblioteca nova): `mapa-motor/ondeEstou.tsx` com `useOndeEstou` (`ler()` pede a permissão e devolve
+  `{ ponto, precisaoM }`, ou `'sem-permissao'`/`'sem-posicao'`), `CamadaOndeEstou` (o ponto azul com o círculo da
+  incerteza; vai DENTRO do `MapaBase`, só quando `onde.mostrar`) e `BotaoOndeEstou` (leva o mapa até a pessoa). A
+  permissão NUNCA é pedida sozinha, só ao tocar no botão; depois de permitida, o ponto aparece nos mapas até fechar
+  o app (variável do módulo). A posição fica só no aparelho: nada vai ao servidor. No mapa principal (abaixo da
+  bússola) e no novo talhão (acima do zoom), onde a pílula "Canto onde estou" põe um canto na posição do celular
+  depois de dizer quantos metros o GPS pode estar fora (acima de 8 m avisa que é muito para uma divisa). `app.json`
+  ganhou `ACCESS_FINE_LOCATION` e `ACCESS_COARSE_LOCATION` no Android (precisa de build novo; no iPhone o texto de
+  permissão já existia). NÃO testado em aparelho: o pedido de permissão, o ponto azul e a leitura do GPS.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

@@ -5,7 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, Vie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useConexaoDeere } from '@/features/conexao';
-import { BotoesDeZoom, CamadaContornos, CamadaDesenhoTalhao, CamadaRegua, MapaBase, type MapaControle } from '@/mapa-motor';
+import { BotaoOndeEstou, BotoesDeZoom, CamadaContornos, CamadaDesenhoTalhao, CamadaOndeEstou, CamadaRegua, MapaBase, avisarSemLocalizacao, useOndeEstou, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cantosDaImagemDemo } from '@/shared/lib/fazendaDemo';
@@ -79,6 +79,18 @@ export function NovoTalhaoScreen() {
   // Precisão: o encaixe no vizinho (ligado por padrão) e a régua (nula = desligada; com lista, o toque mede).
   const [encaixe, setEncaixe] = useState(true);
   const [regua, setRegua] = useState<Canto[] | null>(null);
+  // Onde a pessoa está: para pôr um canto andando pela divisa. O celular erra alguns metros; a tela diz quanto.
+  const onde = useOndeEstou();
+  const cantoOndeEstou = async () => {
+    const lida = await onde.ler();
+    if (typeof lida === 'string') return avisarSemLocalizacao(lida);
+    controle.current?.irPara(lida.ponto, { zoomMinimo: 17 });
+    const fora = Math.max(1, Math.round(lida.precisaoM));
+    Alert.alert('Pôr um canto onde você está?', `O celular diz que a posição pode estar até ${fora} m fora do lugar real.${fora > 8 ? ' É bastante para a divisa de um talhão: em lugar aberto, espere alguns segundos e tente de novo para melhorar.' : ''}`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Pôr o canto', onPress: () => desenho.adicionar(lida.ponto) },
+    ]);
+  };
   // Os contornos em que um canto pode encaixar: os outros talhões (o que está em edição fica de fora).
   const vizinhos = useMemo(() => talhoes.filter((t) => t.id !== id).map((t) => anelAberto(t.contorno.coordinates[0] ?? [])), [talhoes, id]);
   const encaixado = (canto: Canto, metrosPorPonto: number, tambem: Canto[][] = []): Canto =>
@@ -227,10 +239,14 @@ export function NovoTalhaoScreen() {
           <CamadaContornos geo={referencia} estilo="referencia" />
           <CamadaDesenhoTalhao geo={desenho.geo} salvo={!!salvo} />
           <CamadaRegua pontos={regua ?? SEM_REGUA} />
+          {onde.mostrar ? <CamadaOndeEstou /> : null}
         </MapaBase>
         {/* Área de toque sobre o canto selecionado: o dedo que começa aqui arrasta o canto, e o mapa fica parado. */}
         {arrasto.alca ? <View {...arrasto.manipuladores} accessibilityLabel="Arrastar o canto selecionado" style={[styles.alca, arrasto.alca]} /> : null}
-        <BotoesDeZoom controle={controle} style={styles.zoom} />
+        <View style={styles.zoom}>
+          <BotaoOndeEstou controle={controle} onde={onde} />
+          <BotoesDeZoom controle={controle} />
+        </View>
         {travado ? null : (
           <View style={styles.ferramentas}>
             {!regua && cantoMarcado !== null && desenho.cantos[cantoMarcado] ? (
@@ -261,10 +277,15 @@ export function NovoTalhaoScreen() {
                 ) : null}
               </View>
             ) : null}
-            <View style={styles.linha}>
+            <View style={styles.fileira}>
               <Pressable accessibilityRole="button" accessibilityState={{ selected: regua !== null }} onPress={() => setRegua((antes) => (antes ? null : []))} style={[styles.pilula, regua ? styles.pilulaLigada : null]}>
                 <Text style={[styles.pilulaTexto, regua ? styles.pilulaTextoLigado : null]}>{regua ? 'Fechar a régua' : 'Régua'}</Text>
               </Pressable>
+              {regua ? null : (
+                <Pressable accessibilityRole="button" disabled={onde.buscando} onPress={() => void cantoOndeEstou()} style={styles.pilula}>
+                  <Text style={styles.pilulaTexto}>{onde.buscando ? 'Procurando…' : 'Canto onde estou'}</Text>
+                </Pressable>
+              )}
               <Pressable accessibilityRole="switch" accessibilityState={{ checked: encaixe }} accessibilityLabel="Encaixar nos talhões vizinhos" onPress={() => setEncaixe((antes) => !antes)} style={[styles.pilula, encaixe ? styles.pilulaLigada : null]}>
                 <Text style={[styles.pilulaTexto, encaixe ? styles.pilulaTextoLigado : null]}>{encaixe ? 'Encaixe ligado' : 'Encaixe desligado'}</Text>
               </Pressable>
@@ -338,10 +359,11 @@ const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.mapaFundo },
   espera: { flex: 1, backgroundColor: cores.fundo },
   mapaArea: { flex: 1 },
-  zoom: { position: 'absolute', right: 16, bottom: 16 },
+  zoom: { position: 'absolute', right: 16, bottom: 16, gap: 10, alignItems: 'flex-end' },
   alca: { position: 'absolute', width: LADO_DA_ALCA, height: LADO_DA_ALCA, borderRadius: LADO_DA_ALCA / 2 },
   // À esquerda dos botões de zoom (que ficam no canto direito): deixa 76 pt livres para eles.
   ferramentas: { position: 'absolute', left: 16, right: 76, bottom: 16, gap: 8, alignItems: 'flex-start' },
+  fileira: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pilula: { height: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: cores.cartao },
   pilulaLigada: { backgroundColor: cores.controleMapa },
   pilulaTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
