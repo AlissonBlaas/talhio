@@ -51,6 +51,8 @@ export const MapaBase = memo(function MapaBase({ ref, limites, margem = SEM_MARG
   const cameraRef = useRef<CameraRef>(null);
   const tocar = useEventoEstavel(aoTocar);
   const parar = useEventoEstavel(aoParar);
+  /** Quem quer saber o rumo do mapa (a bússola). Vazio na maioria das telas: aí nada é feito. */
+  const ouvintesDoRumo = useRef(new Set<(rumo: number) => void>()).current;
 
   useImperativeHandle(
     ref,
@@ -74,6 +76,12 @@ export const MapaBase = memo(function MapaBase({ ref, limites, margem = SEM_MARG
       enquadrar: (area, opcoes = {}) => cameraRef.current?.fitBounds(area, { padding: opcoes.margem ?? SEM_MARGEM, duration: opcoes.duracaoMs ?? 600 }),
       projetar: async (posicao) => (await mapaRef.current?.project(posicao)) ?? null,
       desprojetar: async (ponto) => ((await mapaRef.current?.unproject(ponto)) as LngLat | undefined) ?? null,
+      girarPara: (rumo) => void cameraRef.current?.setStop({ bearing: rumo, duration: 350 }),
+      ouvirRumo: (ouvinte) => {
+        ouvintesDoRumo.add(ouvinte);
+        void mapaRef.current?.getBearing().then((rumo) => typeof rumo === 'number' && ouvinte(rumo)).catch(() => {});
+        return () => void ouvintesDoRumo.delete(ouvinte);
+      },
     }),
     [],
   );
@@ -108,7 +116,11 @@ export const MapaBase = memo(function MapaBase({ ref, limites, margem = SEM_MARG
       touchRotate={interativo && permitirGirar}
       // Os gestos só são mexidos para travar o mapa; no mapa normal valem os padrões da biblioteca.
       {...(interativo ? null : GESTOS_DESLIGADOS)}
-      onRegionDidChange={() => parar()}
+      onRegionDidChange={(evento) => {
+        parar();
+        const rumo = evento.nativeEvent.bearing;
+        if (typeof rumo === 'number') for (const ouvinte of ouvintesDoRumo) ouvinte(rumo);
+      }}
       onDidFinishLoadingMap={() => parar()}
       onPress={(evento) => tocar(evento.nativeEvent.lngLat as LngLat, evento.nativeEvent.point as PontoTela)}>
       <Camera ref={cameraRef} minZoom={ZOOM_MINIMO} maxZoom={ZOOM_MAXIMO} initialViewState={inicial} />

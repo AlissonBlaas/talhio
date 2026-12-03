@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CalendarioDePeriodo } from '@/features/relatorios';
 import { useTalhoes } from '@/features/talhoes';
-import { BotoesDeZoom, CamadaContornos, CamadaPonto, CamadaRastros, MapaBase, type LngLat, type MapaControle, type PontoTela } from '@/mapa-motor';
+import { BotaoDeRumo, BotoesDeZoom, CamadaContornos, CamadaPonto, CamadaRastros, MapaBase, type LngLat, type MapaControle, type PontoTela } from '@/mapa-motor';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
 
@@ -90,6 +90,7 @@ export function CaminhoDaMaquinaScreen() {
 
       <View style={[styles.lateral, { top: top + 57 }]}>
         <BotoesDeZoom controle={controle} />
+        <BotaoDeRumo controle={controle} />
       </View>
 
       <View style={[styles.painel, { paddingBottom: Math.max(bottom, 16) }]}>

@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
-import { RegistrarDispositivoSchema, RemoverDispositivoSchema, type FalhasDaMaquina, type ListaNotificacoes, type RegistrarDispositivo, type RemoverDispositivo } from '@talhio/shared';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
+import { PreferenciasDeNotificacaoSchema, RegistrarDispositivoSchema, RemoverDispositivoSchema, type FalhasDaMaquina, type ListaNotificacoes, type PreferenciasDeNotificacao, type RegistrarDispositivo, type RemoverDispositivo } from '@talhio/shared';
 import { OrgAtual, UsuarioAtual } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { NotificacoesService } from './notificacoes.service.js';
@@ -33,6 +33,18 @@ export class NotificacoesController {
   @HttpCode(204)
   async limpar(@UsuarioAtual() usuarioId: string): Promise<void> {
     await this.notificacoes.limpar(usuarioId);
+  }
+
+  /** Quais avisos o usuário logado desligou para si. */
+  @Get('notificacoes/preferencias')
+  preferencias(@UsuarioAtual() usuarioId: string): Promise<PreferenciasDeNotificacao> {
+    return this.notificacoes.preferencias(usuarioId);
+  }
+
+  /** Cada um escolhe os próprios avisos (não é ajuste da fazenda): vale para qualquer papel. */
+  @Put('notificacoes/preferencias')
+  mudarPreferencias(@UsuarioAtual() usuarioId: string, @Body(new ZodPipe(PreferenciasDeNotificacaoSchema)) dados: PreferenciasDeNotificacao): Promise<PreferenciasDeNotificacao> {
+    return this.notificacoes.mudarPreferencias(usuarioId, dados);
   }
 
   /** Liga o push deste aparelho para o usuário logado. */

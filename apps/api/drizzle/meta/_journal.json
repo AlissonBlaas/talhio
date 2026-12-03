@@ -302,6 +302,13 @@
       "when": 1796089010540,
       "tag": "0042_dias_refeitos",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796335091713,
+      "tag": "0043_preferencias_de_notificacao",
+      "breakpoints": true
     }
   ]
 }

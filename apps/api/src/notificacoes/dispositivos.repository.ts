@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import type { Banco } from '../banco/banco.js';
 import { BANCO } from '../banco/banco.module.js';
 import { dispositivosPush } from '../banco/schema.js';
@@ -24,8 +24,12 @@ export class DispositivosRepository {
     await this.db.delete(dispositivosPush).where(and(eq(dispositivosPush.usuarioId, usuarioId), eq(dispositivosPush.token, token)));
   }
 
-  async tokensDaFazenda(orgId: string): Promise<string[]> {
-    const linhas = await this.db.select({ token: dispositivosPush.token }).from(dispositivosPush).where(eq(dispositivosPush.orgId, orgId));
+  /** Os aparelhos da fazenda. `menosDe` = usuários que ficam de fora (desligaram esse aviso). */
+  async tokensDaFazenda(orgId: string, menosDe: string[] = []): Promise<string[]> {
+    const linhas = await this.db
+      .select({ token: dispositivosPush.token })
+      .from(dispositivosPush)
+      .where(and(eq(dispositivosPush.orgId, orgId), menosDe.length ? notInArray(dispositivosPush.usuarioId, menosDe) : undefined));
     return linhas.map((l) => l.token);
   }
 

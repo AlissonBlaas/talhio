@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BotoesDeZoom, CamadaPassadas, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type MapaControle } from '@/mapa-motor';
+import { BotaoDeRumo, BotoesDeZoom, CamadaPassadas, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { hectares } from '@/shared/lib/format';
@@ -81,6 +81,7 @@ export function NovoPlanoScreen() {
       {escolha.limites ? (
         <View style={[styles.zoom, { top: top + 190 }]}>
           <BotoesDeZoom controle={controle} />
+          <BotaoDeRumo controle={controle} />
         </View>
       ) : null}
 
@@ -148,7 +149,7 @@ const styles = StyleSheet.create({
   dicaNumero: { width: 28, height: 28, borderRadius: 14, backgroundColor: cores.desenho, alignItems: 'center', justifyContent: 'center' },
   dicaNumeroTexto: { fontFamily: fontes.semi, fontSize: 13, color: cores.desenhoTexto },
   dicaTexto: { flex: 1, fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.dicaTexto },
-  zoom: { position: 'absolute', right: 16 },
+  zoom: { position: 'absolute', right: 16, gap: 14 },
   painel: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: cores.cartao, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 10, paddingHorizontal: 20, gap: 10 },
   alca: { width: 40, height: 5, borderRadius: 3, backgroundColor: cores.alca, alignSelf: 'center', marginBottom: 4 },
   passoTexto: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 15, color: cores.textoSuave },

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { FalhasDaMaquina, ListaNotificacoes, RegistrarDispositivo } from '@talhio/shared';
+import { categoriaDoAviso, type FalhasDaMaquina, type ListaNotificacoes, type PreferenciasDeNotificacao, type RegistrarDispositivo } from '@talhio/shared';
 import { DispositivosRepository } from './dispositivos.repository.js';
 import { ExpoPushService } from './expo-push.service.js';
 import { NotificacoesRepository, type NovaNotificacao } from './notificacoes.repository.js';
@@ -17,9 +17,20 @@ export class NotificacoesService {
   ) {}
 
   async listar(orgId: string, usuarioId: string): Promise<ListaNotificacoes> {
-    const limpoAte = await this.notificacoes.limpoAte(usuarioId);
-    const [itens, naoLidas] = await Promise.all([this.notificacoes.listar(orgId, LIMITE_DA_ABA, limpoAte), this.notificacoes.naoLidas(orgId, usuarioId)]);
+    const [limpoAte, desligadas] = await Promise.all([this.notificacoes.limpoAte(usuarioId), this.notificacoes.desligadas(usuarioId)]);
+    // O que a pessoa desligou não aparece na aba dela nem conta como não lido.
+    const [itens, naoLidas] = await Promise.all([this.notificacoes.listar(orgId, LIMITE_DA_ABA, limpoAte, desligadas), this.notificacoes.naoLidas(orgId, usuarioId, new Date(), desligadas)]);
     return { itens, naoLidas };
+  }
+
+  /** Os avisos que este usuário desligou para si. */
+  async preferencias(usuarioId: string): Promise<PreferenciasDeNotificacao> {
+    return { desligadas: await this.notificacoes.desligadas(usuarioId) };
+  }
+
+  async mudarPreferencias(usuarioId: string, dados: PreferenciasDeNotificacao): Promise<PreferenciasDeNotificacao> {
+    await this.notificacoes.gravarDesligadas(usuarioId, dados.desligadas);
+    return this.preferencias(usuarioId);
   }
 
   /** Limpa a aba só para este usuário. */
@@ -46,13 +57,13 @@ export class NotificacoesService {
   }
 
   /**
-   * Guarda a notificação (vai para a aba) e, se for nova, manda o push para os aparelhos da fazenda. O mesmo alerta
-   * visto duas vezes (mesmo id) não repete o push. Devolve se era nova.
+   * Guarda a notificação (vai para a aba) e, se for nova, manda o push para os aparelhos da fazenda, menos os de quem
+   * desligou esse tipo de aviso. O mesmo alerta visto duas vezes (mesmo id) não repete o push. Devolve se era nova.
    */
   async emitir(orgId: string, nova: NovaNotificacao): Promise<boolean> {
     const criada = await this.notificacoes.criar(orgId, nova);
     if (!criada) return false;
-    const tokens = await this.dispositivos.tokensDaFazenda(orgId);
+    const tokens = await this.dispositivos.tokensDaFazenda(orgId, await this.notificacoes.quemDesligou(orgId, categoriaDoAviso(nova.tipo, nova.chave)));
     const { invalidos } = await this.push.enviar(tokens, {
       titulo: nova.titulo,
       texto: nova.texto,

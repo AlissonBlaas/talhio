@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import type { FalhasDaMaquina, Notificacao } from '@talhio/shared';
+import { and, desc, eq, gt, isNull, sql, type SQL } from 'drizzle-orm';
+import { CategoriaDeAvisoSchema, type CategoriaDeAviso, type FalhasDaMaquina, type Notificacao } from '@talhio/shared';
 import type { Banco } from '../banco/banco.js';
 import { BANCO } from '../banco/banco.module.js';
-import { notificacoes, notificacoesLidas } from '../banco/schema.js';
+import { notificacoes, notificacoesLidas, preferenciasDeNotificacao, usuarios } from '../banco/schema.js';
 
 export type NovaNotificacao = Omit<Notificacao, 'resolvidaEm' | 'criadaEm'> & { chave: string; criadaEm?: Date; /** O texto em inglês, quando `texto` já é a tradução. */ textoOriginal?: string | null };
 
@@ -18,6 +18,21 @@ const paraContrato = (l: typeof notificacoes.$inferSelect): Notificacao => ({
   criadaEm: l.criadaEm.toISOString(),
   resolvidaEm: l.resolvidaEm?.toISOString() ?? null,
 });
+
+/**
+ * A condição que tira da consulta os avisos das categorias desligadas. Manutenção e falha usam o mesmo `tipo`: quem as
+ * separa é a chave (`manutencao:<máquina>`). Sem nada desligado, não há condição.
+ */
+function semAsDesligadas(desligadas: CategoriaDeAviso[]): SQL | undefined {
+  const partes: SQL[] = [];
+  const ehManutencao = sql`${notificacoes.chave} like 'manutencao:%'`;
+  for (const categoria of new Set(desligadas)) {
+    if (categoria === 'manutencao') partes.push(sql`not (${ehManutencao})`);
+    else if (categoria === 'falha-maquina') partes.push(sql`not (${notificacoes.tipo} = 'falha-maquina' and not (${ehManutencao}))`);
+    else partes.push(sql`${notificacoes.tipo} <> ${categoria}`);
+  }
+  return partes.length ? and(...partes) : undefined;
+}
 
 /** Notificações da fazenda e o quanto cada usuário já leu. Toda consulta filtra por orgId. */
 @Injectable()
@@ -92,8 +107,8 @@ export class NotificacoesRepository {
   }
 
   /** As mais recentes da fazenda. Com `depoisDe`, só as que chegaram depois (o usuário limpou a aba até ali). */
-  async listar(orgId: string, limite: number, depoisDe?: Date | null): Promise<Notificacao[]> {
-    const filtro = depoisDe ? and(eq(notificacoes.orgId, orgId), gt(notificacoes.criadaEm, depoisDe)) : eq(notificacoes.orgId, orgId);
+  async listar(orgId: string, limite: number, depoisDe?: Date | null, desligadas: CategoriaDeAviso[] = []): Promise<Notificacao[]> {
+    const filtro = and(eq(notificacoes.orgId, orgId), depoisDe ? gt(notificacoes.criadaEm, depoisDe) : undefined, semAsDesligadas(desligadas));
     const linhas = await this.db.select().from(notificacoes).where(filtro).orderBy(desc(notificacoes.criadaEm)).limit(limite);
     return linhas.map(paraContrato);
   }
@@ -113,14 +128,35 @@ export class NotificacoesRepository {
   }
 
   /** Quantas chegaram depois da última leitura do usuário (sem leitura registrada, as dos últimos 7 dias). */
-  async naoLidas(orgId: string, usuarioId: string, agora: Date = new Date()): Promise<number> {
+  async naoLidas(orgId: string, usuarioId: string, agora: Date = new Date(), desligadas: CategoriaDeAviso[] = []): Promise<number> {
     const [lida] = await this.db.select({ lidoAte: notificacoesLidas.lidoAte }).from(notificacoesLidas).where(eq(notificacoesLidas.usuarioId, usuarioId)).limit(1);
     const desde = lida?.lidoAte ?? new Date(agora.getTime() - 7 * 86_400_000);
-    const [r] = await this.db.select({ n: sql<number>`count(*)::int` }).from(notificacoes).where(and(eq(notificacoes.orgId, orgId), gt(notificacoes.criadaEm, desde)));
+    const [r] = await this.db.select({ n: sql<number>`count(*)::int` }).from(notificacoes).where(and(eq(notificacoes.orgId, orgId), gt(notificacoes.criadaEm, desde), semAsDesligadas(desligadas)));
     return r?.n ?? 0;
   }
 
   async marcarLidas(usuarioId: string, agora: Date = new Date()): Promise<void> {
     await this.db.insert(notificacoesLidas).values({ usuarioId, lidoAte: agora }).onConflictDoUpdate({ target: notificacoesLidas.usuarioId, set: { lidoAte: agora } });
+  }
+
+  /** As categorias que o usuário desligou para si. Nunca escolheu = nenhuma. Valor que o contrato não conhece é ignorado. */
+  async desligadas(usuarioId: string): Promise<CategoriaDeAviso[]> {
+    const [l] = await this.db.select({ desligadas: preferenciasDeNotificacao.desligadas }).from(preferenciasDeNotificacao).where(eq(preferenciasDeNotificacao.usuarioId, usuarioId)).limit(1);
+    return (l?.desligadas ?? []).filter((c): c is CategoriaDeAviso => CategoriaDeAvisoSchema.safeParse(c).success);
+  }
+
+  async gravarDesligadas(usuarioId: string, desligadas: CategoriaDeAviso[], agora: Date = new Date()): Promise<void> {
+    const lista = [...new Set(desligadas)];
+    await this.db.insert(preferenciasDeNotificacao).values({ usuarioId, desligadas: lista, atualizadoEm: agora }).onConflictDoUpdate({ target: preferenciasDeNotificacao.usuarioId, set: { desligadas: lista, atualizadoEm: agora } });
+  }
+
+  /** Os usuários DESTA fazenda que desligaram essa categoria: o push dela não vai aos aparelhos deles. */
+  async quemDesligou(orgId: string, categoria: CategoriaDeAviso): Promise<string[]> {
+    const linhas = await this.db
+      .select({ usuarioId: preferenciasDeNotificacao.usuarioId })
+      .from(preferenciasDeNotificacao)
+      .innerJoin(usuarios, eq(usuarios.id, preferenciasDeNotificacao.usuarioId))
+      .where(and(eq(usuarios.orgId, orgId), sql`${preferenciasDeNotificacao.desligadas} @> ${JSON.stringify([categoria])}::jsonb`));
+    return linhas.map((l) => l.usuarioId);
   }
 }

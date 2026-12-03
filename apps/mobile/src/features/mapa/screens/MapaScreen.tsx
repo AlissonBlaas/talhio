@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { limitesDosTalhoes } from '@/features/talhoes';
-import { BotoesDeZoom, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
+import { BotaoDeRumo, BotoesDeZoom, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -138,6 +138,7 @@ export function MapaScreen() {
 
       <View style={[styles.lateral, { top: top + 57 }]}>
         <BotoesDeZoom controle={controle} />
+        <BotaoDeRumo controle={controle} />
         <Pressable accessibilityRole="button" onPress={() => router.navigate('/novo-plano')} style={styles.novoTalhao}>
           <Icone nome="mais" cor={cores.sobreEscuro} tamanho={16} espessura={2.4} />
           <Text style={styles.novoTalhaoTexto}>Novo plano</Text>

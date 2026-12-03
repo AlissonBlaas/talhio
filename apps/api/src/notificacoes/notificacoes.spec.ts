@@ -451,3 +451,66 @@ describe('manutenção por horas de motor e falhas que se repetem', () => {
     ]);
   });
 });
+
+describe('Avisos que cada pessoa escolhe receber', () => {
+  const nova = (id: string, tipo: 'sem-sinal' | 'maquina-parada' | 'falha-maquina', chave = `${tipo}:7`) => ({ id, chave, tipo, severidade: 'media' as const, maquinaId: '7', maquinaNome: '8270R - 29', titulo: id, texto: 'texto' });
+
+  async function montar() {
+    const db: Banco = await montarBanco();
+    const dispositivos = new DispositivosRepository(db);
+    await dispositivos.registrar('u1', 'org-demo', TOKEN_A, 'ios');
+    await dispositivos.registrar('u2', 'org-demo', TOKEN_B, 'android');
+    const enviados: { titulo: string; tokens: string[] }[] = [];
+    const push = { enviar: async (tokens: string[], m: { titulo: string }) => (enviados.push({ titulo: m.titulo, tokens: [...tokens].sort() }), { invalidos: [] }) } as unknown as ExpoPushService;
+    const servico = new NotificacoesService(new NotificacoesRepository(db), dispositivos, push);
+    return { servico, enviados };
+  }
+
+  it('sem escolher nada, a pessoa recebe tudo', async () => {
+    const { servico, enviados } = await montar();
+    expect(await servico.preferencias('u1')).toEqual({ desligadas: [] });
+    await servico.emitir('org-demo', nova('a', 'sem-sinal'));
+    expect(enviados[0]!.tokens).toEqual([TOKEN_A, TOKEN_B]);
+  });
+
+  it('quem desligou "sem sinal" não recebe o push nem vê na aba; os outros continuam recebendo', async () => {
+    const { servico, enviados } = await montar();
+    expect(await servico.mudarPreferencias('u1', { desligadas: ['sem-sinal', 'sem-sinal'] })).toEqual({ desligadas: ['sem-sinal'] });
+    await servico.emitir('org-demo', nova('a', 'sem-sinal'));
+    await servico.emitir('org-demo', nova('b', 'maquina-parada'));
+    expect(enviados).toEqual([
+      { titulo: 'a', tokens: [TOKEN_B] },
+      { titulo: 'b', tokens: [TOKEN_A, TOKEN_B] },
+    ]);
+    const deU1 = await servico.listar('org-demo', 'u1');
+    expect(deU1.itens.map((n) => n.id)).toEqual(['b']);
+    expect(deU1.naoLidas).toBe(1);
+    const deU2 = await servico.listar('org-demo', 'u2');
+    expect(deU2.itens.map((n) => n.id).sort()).toEqual(['a', 'b']);
+    expect(deU2.naoLidas).toBe(2);
+    // Ligar de novo traz de volta o que já tinha chegado.
+    await servico.mudarPreferencias('u1', { desligadas: [] });
+    expect((await servico.listar('org-demo', 'u1')).itens).toHaveLength(2);
+  });
+
+  it('manutenção e falha da máquina são desligadas em separado, mesmo com o mesmo tipo', async () => {
+    const { servico, enviados } = await montar();
+    await servico.mudarPreferencias('u1', { desligadas: ['manutencao'] });
+    await servico.mudarPreferencias('u2', { desligadas: ['falha-maquina'] });
+    await servico.emitir('org-demo', nova('revisao', 'falha-maquina', 'manutencao:7'));
+    await servico.emitir('org-demo', nova('codigo', 'falha-maquina'));
+    expect(enviados).toEqual([
+      { titulo: 'revisao', tokens: [TOKEN_B] },
+      { titulo: 'codigo', tokens: [TOKEN_A] },
+    ]);
+    expect((await servico.listar('org-demo', 'u1')).itens.map((n) => n.id)).toEqual(['codigo']);
+    expect((await servico.listar('org-demo', 'u2')).itens.map((n) => n.id)).toEqual(['revisao']);
+  });
+
+  it('a escolha de um usuário de outra fazenda não mexe no push desta', async () => {
+    const { servico, enviados } = await montar();
+    await servico.mudarPreferencias('u3', { desligadas: ['sem-sinal'] });
+    await servico.emitir('org-demo', nova('a', 'sem-sinal'));
+    expect(enviados[0]!.tokens).toEqual([TOKEN_A, TOKEN_B]);
+  });
+});

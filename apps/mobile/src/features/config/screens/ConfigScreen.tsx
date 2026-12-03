@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSair } from '@/features/auth';
 import { PrecoDoDiesel, ResumoSemanal } from '@/features/ajustes';
 import { PassoConexao, useConexaoDeere, useMudarConexao } from '@/features/conexao';
+import { AvisosQueRecebo } from '@/features/notificacoes';
 import { PassoWhatsapp } from '@/features/whatsapp';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
@@ -50,6 +51,10 @@ export function ConfigScreen() {
           <Secao titulo="Relatórios">
             <PrecoDoDiesel />
             <ResumoSemanal />
+          </Secao>
+
+          <Secao titulo="Avisos que eu recebo">
+            <AvisosQueRecebo />
           </Secao>
 
           <Secao titulo="WhatsApp">

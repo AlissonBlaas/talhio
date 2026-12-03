@@ -553,6 +553,14 @@ export const notificacoesLidas = pgTable('notificacoes_lidas', {
   limpoAte: timestamp('limpo_ate', { withTimezone: true }),
 });
 
+/** Os avisos que cada usuário desligou para si (push e aba). Sem linha = recebe tudo. */
+export const preferenciasDeNotificacao = pgTable('preferencias_de_notificacao', {
+  usuarioId: text('usuario_id').primaryKey().references(() => usuarios.id, { onDelete: 'cascade' }),
+  /** Categorias desligadas (`CategoriaDeAviso`), como lista. */
+  desligadas: jsonb('desligadas').$type<string[]>().notNull().default([]),
+  atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /**
  * Dicionário das falhas das máquinas: o texto que a John Deere manda em inglês e a tradução, uma linha por texto.
  * Não tem `org_id` de propósito: é o texto genérico do código de diagnóstico, igual para qualquer fazenda, e nada

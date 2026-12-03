@@ -43,3 +43,20 @@ export type RegistrarDispositivo = z.infer<typeof RegistrarDispositivoSchema>;
 
 export const RemoverDispositivoSchema = z.object({ token: RegistrarDispositivoSchema.shape.token });
 export type RemoverDispositivo = z.infer<typeof RemoverDispositivoSchema>;
+
+/**
+ * Os avisos que cada pessoa pode desligar para si. É o tipo da notificação, com a manutenção separada das falhas (as
+ * duas usam o tipo `falha-maquina`, mas quem quer saber da revisão pode não querer cada código de diagnóstico).
+ */
+export const CategoriaDeAvisoSchema = z.enum(['maquina-parada', 'sem-sinal', 'combustivel-baixo', 'falha-maquina', 'manutencao']);
+export type CategoriaDeAviso = z.infer<typeof CategoriaDeAvisoSchema>;
+
+/** Em que categoria um aviso cai: o aviso de manutenção tem a chave `manutencao:<máquina>`. */
+export const categoriaDoAviso = (tipo: TipoDeNotificacao, chave: string): CategoriaDeAviso => (chave.startsWith('manutencao:') ? 'manutencao' : tipo);
+
+/**
+ * O que a pessoa escolheu NÃO receber. Vale só para ela: o aviso desligado não chega como push nem aparece na aba
+ * dela; os outros usuários da fazenda continuam recebendo. Lista vazia = recebe tudo (o padrão).
+ */
+export const PreferenciasDeNotificacaoSchema = z.object({ desligadas: z.array(CategoriaDeAvisoSchema).max(10) });
+export type PreferenciasDeNotificacao = z.infer<typeof PreferenciasDeNotificacaoSchema>;

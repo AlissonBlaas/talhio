@@ -18,4 +18,8 @@ export interface MapaControle {
   projetar(posicao: LngLat): Promise<PontoTela | null>;
   /** O caminho de volta: que ponto do mapa está nesse lugar da tela agora. */
   desprojetar(ponto: PontoTela): Promise<LngLat | null>;
+  /** Gira o mapa até esse rumo (graus no sentido do relógio; 0 = norte para cima), sem sair do lugar. */
+  girarPara(rumo: number): void;
+  /** Avisa o rumo do mapa cada vez que a câmera PARA (nunca durante o gesto). Devolve como parar de ouvir. */
+  ouvirRumo(ouvinte: (rumo: number) => void): () => void;
 }

@@ -900,6 +900,22 @@ Backend (`apps/api/src`)
   pela importação que já existe, mas NÃO foi conferido com um arquivo real dele. Conferido só no navegador sem tela,
   com a API local e sem a foto de satélite; sem toque e sem "arredondar canto", como antes.
 
+- Avisos que cada pessoa escolhe e bússola no mapa (03/12, duas ideias da granja: "desativar as notificações de forma
+  independente" e "rotação no mapa"). (1) Tabela `preferencias_de_notificacao` (migração 0043; usuário -> lista das
+  categorias DESLIGADAS; sem linha = recebe tudo). Categorias em `CategoriaDeAvisoSchema` (`packages/shared`): os
+  quatro tipos mais `manutencao`, que continua usando o tipo `falha-maquina` e é separada pela chave `manutencao:`
+  (`categoriaDoAviso`); NÃO foi criado tipo novo de notificação. `GET|PUT /v1/notificacoes/preferencias` (qualquer
+  papel, é escolha da pessoa, não da fazenda). Desligado vale para o push (`NotificacoesService.emitir` tira os
+  aparelhos de `quemDesligou`) e para a aba e o contador dela (`semAsDesligadas` no repositório); os outros usuários
+  não mudam, e religar traz de volta o que já tinha chegado. É por TIPO, não por máquina. App: `AvisosQueRecebo`
+  (feature `notificacoes`, seção "Avisos que eu recebo" da Config), `usePreferenciasDeAviso` (vira na hora, volta
+  atrás se o servidor recusa); com API antiga não aparece. A web ainda não tem essa tela. (2) `BotaoDeRumo` (motor de
+  mapa do app): bússola abaixo dos botões de zoom no mapa, no caminho da máquina e no novo plano (as telas com
+  `permitirGirar`, onde girar com dois dedos já funcionava); tocar gira um quarto de volta, segurar volta o norte
+  para cima, e a agulha fica amarela com o mapa girado. `MapaControle.girarPara(rumo)` (`setStop` só com `bearing`) e
+  `ouvirRumo` (avisado só quando a câmera PARA, pelo `onRegionDidChange`). Desenhar talhão e linha AB continuam sem
+  girar. Testes da API passam e o app passa no typecheck; NADA disto foi visto num aparelho.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

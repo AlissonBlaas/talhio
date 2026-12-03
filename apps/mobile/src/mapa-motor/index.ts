@@ -3,6 +3,7 @@
  * O resto do app usa só o que sai daqui: `MapaBase`, as camadas e os tipos.
  * Regra conferida por `pnpm --filter @talhio/mobile typecheck` (scripts/verificar-mapa.mjs).
  */
+export { BotaoDeRumo } from './BotaoDeRumo';
 export { BotoesDeZoom } from './BotoesDeZoom';
 export { MapaBase } from './MapaBase';
 export { CamadaContornos } from './camadas/CamadaContornos';
