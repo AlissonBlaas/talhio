@@ -84,9 +84,11 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
 
   useEffect(() => {
     if (!caixa.current) return;
-    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO_SATELITE, center: [-52.3, -31.7], zoom: 9, maxZoom: 21, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO_SATELITE, center: [-52.3, -31.7], zoom: 9, maxZoom: 21, maxPitch: 0, pitchWithRotate: false, attributionControl: { compact: true } });
     mapa.current = m;
-    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    // Girar: botão direito (ou Ctrl) + arrastar, dois dedos no toque, ou arrastar a bússola; um clique nela volta o norte
+    // para cima. O mapa não inclina (não há relevo para ver).
+    m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "top-right");
     m.on("load", () => {
       const d = dados.current;
       m.addSource("talhoes", { type: "geojson", data: d.talhoes });

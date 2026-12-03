@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { PrecoDoDiesel, ResumoSemanal } from "~/features/ajustes";
+import { AvisosQueRecebo } from "~/features/notificacoes";
 import { useSair } from "~/features/auth";
 import { Cabecalho } from "~/shared/components/Cabecalho";
 import { Icone } from "~/shared/components/Icone";
@@ -35,6 +36,7 @@ export function ConfigScreen() {
       <h2 className="secao">Relatórios</h2>
       <PrecoDoDiesel />
       <ResumoSemanal />
+      <AvisosQueRecebo />
       <h2 className="secao">Talhões</h2>
       <Link to="/talhoes/arquivados" className="cartao cartao--elo cartao--linha">
         <span>

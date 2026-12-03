@@ -1,3 +1,4 @@
+import { distanciaM } from '@talhio/shared';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { PanResponder } from 'react-native';
 
@@ -11,7 +12,7 @@ export const LADO_DA_ALCA = 64;
 const FOLGA_DE_TOQUE = 5;
 const PASSO = 100;
 
-type Base = { x: number; y: number; origem: Canto; porX: Canto; porY: Canto };
+type Base = { x: number; y: number; origem: Canto; porX: Canto; porY: Canto; metrosPorPonto: number };
 
 type Entrada = {
   controle: RefObject<MapaControle | null>;
@@ -21,6 +22,11 @@ type Entrada = {
   aoMover: (indice: number, canto: Canto) => void;
   /** Tocou no canto sem arrastar. */
   aoTocar: (indice: number) => void;
+  /**
+   * Corrige o lugar do canto durante o arrasto (o encaixe no talhão vizinho). Recebe quantos metros de chão vale um
+   * ponto de tela, para o alcance do encaixe ser o do dedo e não mudar com o zoom.
+   */
+  ajustar?: (canto: Canto, metrosPorPonto: number) => Canto;
 };
 
 /**
@@ -30,13 +36,13 @@ type Entrada = {
  * A conversão tela -> mapa é medida uma vez, com o mapa parado (três pontos dão a escala e o giro); durante o
  * arrasto a conta é local, sem perguntar ao mapa a cada movimento do dedo.
  */
-export function useArrastarCanto({ controle, selecionado, cantos, aoMover, aoTocar }: Entrada) {
+export function useArrastarCanto({ controle, selecionado, cantos, aoMover, aoTocar, ajustar }: Entrada) {
   const [base, setBase] = useState<Base | null>(null);
   const [desvio, setDesvio] = useState<[number, number]>([0, 0]);
   const [versao, setVersao] = useState(0);
-  const atual = useRef({ base, selecionado, cantos, aoMover, aoTocar });
+  const atual = useRef({ base, selecionado, cantos, aoMover, aoTocar, ajustar });
   useLayoutEffect(() => {
-    atual.current = { base, selecionado, cantos, aoMover, aoTocar };
+    atual.current = { base, selecionado, cantos, aoMover, aoTocar, ajustar };
   });
   const arrastando = useRef(false);
 
@@ -61,6 +67,7 @@ export function useArrastarCanto({ controle, selecionado, cantos, aoMover, aoToc
         origem,
         porX: [(emX[0] - origem[0]) / PASSO, (emX[1] - origem[1]) / PASSO],
         porY: [(emY[0] - origem[0]) / PASSO, (emY[1] - origem[1]) / PASSO],
+        metrosPorPonto: distanciaM({ lng: origem[0], lat: origem[1] }, { lng: emX[0], lat: emX[1] }) / PASSO,
       });
     })();
     return () => {
@@ -76,10 +83,11 @@ export function useArrastarCanto({ controle, selecionado, cantos, aoMover, aoToc
         arrastando.current = true;
       },
       onPanResponderMove: (_evento, { dx, dy }) => {
-        const { base: b, selecionado: indice, aoMover: mover } = atual.current;
+        const { base: b, selecionado: indice, aoMover: mover, ajustar: corrigir } = atual.current;
         if (!b || indice === null || Math.hypot(dx, dy) < FOLGA_DE_TOQUE) return;
         setDesvio([dx, dy]);
-        mover(indice, [b.origem[0] + dx * b.porX[0] + dy * b.porY[0], b.origem[1] + dx * b.porX[1] + dy * b.porY[1]]);
+        const solto: Canto = [b.origem[0] + dx * b.porX[0] + dy * b.porY[0], b.origem[1] + dx * b.porX[1] + dy * b.porY[1]];
+        mover(indice, corrigir ? corrigir(solto, b.metrosPorPonto) : solto);
       },
       onPanResponderRelease: (_evento, { dx, dy }) => {
         arrastando.current = false;
@@ -102,5 +110,7 @@ export function useArrastarCanto({ controle, selecionado, cantos, aoMover, aoToc
     aoPararOMapa: () => {
       if (!arrastando.current) setVersao((v) => v + 1);
     },
+    /** O canto mudou de lugar sem o dedo (setas, coordenada digitada): a alça volta para cima dele. */
+    medirDeNovo: () => setVersao((v) => v + 1),
   };
 }

@@ -1,4 +1,4 @@
-import { areaHaDoPoligono, contornoSeCruza, type Poligono } from '@talhio/shared';
+import { areaHaDoPoligono, contornoSeCruza, empurrado, ladosEmMetros, type Poligono } from '@talhio/shared';
 import { useMemo, useState } from 'react';
 
 import { arredondarCanto } from '../arredondar';
@@ -36,6 +36,8 @@ export function useDesenhoTalhao() {
     };
     return { contorno: poligono, geo: colecao, meios: cantos.length >= 2 ? meios : [] };
   }, [cantos, selecionado]);
+  /** Metros de cada lado, na ordem dos cantos: `ladosM[i]` vai do canto `i` ao seguinte (o último fecha no primeiro). */
+  const ladosM = useMemo(() => ladosEmMetros(cantos), [cantos]);
 
   return {
     cantos,
@@ -45,6 +47,14 @@ export function useDesenhoTalhao() {
     areaHa: contorno ? areaHaDoPoligono(contorno) : 0,
     /** A borda se atravessa (cantos tocados fora de ordem): a área sairia errada, então não dá para salvar assim. */
     cruzado: cantos.length >= 4 && contornoSeCruza(cantos),
+    ladosM,
+    /** A volta inteira, em metros; nulo enquanto não há área (menos de 3 cantos). */
+    perimetroM: cantos.length >= 3 ? ladosM.reduce((soma, lado) => soma + lado, 0) : null,
+    /** Ajuste fino: empurra o canto selecionado tantos metros a leste e a norte, e ele continua selecionado. */
+    empurrarSelecionado: (lesteM: number, norteM: number) => {
+      if (selecionado === null) return;
+      setCantos((atuais) => atuais.map((c, i) => (i === selecionado ? empurrado(c, lesteM, norteM) : c)));
+    },
     /** O meio de cada lado, na ordem dos cantos: `meios[i]` fica entre o canto `i` e o seguinte. */
     meios,
     adicionar: (canto: Canto) => setCantos((atuais) => [...atuais, canto]),

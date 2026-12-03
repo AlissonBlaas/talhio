@@ -909,12 +909,30 @@ Backend (`apps/api/src`)
   aparelhos de `quemDesligou`) e para a aba e o contador dela (`semAsDesligadas` no repositório); os outros usuários
   não mudam, e religar traz de volta o que já tinha chegado. É por TIPO, não por máquina. App: `AvisosQueRecebo`
   (feature `notificacoes`, seção "Avisos que eu recebo" da Config), `usePreferenciasDeAviso` (vira na hora, volta
-  atrás se o servidor recusa); com API antiga não aparece. A web ainda não tem essa tela. (2) `BotaoDeRumo` (motor de
+  atrás se o servidor recusa); com API antiga não aparece. Na web, o mesmo componente e hook na feature `notificacoes`, dentro da Config (conferido
+  com a API local: desliga, recarrega e continua desligado). (2) `BotaoDeRumo` (motor de
   mapa do app): bússola abaixo dos botões de zoom no mapa, no caminho da máquina e no novo plano (as telas com
   `permitirGirar`, onde girar com dois dedos já funcionava); tocar gira um quarto de volta, segurar volta o norte
   para cima, e a agulha fica amarela com o mapa girado. `MapaControle.girarPara(rumo)` (`setStop` só com `bearing`) e
   `ouvirRumo` (avisado só quando a câmera PARA, pelo `onRegionDidChange`). Desenhar talhão e linha AB continuam sem
-  girar. Testes da API passam e o app passa no typecheck; NADA disto foi visto num aparelho.
+  girar. Na web, o `MapaBase` ganhou a bússola do próprio MapLibre (botão direito ou Ctrl + arrastar gira; clique na
+  bússola volta o norte) e não inclina (`maxPitch: 0`). Testes da API passam e o app passa no typecheck; NADA disto foi visto num aparelho.
+
+- Precisão no desenho do talhão também no aplicativo (03/12, o Alisson: "a precisão tem que ter no mobile também").
+  A conta saiu da web e mora em `packages/shared/src/precisao.ts` (puro, usado pelos dois): `lerCoordenada`,
+  `escreverCoordenada`, `empurrado`, `ladosEmMetros`, `comprimentoEmMetros`, `anelAberto` e `encaixarNoVizinho(ponto,
+  aneis, alcanceDoCantoM, alcanceDaBordaM)` (alcance em METROS: quem chama converte do dedo para o chão); o
+  `coordenada.ts` da web só reexporta (o `MapaDeDesenho` da web continua com o encaixe dele, medido na tela). Teste em
+  `apps/api/src/shared/precisao.spec.ts` (o pacote shared não tem Vitest). No app (`NovoTalhaoScreen`): ENCAIXE no
+  canto (18 pt) ou na borda (11 pt) do talhão vizinho, ao tocar e ao arrastar (`useArrastarCanto.ajustar`, que recebe
+  os metros por ponto de tela da medição que o arrasto já fazia), com a pílula "Encaixe ligado/desligado"; cartão
+  `AjusteDoCanto` no lugar do botão solto "Arredondar canto": os dois lados do canto em metros, a coordenada (ver e
+  digitar; a câmera vai junto), quatro setas de 0,5 m por toque (`empurrarSelecionado`, o canto continua selecionado
+  e `medirDeNovo` recoloca a alça) e o arredondar; RÉGUA (`CamadaRegua` no motor de mapa; com ela aberta o toque mede
+  e nada é desenhado); perímetro ao lado da área no `PainelDesenho`. De fora no app: medida escrita sobre cada lado
+  (o estilo não tem letras e cada rótulo seria um componente sobre o mapa), desfazer com histórico e "Onde estou" (o
+  app não tem biblioteca de localização instalada; pôr canto andando pela divisa com o GPS do celular é o próximo
+  passo natural e precisa de build nativo e de teste no aparelho). Passa no typecheck; NADA visto num aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

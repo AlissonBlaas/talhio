@@ -18,3 +18,4 @@ export * from './analise';
 export * from './notificacoes';
 export * from './ajustes';
 export * from './diesel';
+export * from './precisao';

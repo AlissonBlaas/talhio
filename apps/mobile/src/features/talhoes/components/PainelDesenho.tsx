@@ -6,6 +6,8 @@ import { cores, fontes } from '@/shared/theme/tokens';
 type Props = {
   quantidadeCantos: number;
   areaHa: number;
+  /** A volta do talhão, já escrita (ex.: "1.240 m"); nulo = não mostrar. */
+  perimetro?: string | null;
   nome: string;
   aoMudarNome: (nome: string) => void;
   /** Mensagem de erro a mostrar sob o nome (validação ou resposta do servidor). */
@@ -43,7 +45,7 @@ export function PainelDesenho(props: Props) {
               <Text style={styles.rotuloPequeno}>Área calculada</Text>
               <Text style={styles.area}>{area(props.areaHa)} ha</Text>
             </View>
-            <Text style={[styles.rotuloPequeno, styles.cantos]}>{quantidadeCantos} cantos</Text>
+            <Text style={[styles.rotuloPequeno, styles.cantos]}>{props.perimetro ? `${props.perimetro} de volta · ` : ''}{quantidadeCantos} cantos</Text>
           </View>
           <View style={styles.campo}>
             <Text style={styles.campoRotulo}>Nome do talhão *</Text>

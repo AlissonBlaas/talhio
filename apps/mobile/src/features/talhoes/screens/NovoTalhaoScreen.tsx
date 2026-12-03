@@ -1,16 +1,18 @@
+import { anelAberto, comprimentoEmMetros, distanciaM, encaixarNoVizinho } from '@talhio/shared';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useConexaoDeere } from '@/features/conexao';
-import { BotoesDeZoom, CamadaContornos, CamadaDesenhoTalhao, MapaBase, type MapaControle } from '@/mapa-motor';
+import { BotoesDeZoom, CamadaContornos, CamadaDesenhoTalhao, CamadaRegua, MapaBase, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cantosDaImagemDemo } from '@/shared/lib/fazendaDemo';
 import { hectares } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
 
+import { AjusteDoCanto, metros } from '../components/AjusteDoCanto';
 import { avisoDeArquivar } from '../components/ArquivarTalhao';
 import { PainelDesenho } from '../components/PainelDesenho';
 import { LADO_DA_ALCA, useArrastarCanto } from '../hooks/useArrastarCanto';
@@ -21,12 +23,17 @@ import { useTalhoes } from '../hooks/useTalhoes';
 import { useArquivarTalhao } from '../hooks/useTalhoesArquivados';
 import { limitesDosTalhoes } from '../limites';
 
+const SEM_REGUA: Canto[] = [];
+
 const DICAS = ['Toque no primeiro canto do talhão', 'Agora toque no próximo canto', 'Mais um canto para fechar a área', 'Toque num canto para mover. Toque no ponto branco de um lado para criar um canto ali.'];
 
 /** Distância máxima, em pontos de tela, para um toque contar como toque num canto. */
 const RAIO_TOQUE = 26;
 /** O mesmo para o ponto do meio de um lado: menor, para não roubar o toque de quem quer pôr um canto novo perto da linha. */
 const RAIO_TOQUE_DO_MEIO = 18;
+/** Alcance do encaixe no talhão vizinho, em pontos de tela: o canto dele puxa de mais longe que a borda. */
+const ENCAIXE_NO_CANTO = 18;
+const ENCAIXE_NA_BORDA = 11;
 
 /** A mesma área, aumentada para os lados: mostra a vizinhança do talhão. */
 function arredores(limites: [number, number, number, number] | null, fator = 1.2): [number, number, number, number] | null {
@@ -68,13 +75,28 @@ export function NovoTalhaoScreen() {
     // `desenho` muda a cada desenho; o carregamento acontece uma vez, quando o talhão chega.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editado, carregado]);
+  // Precisão: o encaixe no vizinho (ligado por padrão) e a régua (nula = desligada; com lista, o toque mede).
+  const [encaixe, setEncaixe] = useState(true);
+  const [regua, setRegua] = useState<Canto[] | null>(null);
+  // Os contornos em que um canto pode encaixar: os outros talhões (o que está em edição fica de fora).
+  const vizinhos = useMemo(() => talhoes.filter((t) => t.id !== id).map((t) => anelAberto(t.contorno.coordinates[0] ?? [])), [talhoes, id]);
+  const encaixado = (canto: Canto, metrosPorPonto: number, tambem: Canto[][] = []): Canto =>
+    (encaixe ? encaixarNoVizinho(canto, tambem.length ? [...vizinhos, ...tambem] : vizinhos, ENCAIXE_NO_CANTO * metrosPorPonto, ENCAIXE_NA_BORDA * metrosPorPonto) : null) ?? canto;
   const arrasto = useArrastarCanto({
     controle,
-    selecionado: travado ? null : desenho.selecionado,
+    selecionado: travado || regua ? null : desenho.selecionado,
     cantos: desenho.cantos,
     aoMover: desenho.mover,
     aoTocar: desenho.selecionar,
+    ajustar: encaixado,
   });
+  /** O lugar tocado, já encaixado no vizinho se houver um perto. Mede na hora quantos metros vale um ponto de tela. */
+  const lugarDoToque = async (lngLat: Canto, ponto: [number, number], tambem: Canto[][] = []): Promise<Canto> => {
+    if (!encaixe) return lngLat;
+    const aoLado = await controle.current?.desprojetar([ponto[0] + 100, ponto[1]]).catch(() => null);
+    if (!aoLado) return lngLat;
+    return encaixado(lngLat, distanciaM({ lng: lngLat[0], lat: lngLat[1] }, { lng: aoLado[0], lat: aoLado[1] }) / 100, tambem);
+  };
   // Talhões que já existem, como referência (montado uma vez por lista).
   const referencia = useMemo<GeoJSON.FeatureCollection<GeoJSON.Polygon>>(
     // O talhão em edição fica de fora: o contorno antigo dele por baixo do desenho só confunde.
@@ -85,6 +107,11 @@ export function NovoTalhaoScreen() {
   // Um toque no mapa pode selecionar um canto, mover o canto selecionado ou criar um canto novo.
   const aoTocarMapa = async (lngLat: Canto, ponto: [number, number]) => {
     if (travado) return;
+    // Medindo, o toque só põe um ponto da régua (que encaixa também nos cantos do próprio desenho).
+    if (regua) {
+      const marcado = await lugarDoToque(lngLat, ponto, desenho.cantos.length >= 2 ? [desenho.cantos] : []);
+      return setRegua((antes) => (antes ? [...antes, marcado] : antes));
+    }
     const naTela = await Promise.all(desenho.cantos.map((canto) => controle.current?.projetar(canto)));
     let maisPerto = -1;
     let menor = RAIO_TOQUE;
@@ -97,7 +124,7 @@ export function NovoTalhaoScreen() {
       }
     });
     if (maisPerto >= 0) return desenho.selecionar(maisPerto);
-    if (desenho.selecionado !== null) return desenho.moverSelecionado(lngLat);
+    if (desenho.selecionado !== null) return desenho.moverSelecionado(await lugarDoToque(lngLat, ponto));
     // Nenhum canto por perto e nada selecionado: tocou no meio de um lado? Então nasce um canto ali.
     const meiosNaTela = await Promise.all(desenho.meios.map((meio) => controle.current?.projetar(meio)));
     let lado = -1;
@@ -111,7 +138,7 @@ export function NovoTalhaoScreen() {
       }
     });
     if (lado >= 0) desenho.inserirNoMeio(lado);
-    else desenho.adicionar(lngLat);
+    else desenho.adicionar(await lugarDoToque(lngLat, ponto));
   };
 
   if (carregando) return <View style={styles.espera}><Carregando /></View>;
@@ -132,6 +159,12 @@ export function NovoTalhaoScreen() {
   // Abre perto de um talhão que já existe (com folga em volta), e não com a fazenda inteira:
   // talhões distantes entre si deixariam tudo pequeno demais para desenhar.
   const limites = carregado?.limites ?? arredores(limitesDosTalhoes(talhoes.slice(0, 1))) ?? [oeste, sul, leste, norte];
+
+  // O canto selecionado e os dois lados que encostam nele (o que chega e o que sai), para o ajuste fino.
+  const cantoMarcado = desenho.selecionado;
+  const quantos = desenho.cantos.length;
+  const ladosDoCanto: [number | null, number | null] =
+    cantoMarcado === null ? [null, null] : [quantos >= 3 || cantoMarcado > 0 ? (desenho.ladosM[(cantoMarcado - 1 + desenho.ladosM.length) % Math.max(desenho.ladosM.length, 1)] ?? null) : null, desenho.ladosM[cantoMarcado] ?? null];
 
   const nomeVazio = nome.trim() === '';
   // Contorno que se atravessa aparece na hora, sem esperar o "salvar": a área que a tela mostra já está errada.
@@ -192,15 +225,51 @@ export function NovoTalhaoScreen() {
         <MapaBase ref={controle} limites={limites} margem={{ top: top + 120, right: 40, bottom: 40, left: 40 }} aoTocar={(posicao, ponto) => void aoTocarMapa(posicao, ponto)} aoParar={arrasto.aoPararOMapa}>
           <CamadaContornos geo={referencia} estilo="referencia" />
           <CamadaDesenhoTalhao geo={desenho.geo} salvo={!!salvo} />
+          <CamadaRegua pontos={regua ?? SEM_REGUA} />
         </MapaBase>
         {/* Área de toque sobre o canto selecionado: o dedo que começa aqui arrasta o canto, e o mapa fica parado. */}
         {arrasto.alca ? <View {...arrasto.manipuladores} accessibilityLabel="Arrastar o canto selecionado" style={[styles.alca, arrasto.alca]} /> : null}
         <BotoesDeZoom controle={controle} style={styles.zoom} />
-        {!travado && desenho.selecionado !== null && desenho.cantos.length >= 3 ? (
-          <Pressable accessibilityRole="button" onPress={desenho.arredondarSelecionado} style={styles.arredondar}>
-            <Text style={styles.arredondarTexto}>Arredondar canto</Text>
-          </Pressable>
-        ) : null}
+        {travado ? null : (
+          <View style={styles.ferramentas}>
+            {!regua && cantoMarcado !== null && desenho.cantos[cantoMarcado] ? (
+              <AjusteDoCanto
+                numero={cantoMarcado + 1}
+                canto={desenho.cantos[cantoMarcado]!}
+                lados={ladosDoCanto}
+                aoEmpurrar={(lesteM, norteM) => {
+                  desenho.empurrarSelecionado(lesteM, norteM);
+                  arrasto.medirDeNovo();
+                }}
+                aoMudarCoordenada={(para) => {
+                  desenho.mover(cantoMarcado, para);
+                  // Leva a câmera junto: a coordenada digitada pode estar fora da tela.
+                  controle.current?.irPara(para, { duracaoMs: 400 });
+                  arrasto.medirDeNovo();
+                }}
+                aoArredondar={desenho.cantos.length >= 3 ? desenho.arredondarSelecionado : undefined}
+              />
+            ) : null}
+            {regua ? (
+              <View style={styles.medida}>
+                <Text style={styles.medidaTexto}>{regua.length >= 2 ? metros(comprimentoEmMetros(regua)) : 'Toque em dois pontos para medir'}</Text>
+                {regua.length > 0 ? (
+                  <Pressable accessibilityRole="button" onPress={() => setRegua([])} style={styles.medidaBotao}>
+                    <Text style={styles.pilulaTexto}>Medir de novo</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+            <View style={styles.linha}>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: regua !== null }} onPress={() => setRegua((antes) => (antes ? null : []))} style={[styles.pilula, regua ? styles.pilulaLigada : null]}>
+                <Text style={[styles.pilulaTexto, regua ? styles.pilulaTextoLigado : null]}>{regua ? 'Fechar a régua' : 'Régua'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="switch" accessibilityState={{ checked: encaixe }} accessibilityLabel="Encaixar nos talhões vizinhos" onPress={() => setEncaixe((antes) => !antes)} style={[styles.pilula, encaixe ? styles.pilulaLigada : null]}>
+                <Text style={[styles.pilulaTexto, encaixe ? styles.pilulaTextoLigado : null]}>{encaixe ? 'Encaixe ligado' : 'Encaixe desligado'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
 
         <View style={[styles.topo, { top: top + 5 }]}>
           <View style={styles.linha}>
@@ -217,7 +286,9 @@ export function NovoTalhaoScreen() {
                 <Text style={styles.contadorTexto}>{desenho.cantos.length}</Text>
               </View>
               <Text style={styles.dicaTexto}>
-                {desenho.selecionado !== null
+                {regua
+                  ? 'Régua: toque nos pontos para medir a distância. Nada é desenhado enquanto ela está aberta.'
+                  : desenho.selecionado !== null
                   ? `Canto ${desenho.selecionado + 1} selecionado: arraste para ajustar ou toque onde ele deve ficar`
                   : DICAS[Math.min(desenho.cantos.length, 3)]}
               </Text>
@@ -229,6 +300,7 @@ export function NovoTalhaoScreen() {
       <PainelDesenho
         quantidadeCantos={desenho.cantos.length}
         areaHa={salvo ? salvo.areaHa : desenho.areaHa}
+        perimetro={salvo || desenho.perimetroM === null ? null : metros(desenho.perimetroM)}
         nome={nome}
         aoMudarNome={(texto) => {
           setNome(texto);
@@ -267,8 +339,15 @@ const styles = StyleSheet.create({
   mapaArea: { flex: 1 },
   zoom: { position: 'absolute', right: 16, bottom: 16 },
   alca: { position: 'absolute', width: LADO_DA_ALCA, height: LADO_DA_ALCA, borderRadius: LADO_DA_ALCA / 2 },
-  arredondar: { position: 'absolute', left: 16, bottom: 16, height: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: cores.cartao },
-  arredondarTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
+  // À esquerda dos botões de zoom (que ficam no canto direito): deixa 76 pt livres para eles.
+  ferramentas: { position: 'absolute', left: 16, right: 76, bottom: 16, gap: 8, alignItems: 'flex-start' },
+  pilula: { height: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: cores.cartao },
+  pilulaLigada: { backgroundColor: cores.controleMapa },
+  pilulaTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
+  pilulaTextoLigado: { color: cores.sobreEscuro },
+  medida: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, borderRadius: 22, paddingLeft: 16, paddingRight: 6, backgroundColor: cores.cartao },
+  medidaTexto: { fontFamily: fontes.semi, fontSize: 16, color: cores.texto },
+  medidaBotao: { height: 36, borderRadius: 18, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: cores.campoBorda },
   topo: { position: 'absolute', left: 16, right: 16, gap: 10 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   redondo: { width: 44, height: 44, borderRadius: 22, backgroundColor: cores.cartao, alignItems: 'center', justifyContent: 'center' },
