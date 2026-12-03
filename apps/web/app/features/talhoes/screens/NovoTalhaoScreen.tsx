@@ -1,16 +1,24 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { MapaDeDesenho } from "~/mapa-motor";
+import { MapaDeDesenho, type Canto } from "~/mapa-motor";
 import { Dialogo } from "~/shared/components/Dialogo";
 import { Carregando } from "~/shared/components/EstadoTela";
 import { Icone } from "~/shared/components/Icone";
 import { useSouAdmin } from "~/shared/lib/sessao";
 
+import { CoordenadaDoCanto, IrParaUmLugar } from "../components/Precisao";
 import { useDesenhoDoTalhao } from "../hooks/useDesenhoDoTalhao";
 
 const CULTURAS = ["Soja", "Milho", "Trigo", "Arroz", "Aveia", "Pastagem"];
 const area = (ha: number) => `${ha.toLocaleString("pt-BR", { minimumFractionDigits: ha < 10 ? 2 : 1, maximumFractionDigits: ha < 10 ? 2 : 1 })} ha`;
+
+/** Abaixo de 100 m com uma casa (meio metro faz diferença no canto de um talhão); acima, metro inteiro. */
+const metros = (m: number) => `${m.toLocaleString("pt-BR", m < 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { maximumFractionDigits: 0 })} m`;
+/** Quanto cada seta do teclado move o canto marcado: o passo fino e o largo (com Shift), em metros. */
+const PASSO_M = 0.5;
+const PASSO_LARGO_M = 5;
+const SETAS: Record<string, [leste: number, norte: number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
 /**
  * Desenhar um talhão novo ou editar um que foi desenhado no Talhio (rota com `:id`), com o mouse: o mesmo que o
@@ -34,11 +42,24 @@ export function NovoTalhaoScreen() {
   }, [editadoId]);
   const [confirmando, setConfirmando] = useState(false);
   const [recusado, setRecusado] = useState(false);
+  // Onde o mapa foi mandado (coordenada digitada ou "onde estou"): o ponto azul e o pedido de câmera.
+  const [lugar, setLugar] = useState<{ ponto: Canto; precisaoM: number | null } | null>(null);
+  const foco = useMemo(() => (lugar ? { centro: lugar.ponto, zoom: 17 } : null), [lugar]);
+  const medidas = useMemo(() => d.ladosM.map(metros), [d.ladosM]);
 
-  // Teclado: apagar tira o canto marcado; Ctrl/Cmd+Z desfaz. Fora dos campos de texto.
+  // Teclado: apagar tira o canto marcado; Ctrl/Cmd+Z desfaz; as setas ajustam o canto marcado; Esc sai da régua.
+  // Fora dos campos de texto.
   useEffect(() => {
     const tecla = (evento: KeyboardEvent) => {
       if (evento.target instanceof HTMLInputElement) return;
+      const seta = SETAS[evento.key];
+      if (seta && d.selecionado !== null && !d.regua) {
+        // A seta move o canto, não rola a página.
+        evento.preventDefault();
+        const passo = evento.shiftKey ? PASSO_LARGO_M : PASSO_M;
+        return d.empurrar(seta[0] * passo, seta[1] * passo);
+      }
+      if (evento.key === "Escape" && d.regua) return d.alternarRegua();
       if ((evento.key === "Delete" || evento.key === "Backspace") && d.selecionado !== null) d.apagarSelecionado();
       if (evento.key.toLowerCase() === "z" && (evento.ctrlKey || evento.metaKey)) d.desfazer();
     };
@@ -101,14 +122,17 @@ export function NovoTalhaoScreen() {
         </div>
         <ol className="passos">
           <li>Clique no mapa para pôr cada canto, dando a volta no talhão.</li>
-          <li>Arraste um canto para ajustar.</li>
+          <li>Arraste um canto para ajustar. Perto de um talhão vizinho ele encaixa no canto ou na borda dele.</li>
           <li>Clique no ponto branco de um lado para criar um canto ali (bom para curvas).</li>
         </ol>
 
         <div className="numero">
           <span className="numero__rotulo">Área</span>
           <strong>{d.areaHa === null ? "—" : area(d.areaHa)}</strong>
-          <span className="numero__apoio">{d.cantos.length === 1 ? "1 canto" : `${d.cantos.length} cantos`}</span>
+          <span className="numero__apoio">
+            {d.perimetroM !== null ? `${metros(d.perimetroM)} de perímetro · ` : ""}
+            {d.cantos.length === 1 ? "1 canto" : `${d.cantos.length} cantos`}
+          </span>
         </div>
         {d.cruzado ? <p className="aviso aviso--atencao">O contorno está cruzando por cima dele mesmo. Arraste os cantos até as linhas não se cruzarem.</p> : null}
 
@@ -123,6 +147,37 @@ export function NovoTalhaoScreen() {
             Recomeçar
           </button>
         </div>
+
+        {d.selecionado !== null && d.cantos[d.selecionado] ? <CoordenadaDoCanto numero={d.selecionado + 1} canto={d.cantos[d.selecionado]!} aoMudar={d.moverSelecionado} /> : null}
+
+        <details className="filtros-do-mapa">
+          <summary>Medir e localizar</summary>
+          <div className="pilha">
+            <label className="interruptor">
+              <input type="checkbox" checked={d.encaixar} onChange={d.alternarEncaixe} />
+              Encaixar nos talhões vizinhos
+            </label>
+            <p className="nota">Segurar Alt enquanto arrasta solta o encaixe só naquele momento.</p>
+            <div className="acoes acoes--inicio">
+              <button type="button" className="botao botao--neutro botao--pequeno" aria-pressed={d.regua !== null} onClick={d.alternarRegua}>
+                {d.regua ? "Fechar a régua" : "Régua"}
+              </button>
+              {d.regua && d.regua.length > 0 ? (
+                <button type="button" className="botao botao--neutro botao--pequeno" onClick={() => d.medir([])}>
+                  Medir de novo
+                </button>
+              ) : null}
+            </div>
+            {d.regua ? (
+              <p className="nota" aria-live="polite">
+                {d.reguaM !== null ? <strong className="medida">{metros(d.reguaM)}</strong> : null}
+                {d.reguaM !== null ? ` em ${d.regua.length - 1} ${d.regua.length === 2 ? "trecho" : "trechos"}. ` : "Clique em dois ou mais pontos do mapa para medir a distância. "}
+                Com a régua aberta o clique não põe canto.
+              </p>
+            ) : null}
+            <IrParaUmLugar lugar={lugar} aoIr={setLugar} aoPorCanto={d.porCanto} />
+          </div>
+        </details>
 
         <form className="pilha" onSubmit={enviar}>
           <label className="campo">
@@ -147,7 +202,21 @@ export function NovoTalhaoScreen() {
           {id && d.deereLigada && d.editado?.naDeere ? <p className="nota">A cópia deste talhão na John Deere também é atualizada.</p> : null}
         </form>
       </aside>
-      <MapaDeDesenho talhoes={d.referencia} limites={d.limites} cantos={d.cantos} selecionado={d.selecionado} aoMudar={d.mudar} aoArrastar={d.arrastar} aoSelecionar={d.selecionar} />
+      <MapaDeDesenho
+        talhoes={d.referencia}
+        limites={d.limites}
+        cantos={d.cantos}
+        selecionado={d.selecionado}
+        medidas={medidas}
+        regua={d.regua}
+        marca={lugar?.ponto ?? null}
+        foco={foco}
+        encaixar={d.encaixar}
+        aoMudar={d.mudar}
+        aoArrastar={d.arrastar}
+        aoSelecionar={d.selecionar}
+        aoMedir={d.medir}
+      />
 
       <Dialogo aberto={confirmando} titulo={`Criar ${nomeLimpo}?`} aoFechar={() => setConfirmando(false)}>
         <p>O talhão também será criado na conta John Deere da fazenda, com este contorno{d.areaHa !== null ? ` (${area(d.areaHa)})` : ""}.</p>

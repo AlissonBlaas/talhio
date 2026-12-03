@@ -882,6 +882,24 @@ Backend (`apps/api/src`)
   para. (3) Clicar no talhão enquadra ele. (4) Talhão selecionado com contorno branco e quase sem fundo. (5) Paradas
   só a partir do zoom 13 e menores; a cor do talhão de longe vai de 0,08 a 0,7 pela porcentagem.
 
+- Web: precisão no desenho do talhão (03/12, o Alisson: o pessoal da granja desenha os talhões no Field Area Measure e
+  depois importa; "as funções para ter mais precisão nos talhões na criação"). `MapaDeDesenho` ganhou: ENCAIXE (o canto
+  arrastado ou clicado gruda no canto de um talhão vizinho a até 12 px ou na borda a até 8 px, conta feita na tela,
+  anel azul no lugar; Alt solta na hora e há um interruptor), a medida de cada lado escrita sobre ele (`medidas`,
+  elementos presos ao mapa, só no lado que cabe), régua (`regua` + `aoMedir`: com ela o clique mede em vez de pôr
+  canto e encaixa também nos cantos do próprio desenho), `marca` (ponto azul) e `foco` (ir a uma coordenada), escala
+  em metros no canto. O teclado do mapa foi desligado (`m.keyboard.disable()`): as setas movem o CANTO marcado 0,5 m
+  (Shift = 5 m; ajustes seguidos do mesmo canto são um passo só no desfazer). `features/talhoes/coordenada.ts`
+  (puro): `lerCoordenada` (latitude primeiro; ponto ou vírgula decimal, letras N/S/L/O, graus-minutos-segundos),
+  `empurrado`, `ladosEmMetros`, `comprimentoEmMetros` (com `distanciaM` de `@talhio/shared`). `components/Precisao.tsx`:
+  `CoordenadaDoCanto` (ver e digitar a coordenada do canto marcado) e `IrParaUmLugar` (coordenada ou "Onde estou" pela
+  localização do navegador, "Pôr canto aqui"). A área ganhou o perímetro embaixo. Lição: sem a foto de satélite
+  (bloqueio, sem internet) o MapLibre não pede quadro novo e o `load` nunca chega; `m.on("error", () =>
+  m.triggerRepaint())` resolve (está só no `MapaDeDesenho`; o `MapaBase` não tem). Nada disso deixa o talhão mais
+  certo que a foto, que pode estar alguns metros fora do terreno. O KML/KMZ que o Field Area Measure exporta entra
+  pela importação que já existe, mas NÃO foi conferido com um arquivo real dele. Conferido só no navegador sem tela,
+  com a API local e sem a foto de satélite; sem toque e sem "arredondar canto", como antes.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

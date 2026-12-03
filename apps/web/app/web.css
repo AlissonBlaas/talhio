@@ -1721,3 +1721,37 @@ input[type="date"] {
 .rotulo-do-talhao[hidden] {
   display: none;
 }
+
+/* Desenho de talhão: medidas sobre os lados, régua e coordenadas */
+.medida-do-lado {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(21, 50, 31, 0.82);
+  color: #fff;
+  font: 600 0.72rem/1.5 var(--titulo);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.medida-do-lado[hidden] {
+  display: none;
+}
+.pilha--junta {
+  gap: 8px;
+}
+.medida {
+  font: 700 1.15rem var(--titulo);
+  color: var(--mata);
+  font-variant-numeric: tabular-nums;
+}
+.botao[aria-pressed="true"] {
+  background: var(--mata);
+  color: #fff;
+  border-color: var(--mata);
+}
+.filtros-do-mapa .interruptor {
+  align-items: center;
+}
+.filtros-do-mapa > .pilha {
+  padding-top: 6px;
+}
