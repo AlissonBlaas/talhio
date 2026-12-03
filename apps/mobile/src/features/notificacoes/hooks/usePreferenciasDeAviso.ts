@@ -30,6 +30,8 @@ export function usePreferenciasDeAviso() {
   const desligadas = consulta.data?.desligadas ?? [];
   return {
     disponivel: consulta.data !== undefined,
+    /** Quantos tipos de aviso estão desligados (para o botão "Filtros · N"). */
+    desligados: desligadas.length,
     recebe: (categoria: CategoriaDeAviso) => !desligadas.includes(categoria),
     mudar: (categoria: CategoriaDeAviso, receber: boolean) => mudanca.mutate({ desligadas: receber ? desligadas.filter((c) => c !== categoria) : [...desligadas.filter((c) => c !== categoria), categoria] }),
     erroAoSalvar: mudanca.error,

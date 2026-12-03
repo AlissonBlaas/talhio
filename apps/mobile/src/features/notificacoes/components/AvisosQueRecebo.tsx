@@ -15,7 +15,7 @@ const AVISOS: { categoria: CategoriaDeAviso; nome: string; quando: string }[] = 
 
 /**
  * Cada pessoa escolhe quais avisos quer receber. Vale só para ela (os outros da fazenda continuam recebendo) e vale
- * para o push e para a aba de notificações. Com servidor antigo não aparece. Sem props.
+ * para o push e para a lista de notificações. É o corpo da tela de filtros das notificações. Sem props.
  */
 export function AvisosQueRecebo() {
   const preferencias = usePreferenciasDeAviso();

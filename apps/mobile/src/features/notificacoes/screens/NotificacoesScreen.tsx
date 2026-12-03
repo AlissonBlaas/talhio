@@ -6,10 +6,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
+import { Icone } from '@/shared/components/Icone';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { CartaoNotificacao } from '../components/CartaoNotificacao';
 import { useLimparNotificacoes, useMarcarLidas, useNotificacoes } from '../hooks/useNotificacoes';
+import { usePreferenciasDeAviso } from '../hooks/usePreferenciasDeAviso';
 
 /** A aba de notificações: os alertas das máquinas, do mais novo para o mais antigo. Abrir a tela marca tudo como visto. */
 export function NotificacoesScreen() {
@@ -17,6 +19,8 @@ export function NotificacoesScreen() {
   const router = useRouter();
   const { itens, naoLidas, carregando, erro, atualizando, atualizar } = useNotificacoes();
   const marcar = useMarcarLidas();
+  // Os tipos de aviso que a pessoa desligou para si: o botão "Filtros" leva à tela onde ela escolhe.
+  const filtros = usePreferenciasDeAviso();
   // Quais eram novas quando a tela abriu: ficam destacadas mesmo depois de marcadas como vistas.
   const novasAoAbrir = useRef<number | null>(null);
   if (novasAoAbrir.current === null && !carregando && !erro) novasAoAbrir.current = naoLidas;
@@ -57,6 +61,12 @@ export function NotificacoesScreen() {
           }
         />
         <View style={styles.corpo}>
+          {filtros.disponivel ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={filtros.desligados ? `Filtros: ${filtros.desligados} ${filtros.desligados === 1 ? 'tipo de aviso desligado' : 'tipos de aviso desligados'}` : 'Filtros: escolher quais avisos receber'} onPress={() => router.push('/filtros-das-notificacoes')} style={[styles.filtros, filtros.desligados > 0 && styles.filtrosLigados]}>
+              <Icone nome="ajustes" cor={filtros.desligados > 0 ? cores.sobreEscuro : cores.texto} tamanho={18} espessura={2} />
+              <Text style={[styles.filtrosTexto, filtros.desligados > 0 && styles.filtrosTextoLigado]}>{filtros.desligados > 0 ? `Filtros · ${filtros.desligados}` : 'Filtros'}</Text>
+            </Pressable>
+          ) : null}
           {erroAoLimpar ? <Text style={styles.erro}>Não deu para limpar agora. Tente de novo.</Text> : null}
           {carregando ? (
             <Carregando />
@@ -65,7 +75,7 @@ export function NotificacoesScreen() {
           ) : itens.length === 0 ? (
             <View style={styles.vazio}>
               <Text style={styles.vazioTitulo}>Nenhum alerta por enquanto</Text>
-              <Text style={styles.vazioTexto}>Quando uma máquina parar no meio do trabalho, ficar sem sinal, estiver com o tanque baixo ou registrar uma falha, o aviso aparece aqui e no seu celular.</Text>
+              <Text style={styles.vazioTexto}>{filtros.desligados > 0 ? 'Você desligou alguns tipos de aviso em Filtros: eles não aparecem aqui. ' : ''}Quando uma máquina parar no meio do trabalho, ficar sem sinal, estiver com o tanque baixo ou registrar uma falha, o aviso aparece aqui e no seu celular.</Text>
             </View>
           ) : (
             itens.map((n, indice) => <CartaoNotificacao key={n.id} notificacao={n} nova={indice < (novasAoAbrir.current ?? 0)} aoAbrir={abrir} />)
@@ -80,6 +90,10 @@ const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   conteudo: { flexGrow: 1 },
   corpo: { paddingHorizontal: MARGEM_TELA, paddingTop: 16, gap: 10 },
+  filtros: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.cartao },
+  filtrosLigados: { backgroundColor: cores.mata, borderColor: cores.mata },
+  filtrosTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
+  filtrosTextoLigado: { color: cores.sobreEscuro },
   limpar: { minHeight: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(241,242,236,0.35)', alignItems: 'center', justifyContent: 'center' },
   limpando: { opacity: 0.5 },
   limparTexto: { fontFamily: fontes.rotuloLeve, fontSize: 15, color: cores.textoSobreEscuro },

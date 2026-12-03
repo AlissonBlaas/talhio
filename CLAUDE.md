@@ -908,7 +908,8 @@ Backend (`apps/api/src`)
   papel, é escolha da pessoa, não da fazenda). Desligado vale para o push (`NotificacoesService.emitir` tira os
   aparelhos de `quemDesligou`) e para a aba e o contador dela (`semAsDesligadas` no repositório); os outros usuários
   não mudam, e religar traz de volta o que já tinha chegado. É por TIPO, não por máquina. App: `AvisosQueRecebo`
-  (feature `notificacoes`, seção "Avisos que eu recebo" da Config), `usePreferenciasDeAviso` (vira na hora, volta
+  (feature `notificacoes`) dentro da tela `/filtros-das-notificacoes` (`FiltrosDasNotificacoesScreen`), aberta pelo
+  botão "Filtros" da tela de notificações ("Filtros · N" com N tipos desligados); o Alisson pediu fora da Config, `usePreferenciasDeAviso` (vira na hora, volta
   atrás se o servidor recusa); com API antiga não aparece. Na web, o mesmo componente e hook na feature `notificacoes`, dentro da Config (conferido
   com a API local: desliga, recarrega e continua desligado). (2) `BotaoDeRumo` (motor de
   mapa do app): bússola abaixo dos botões de zoom no mapa, no caminho da máquina e no novo plano (as telas com

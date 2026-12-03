@@ -1,4 +1,4 @@
-export { AvisosQueRecebo } from './components/AvisosQueRecebo';
+export { FiltrosDasNotificacoesScreen } from './screens/FiltrosDasNotificacoesScreen';
 export { NotificacoesScreen } from './screens/NotificacoesScreen';
 export { useNaoLidas } from './hooks/useNotificacoes';
 export { useFalhasDaMaquina } from './hooks/useFalhasDaMaquina';
