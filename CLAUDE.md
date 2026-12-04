@@ -1022,6 +1022,12 @@ Backend (`apps/api/src`)
   WhatsApp e o envio do plano ficam só no aplicativo, e que o envio do plano está "Em teste". Conferido no navegador
   sem tela (1360, 1070, 1000, 390 e 340 px, sem rolagem lateral); NÃO publicado por quem escreveu.
 
+- Painel do talhão no mapa mais baixo (04/12, o Alisson: "as opções aqui são muitas e esconde a tela"): saíram as três
+  caixas (máquinas, passadas, área; a área já está no topo) e entrou UMA linha (`resumoDoTalhao`: máquinas aqui, passadas,
+  linha AB, só o que existe). "Criar na John Deere" com o aviso, "Editar" e "Arquivar" ficam atrás de "Mais opções"
+  (`MaisOpcoes`, fechado ao tocar em outro talhão). Sempre à vista: nome, andamento por operação, "Criar linha AB" e
+  "Planejar e enviar". Regra para painel sobre o mapa: o que se usa pouco fica fechado. NÃO visto num aparelho.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

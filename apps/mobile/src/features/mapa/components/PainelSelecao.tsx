@@ -1,5 +1,5 @@
 import type { Operacao } from '@talhio/shared';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -93,20 +93,6 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
             aoFechar={aoFechar}>
             <PillOperacao operacao={selecao.talhao.operacao} />
           </Cabecalho>
-          <View style={styles.dados}>
-            <Dado rotulo="Máquinas" valor={String(selecao.maquinasNoTalhao)} />
-            <Dado
-              rotulo="Passadas"
-              valor={
-                selecao.linhas.total === 0
-                  ? '—'
-                  : selecao.talhao.operacao || selecao.linhas.feitasPor === 'caminho'
-                    ? `${selecao.linhas.feitas} de ${selecao.linhas.total}`
-                    : String(selecao.linhas.total)
-              }
-            />
-            <Dado rotulo="Área" valor={hectares(selecao.talhao.areaHa)} />
-          </View>
           {selecao.talhao.operacao && selecao.talhao.percentualFeito !== null ? (
             <View style={styles.progresso}>
               <View style={styles.progressoTopo}>
@@ -136,11 +122,10 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
               {selecao.linhas.feitoPorOperacao.some((p) => !p.medido) ? <Text style={styles.feitoNota}>Sem medida: o mapa mostra por onde a máquina passou, mas falta a largura do implemento dela para calcular a área.</Text> : null}
             </View>
           ) : null}
-          {selecao.linhas.direcaoGraus !== null ? (
+          {/* Uma linha no lugar das três caixas (a área já está no topo): só o que existe neste talhão agora. */}
+          {resumoDoTalhao(selecao) ? (
             <Text style={styles.linhaInfo} numberOfLines={1}>
-              {selecao.linhas.tipo === 'curva'
-                ? `Linhas de plantio: ${selecao.linhas.nome} · curva, importada da John Deere`
-                : `Linha AB: ${selecao.linhas.nome} · ${Math.round(selecao.linhas.direcaoGraus)}°`}
+              {resumoDoTalhao(selecao)}
             </Text>
           ) : null}
           <View style={styles.botoes}>
@@ -151,17 +136,47 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
               <Text style={styles.botaoTexto}>Planejar e enviar</Text>
             </Pressable>
           </View>
-          <CriarNaDeere talhao={selecao.talhao} />
-          {selecao.talhao.doApp || selecao.talhao.deArquivo ? (
-            <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
-              <Text style={styles.editarTexto}>Editar este talhão</Text>
-            </Pressable>
-          ) : null}
-          {/* Qualquer talhão pode ser arquivado; apagar de vez é pela tela de arquivados (Config). */}
-          <ArquivarTalhao talhao={selecao.talhao} aoArquivar={aoFechar} />
+          {/* O que se usa pouco (John Deere, editar, arquivar) fica fechado: aberto, o painel cobria o mapa inteiro. */}
+          <MaisOpcoes key={selecao.talhao.id}>
+            <CriarNaDeere talhao={selecao.talhao} />
+            {selecao.talhao.doApp || selecao.talhao.deArquivo ? (
+              <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
+                <Text style={styles.editarTexto}>Editar este talhão</Text>
+              </Pressable>
+            ) : null}
+            {/* Qualquer talhão pode ser arquivado; apagar de vez é pela tela de arquivados (Config). */}
+            <ArquivarTalhao talhao={selecao.talhao} aoArquivar={aoFechar} />
+          </MaisOpcoes>
         </View>
       )}
     </View>
+  );
+}
+
+/** O que há no talhão agora, em uma linha: máquinas, passadas e a linha de plantio. Nulo = nada a dizer. */
+function resumoDoTalhao(selecao: Extract<NonNullable<Selecao>, { tipo: 'talhao' }>): string | null {
+  const { linhas, maquinasNoTalhao, talhao } = selecao;
+  const partes = [
+    maquinasNoTalhao > 0 ? `${maquinasNoTalhao} ${maquinasNoTalhao === 1 ? 'máquina aqui' : 'máquinas aqui'}` : null,
+    linhas.total === 0 ? null : talhao.operacao || linhas.feitasPor === 'caminho' ? `${linhas.feitas} de ${linhas.total} passadas` : `${linhas.total} passadas`,
+    linhas.direcaoGraus === null ? null : linhas.tipo === 'curva' ? `linhas curvas: ${linhas.nome}` : `linha AB: ${linhas.nome} · ${Math.round(linhas.direcaoGraus)}°`,
+  ].filter(Boolean);
+  return partes.length ? partes.join(' · ') : null;
+}
+
+/** As ações de pouco uso do talhão, fechadas até a pessoa pedir. Volta a fechar quando outro talhão é tocado (`key`). */
+function MaisOpcoes({ children }: { children: ReactNode }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: aberto }} onPress={() => setAberto((antes) => !antes)} style={styles.mais}>
+        <Text style={styles.maisTexto}>{aberto ? 'Menos opções' : 'Mais opções'}</Text>
+        <View style={{ transform: [{ rotate: aberto ? '90deg' : '270deg' }] }}>
+          <Icone nome="voltar" cor={cores.textoMedio} tamanho={14} espessura={2.2} />
+        </View>
+      </Pressable>
+      {aberto ? children : null}
+    </>
   );
 }
 
@@ -279,6 +294,8 @@ const styles = StyleSheet.create({
   aviso: { color: cores.aviso },
   linhaInfo: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 15, color: cores.textoSuave },
   botoes: { flexDirection: 'row', gap: 8 },
+  mais: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: -6, marginBottom: -8 },
+  maisTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.textoMedio },
   editar: { height: 44, alignItems: 'center', justifyContent: 'center', marginTop: -6, marginBottom: -8 },
   editarTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.textoMedio, textDecorationLine: 'underline' },
   botaoSecundario: { flex: 1, backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.bordaForte },
