@@ -915,7 +915,10 @@ Backend (`apps/api/src`)
   mapa do app): bússola abaixo dos botões de zoom no mapa, no caminho da máquina e no novo plano (as telas com
   `permitirGirar`, onde girar com dois dedos já funcionava); tocar gira um quarto de volta, segurar volta o norte
   para cima, e a agulha fica amarela com o mapa girado. `MapaControle.girarPara(rumo)` (`setStop` só com `bearing`) e
-  `ouvirRumo` (avisado só quando a câmera PARA, pelo `onRegionDidChange`). Desenhar talhão e linha AB continuam sem
+  `ouvirRumo` (avisado só quando a câmera PARA, pelo `onRegionDidChange`). LIÇÃO (erro no simulador do Alisson, "NativeComponent
+  ref is null, wait for the map being initialized"): os métodos do mapa da biblioteca (`getBearing`, `getZoom`...)
+  LANÇAM na hora se o mapa ainda não montou, não devolvem promessa recusada: `?.` e `.catch` não seguram. Nunca chamar
+  um deles durante a montagem de um componente; em comando disparado por código, embrulhar em `Promise.resolve().then`. Desenhar talhão e linha AB continuam sem
   girar. Na web, o `MapaBase` ganhou a bússola do próprio MapLibre (botão direito ou Ctrl + arrastar gira; clique na
   bússola volta o norte) e não inclina (`maxPitch: 0`). Testes da API passam e o app passa no typecheck; NADA disto foi visto num aparelho.
 

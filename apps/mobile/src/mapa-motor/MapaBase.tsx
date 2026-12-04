@@ -58,28 +58,37 @@ export const MapaBase = memo(function MapaBase({ ref, limites, margem = SEM_MARG
     ref,
     (): MapaControle => ({
       aproximar: (passo) => {
-        void mapaRef.current?.getZoom().then((atual) => {
-          if (typeof atual === 'number') cameraRef.current?.zoomTo(atual + passo, { duration: 250 });
-        });
+        void Promise.resolve()
+          .then(() => mapaRef.current?.getZoom())
+          .then((atual) => {
+            if (typeof atual === 'number') cameraRef.current?.zoomTo(atual + passo, { duration: 250 });
+          })
+          .catch(() => {});
       },
       irPara: (destino, opcoes = {}) => {
         void (async () => {
-          const atual = await mapaRef.current?.getZoom();
+          // Pedido antes de o mapa estar pronto (ex.: a tela abriu já mandando ir a um lugar): a biblioteca lança
+          // erro. Aí vale o zoom mínimo pedido, sem perguntar o zoom atual.
+          const atual = await Promise.resolve()
+            .then(() => mapaRef.current?.getZoom())
+            .catch(() => undefined);
           cameraRef.current?.easeTo({
             center: destino,
             zoom: Math.max(typeof atual === 'number' ? atual : 0, opcoes.zoomMinimo ?? 0),
             padding: opcoes.margem ?? SEM_MARGEM,
             duration: opcoes.duracaoMs ?? 600,
           });
-        })();
+        })().catch(() => {});
       },
       enquadrar: (area, opcoes = {}) => cameraRef.current?.fitBounds(area, { padding: opcoes.margem ?? SEM_MARGEM, duration: opcoes.duracaoMs ?? 600 }),
       projetar: async (posicao) => (await mapaRef.current?.project(posicao)) ?? null,
       desprojetar: async (ponto) => ((await mapaRef.current?.unproject(ponto)) as LngLat | undefined) ?? null,
       girarPara: (rumo) => void cameraRef.current?.setStop({ bearing: rumo, duration: 350 }),
       ouvirRumo: (ouvinte) => {
+        // Só guarda quem quer ouvir. NÃO pergunta o rumo agora: a bússola monta junto com o mapa, e perguntar ao mapa
+        // antes de ele estar pronto dá erro na hora (não é uma promessa recusada, é exceção). O rumo começa em 0 (norte
+        // para cima, como o mapa abre) e chega de verdade no primeiro `onRegionDidChange`.
         ouvintesDoRumo.add(ouvinte);
-        void mapaRef.current?.getBearing().then((rumo) => typeof rumo === 'number' && ouvinte(rumo)).catch(() => {});
         return () => void ouvintesDoRumo.delete(ouvinte);
       },
     }),
