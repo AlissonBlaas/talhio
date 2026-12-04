@@ -1,6 +1,6 @@
 import { NOME_DA_CATEGORIA, type CategoriaDoRegistro, type RegistroDeCampo } from '@talhio/shared';
 
-export const CATEGORIAS: { valor: CategoriaDoRegistro; rotulo: string }[] = (['daninha', 'praga', 'doenca', 'outro'] as const).map((valor) => ({ valor, rotulo: NOME_DA_CATEGORIA[valor] }));
+export const CATEGORIAS: { valor: CategoriaDoRegistro; rotulo: string }[] = (['daninha', 'praga', 'doenca', 'fitotoxidade', 'outro'] as const).map((valor) => ({ valor, rotulo: NOME_DA_CATEGORIA[valor] }));
 
 /** "03/12 às 14:32", no horário de Brasília (o da fazenda). */
 export function quando(iso: string): string {

@@ -78,6 +78,8 @@ export function NovoTalhaoScreen() {
   }, [editado, carregado]);
   // Precisão: o encaixe no vizinho (ligado por padrão) e a régua (nula = desligada; com lista, o toque mede).
   const [encaixe, setEncaixe] = useState(true);
+  /** Régua, canto onde estou e encaixe ficam atrás de UM botão: abertos de uma vez cobriam o mapa (retorno da granja). */
+  const [ferramentas, setFerramentas] = useState(false);
   const [regua, setRegua] = useState<Canto[] | null>(null);
   // Onde a pessoa está: para pôr um canto andando pela divisa. O celular erra alguns metros; a tela diz quanto.
   const onde = useOndeEstou();
@@ -278,6 +280,12 @@ export function NovoTalhaoScreen() {
               </View>
             ) : null}
             <View style={styles.fileira}>
+              {regua ? null : (
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: ferramentas }} onPress={() => setFerramentas((antes) => !antes)} style={[styles.pilula, ferramentas ? styles.pilulaLigada : null]}>
+                  <Text style={[styles.pilulaTexto, ferramentas ? styles.pilulaTextoLigado : null]}>{ferramentas ? 'Fechar' : 'Ferramentas'}</Text>
+                </Pressable>
+              )}
+              {regua || ferramentas ? <>
               <Pressable accessibilityRole="button" accessibilityState={{ selected: regua !== null }} onPress={() => setRegua((antes) => (antes ? null : []))} style={[styles.pilula, regua ? styles.pilulaLigada : null]}>
                 <Text style={[styles.pilulaTexto, regua ? styles.pilulaTextoLigado : null]}>{regua ? 'Fechar a régua' : 'Régua'}</Text>
               </Pressable>
@@ -286,9 +294,12 @@ export function NovoTalhaoScreen() {
                   <Text style={styles.pilulaTexto}>{onde.buscando ? 'Procurando…' : 'Canto onde estou'}</Text>
                 </Pressable>
               )}
+              {regua ? null : (
               <Pressable accessibilityRole="switch" accessibilityState={{ checked: encaixe }} accessibilityLabel="Encaixar nos talhões vizinhos" onPress={() => setEncaixe((antes) => !antes)} style={[styles.pilula, encaixe ? styles.pilulaLigada : null]}>
                 <Text style={[styles.pilulaTexto, encaixe ? styles.pilulaTextoLigado : null]}>{encaixe ? 'Encaixe ligado' : 'Encaixe desligado'}</Text>
               </Pressable>
+              )}
+              </> : null}
             </View>
           </View>
         )}

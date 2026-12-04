@@ -106,7 +106,7 @@ const FERRAMENTA_PASSAGENS = {
 const FERRAMENTA_REGISTROS = {
   name: 'consultar_registros_de_campo',
   description:
-    'Traz os REGISTROS DE CAMPO: o que as pessoas da fazenda anotaram no aplicativo ao ver algo na lavoura (planta daninha, inseto ou praga, doença, outra observação), com o dia, a hora, o talhão onde estavam e quem registrou. Use para "o que foi anotado no talhão X", "teve registro de daninha este mês", "o que o fulano viu na semana passada", "me lembra do que anotaram em novembro". O texto de cada registro é o que a pessoa escreveu: repita como está, sem interpretar nem completar.',
+    'Traz os REGISTROS DE CAMPO: o que as pessoas da fazenda anotaram no aplicativo ao ver algo na lavoura (planta daninha, inseto ou praga, doença, fitotoxidade, outra observação), com o dia, a hora, o talhão onde estavam e quem registrou. Use para "o que foi anotado no talhão X", "teve registro de daninha este mês", "o que o fulano viu na semana passada", "me lembra do que anotaram em novembro". O texto de cada registro é o que a pessoa escreveu: repita como está, sem interpretar nem completar.',
   input_schema: {
     type: 'object' as const,
     properties: {

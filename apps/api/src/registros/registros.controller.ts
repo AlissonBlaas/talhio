@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
-import { NovoRegistroSchema, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, StreamableFile } from '@nestjs/common';
+import { NovoRegistroSchema, type FotosDosRegistros, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
 import { OrgAtual, PapelAtual, UsuarioAtual } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { RegistrosService } from './registros.service.js';
@@ -13,6 +13,19 @@ export class RegistrosController {
   @Get()
   listar(@OrgAtual() orgId: string, @UsuarioAtual() usuarioId: string): Promise<RegistroDeCampo[]> {
     return this.registros.listar(orgId, usuarioId);
+  }
+
+  /** Se dá para mandar foto (declarada ANTES de `:id`). */
+  @Get('fotos')
+  fotos(): FotosDosRegistros {
+    return { disponivel: this.registros.fotosDisponiveis() };
+  }
+
+  /** A foto de um registro da fazenda de quem pede. Não muda depois de gravada: o aparelho pode guardar. */
+  @Get(':id/foto')
+  @Header('Cache-Control', 'private, max-age=31536000, immutable')
+  async foto(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<StreamableFile> {
+    return new StreamableFile(await this.registros.foto(orgId, id), { type: 'image/jpeg' });
   }
 
   /** Qualquer pessoa da fazenda registra o que viu (não é `@SoAdmin` de propósito). */

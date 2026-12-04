@@ -1,8 +1,9 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { NOME_DA_CATEGORIA, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { FOTO_BYTES_MAXIMOS, NOME_DA_CATEGORIA, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
 import { diaLocal } from '../shared/dia.js';
 import { pontoNoPoligono } from '../shared/geo.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
+import { ARMAZEM_DE_FOTOS, type ArmazemDeFotos } from './armazem-de-fotos.js';
 import { RegistrosRepository, type RegistroGuardado } from './registros.repository.js';
 
 /** Quantos registros a lista do aplicativo traz (os mais recentes). */
@@ -16,13 +17,31 @@ const LIMITE_DA_IA = 60;
  */
 @Injectable()
 export class RegistrosService {
+  private readonly log = new Logger('Registros');
+
   constructor(
     @Inject(RegistrosRepository) private readonly registros: RegistrosRepository,
     @Inject(TalhoesService) private readonly talhoes: TalhoesService,
+    @Inject(ARMAZEM_DE_FOTOS) private readonly fotos: ArmazemDeFotos,
   ) {}
 
   private paraQuem(usuarioId: string) {
-    return ({ usuarioId: autor, ...registro }: RegistroGuardado): RegistroDeCampo => ({ ...registro, meu: autor === usuarioId });
+    return ({ usuarioId: autor, fotoChave, ...registro }: RegistroGuardado): RegistroDeCampo => ({ ...registro, meu: autor === usuarioId, temFoto: fotoChave !== null });
+  }
+
+  /** Se este servidor tem onde guardar fotos (o aplicativo só oferece a foto com isto). */
+  fotosDisponiveis(): boolean {
+    return this.fotos.disponivel;
+  }
+
+  /** A foto que veio em base64: tem de ser um JPEG de verdade (pelos primeiros bytes) e caber no limite. */
+  private lerFoto(base64: string): Uint8Array {
+    if (!this.fotos.disponivel) throw new ServiceUnavailableException({ codigo: 'FOTOS_INDISPONIVEIS', mensagem: 'Este servidor ainda não guarda fotos. Salve o registro sem a foto.' });
+    const bytes = Buffer.from(base64, 'base64');
+    const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (!jpeg) throw new BadRequestException({ codigo: 'FOTO_INVALIDA', mensagem: 'A foto não chegou inteira. Tire de novo.' });
+    if (bytes.length > FOTO_BYTES_MAXIMOS) throw new BadRequestException({ codigo: 'FOTO_GRANDE_DEMAIS', mensagem: 'A foto ficou grande demais. Tire de novo.' });
+    return bytes;
   }
 
   async listar(orgId: string, usuarioId: string): Promise<RegistroDeCampo[]> {
@@ -31,11 +50,34 @@ export class RegistrosService {
 
   /** Qualquer pessoa da fazenda registra (quem está no campo costuma ter acesso só de leitura). */
   async criar(orgId: string, usuarioId: string, dados: NovoRegistro): Promise<RegistroDeCampo> {
+    // Foto ruim é recusada ANTES de gravar: a pessoa tira de novo e não fica um registro pela metade.
+    const foto = dados.foto ? this.lerFoto(dados.foto) : null;
     const posicao = { lat: dados.lat, lng: dados.lng };
     // Se a lista de talhões não abrir agora, o registro não se perde: fica sem talhão, com o lugar.
     const talhao = (await this.talhoes.listar(orgId).catch(() => [])).find((t) => pontoNoPoligono(posicao, t.contorno)) ?? null;
     const criado = await this.registros.criar(orgId, { usuarioId, categoria: dados.categoria, texto: dados.texto, lat: dados.lat, lng: dados.lng, precisaoM: dados.precisaoM ?? null, talhaoId: talhao?.id ?? null, talhaoNome: talhao?.nome ?? null });
-    return this.paraQuem(usuarioId)(criado);
+    if (!foto) return this.paraQuem(usuarioId)(criado);
+    // O armazém falhou (bucket fora do ar, permissão): o registro NÃO pode ficar sem a foto que a pessoa mandou sem ela
+    // saber. Desfaz e devolve o erro; o aplicativo mantém o texto e a foto na tela para tentar de novo.
+    const fotoChave = `${orgId}/${criado.id}.jpg`;
+    try {
+      await this.fotos.guardar(fotoChave, foto);
+      await this.registros.guardarFoto(orgId, criado.id, fotoChave);
+    } catch (erro) {
+      this.log.error(`não guardou a foto do registro ${criado.id}: ${erro instanceof Error ? erro.message : String(erro)}`);
+      await this.registros.apagar(orgId, criado.id).catch(() => undefined);
+      await this.fotos.apagar(fotoChave).catch(() => undefined);
+      throw new ServiceUnavailableException({ codigo: 'FOTO_NAO_GUARDADA', mensagem: 'Não consegui guardar a foto agora. Tente de novo, ou salve sem a foto.' });
+    }
+    return this.paraQuem(usuarioId)({ ...criado, fotoChave });
+  }
+
+  /** O JPEG da foto de um registro DESTA fazenda (a chave nunca vem de fora: sai do registro). */
+  async foto(orgId: string, id: string): Promise<Uint8Array> {
+    const registro = await this.registros.buscar(orgId, id);
+    const bytes = registro?.fotoChave ? await this.fotos.ler(registro.fotoChave) : null;
+    if (!bytes) throw new NotFoundException({ codigo: 'FOTO_NAO_ENCONTRADA', mensagem: 'Este registro não tem foto.' });
+    return bytes;
   }
 
   /** Quem registrou apaga o seu; o administrador apaga qualquer um. */
@@ -44,6 +86,8 @@ export class RegistrosService {
     if (!registro) throw new NotFoundException({ codigo: 'REGISTRO_NAO_ENCONTRADO', mensagem: 'Registro não encontrado.' });
     if (registro.usuarioId !== usuarioId && papel !== 'admin') throw new ForbiddenException({ codigo: 'REGISTRO_DE_OUTRA_PESSOA', mensagem: 'Só quem fez o registro ou o administrador pode apagar.' });
     await this.registros.apagar(orgId, id);
+    // A foto vai junto. Se o armazém falhar aqui, sobra um arquivo sem dono (fica no log), mas o registro some.
+    if (registro.fotoChave) await this.fotos.apagar(registro.fotoChave).catch((erro) => this.log.warn(`foto ${registro.fotoChave} não foi apagada: ${erro instanceof Error ? erro.message : String(erro)}`));
   }
 
   /**
@@ -61,10 +105,11 @@ export class RegistrosService {
       registros: doTalhao.slice(0, LIMITE_DA_IA).map((r) => ({
         dia: diaLocal(new Date(r.criadoEm)),
         hora: new Date(r.criadoEm).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }),
-        tipo: NOME_DA_CATEGORIA[r.categoria],
+        tipo: NOME_DA_CATEGORIA[r.tipo],
         ondeFoi: r.talhaoNome ?? 'fora dos talhões',
         quemRegistrou: r.autorNome,
         observacao: r.texto,
+        ...(r.fotoChave ? { foto: 'tem foto no aplicativo' } : {}),
       })),
       ...(lidos.length > LIMITE_DA_IA ? { aviso: `Há mais registros neste período do que os ${LIMITE_DA_IA} mostrados (os mais recentes). Peça um período menor para ver os outros.` } : {}),
     };

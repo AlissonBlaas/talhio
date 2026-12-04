@@ -33,8 +33,9 @@ type Props = {
 };
 
 /**
- * Ajuste fino do canto selecionado: os dois lados que encostam nele, a coordenada (para conferir ou digitar um ponto
- * medido no GPS ou vindo do CAD) e quatro setas que movem meio metro por toque. Fica sobre o mapa, no canto de baixo.
+ * Ajuste fino do canto selecionado. Fechado (como abre) é UMA linha: o canto e os dois lados que encostam nele; o mapa
+ * fica livre para arrastar o canto. Tocar na linha abre a coordenada (para conferir ou digitar um ponto medido no GPS
+ * ou vindo do CAD), as quatro setas de meio metro e o arredondar. A escolha vale enquanto a tela está aberta.
  */
 export function AjusteDoCanto({ numero, canto, lados, aoEmpurrar, aoMudarCoordenada, aoArredondar }: Props) {
   const escrita = escreverCoordenada(canto);
@@ -49,13 +50,24 @@ export function AjusteDoCanto({ numero, canto, lados, aoEmpurrar, aoMudarCoorden
     else if (!lida) setTexto(escrita);
   };
   const medidas = lados.filter((lado): lado is number => lado !== null).map(metros);
+  const [aberto, setAberto] = useState(false);
+
+  const cabeca = (
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: aberto }} accessibilityLabel={`Canto ${numero}. ${aberto ? 'Fechar' : 'Abrir'} o ajuste fino`} onPress={() => setAberto((antes) => !antes)} style={styles.cabeca}>
+      <Text style={styles.titulo} numberOfLines={1}>
+        Canto {numero}
+        {medidas.length ? <Text style={styles.medidas}>{`  ·  ${medidas.join(' e ')}`}</Text> : null}
+      </Text>
+      <View style={{ transform: [{ rotate: aberto ? '90deg' : '270deg' }] }}>
+        <Icone nome="voltar" cor={cores.textoMedio} tamanho={16} espessura={2.2} />
+      </View>
+    </Pressable>
+  );
+  if (!aberto) return <View style={styles.fechado}>{cabeca}</View>;
 
   return (
     <View style={styles.cartao}>
-      <Text style={styles.titulo}>
-        Canto {numero}
-        {medidas.length ? <Text style={styles.medidas}>{`  ·  ${medidas.length === 2 ? 'lados de ' : 'lado de '}${medidas.join(' e ')}`}</Text> : null}
-      </Text>
+      {cabeca}
       <TextInput
         accessibilityLabel={`Coordenada do canto ${numero}: latitude, longitude`}
         value={texto}
@@ -76,7 +88,9 @@ export function AjusteDoCanto({ numero, canto, lados, aoEmpurrar, aoMudarCoorden
             </View>
           </Pressable>
         ))}
-        <Text style={styles.passo}>0,5 m por toque</Text>
+        <Text style={styles.passo} numberOfLines={1}>
+          0,5 m
+        </Text>
       </View>
       {aoArredondar ? (
         <Pressable accessibilityRole="button" onPress={aoArredondar} style={styles.arredondar}>
@@ -88,8 +102,10 @@ export function AjusteDoCanto({ numero, canto, lados, aoEmpurrar, aoMudarCoorden
 }
 
 const styles = StyleSheet.create({
-  cartao: { backgroundColor: cores.cartao, borderRadius: 22, padding: 12, gap: 10, maxWidth: 300 },
-  titulo: { fontFamily: fontes.semi, fontSize: 14, lineHeight: 18, color: cores.texto },
+  cartao: { backgroundColor: cores.cartao, borderRadius: 22, paddingHorizontal: 12, paddingBottom: 12, gap: 10, maxWidth: 300 },
+  fechado: { backgroundColor: cores.cartao, borderRadius: 22, paddingHorizontal: 12, maxWidth: 300 },
+  cabeca: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 },
+  titulo: { flexShrink: 1, fontFamily: fontes.semi, fontSize: 14, lineHeight: 18, color: cores.texto },
   medidas: { fontFamily: fontes.regular, color: cores.textoMedio },
   entrada: { height: 44, borderRadius: 14, borderWidth: 1, paddingHorizontal: 12, fontFamily: fontes.regular, fontSize: 14, color: cores.texto, backgroundColor: '#FFFFFF' },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 6 },

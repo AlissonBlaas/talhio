@@ -1,15 +1,18 @@
 import type { CategoriaDoRegistro } from '@talhio/shared';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CamadaPonto, MapaBase, useOndeEstou, type Posicao } from '@/mapa-motor';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando } from '@/shared/components/estado-tela';
+import { ApiErro } from '@/shared/lib/apiClient';
 import { Opcoes } from '@/shared/components/Opcoes';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
+import { AVISO_DA_FOTO, useEscolherFoto, useFotosDisponiveis, type FotoEscolhida } from '../hooks/useFoto';
 import { useCriarRegistro } from '../hooks/useRegistros';
 import { CATEGORIAS } from '../textos';
 
@@ -26,7 +29,17 @@ export function NovoRegistroScreen() {
   const [leitura, setLeitura] = useState<Leitura>({ estado: 'lendo' });
   const [categoria, setCategoria] = useState<CategoriaDoRegistro>('daninha');
   const [texto, setTexto] = useState('');
+  const [foto, setFoto] = useState<FotoEscolhida | null>(null);
+  const comFoto = useFotosDisponiveis();
+  const { escolher, abrindo } = useEscolherFoto();
   const { criar, salvando, erro } = useCriarRegistro();
+
+  const pegarFoto = async (origem: 'camera' | 'galeria') => {
+    const escolhida = await escolher(origem);
+    if (escolhida === 'cancelou') return;
+    if (typeof escolhida === 'string') return Alert.alert(AVISO_DA_FOTO[escolhida].titulo, AVISO_DA_FOTO[escolhida].texto);
+    setFoto(escolhida);
+  };
 
   const lerPosicao = async () => {
     setLeitura({ estado: 'lendo' });
@@ -43,7 +56,7 @@ export function NovoRegistroScreen() {
   const salvar = () => {
     if (leitura.estado !== 'ok' || !pronto) return;
     const { ponto, precisaoM } = leitura.posicao;
-    criar({ categoria, texto: texto.trim(), lng: ponto[0], lat: ponto[1], precisaoM }, { onSuccess: () => router.back() });
+    criar({ categoria, texto: texto.trim(), lng: ponto[0], lat: ponto[1], precisaoM, ...(foto ? { foto: foto.base64 } : {}) }, { onSuccess: () => router.back() });
   };
 
   return (
@@ -101,7 +114,26 @@ export function NovoRegistroScreen() {
               style={styles.entrada}
             />
           </View>
-          {erro ? <Text style={styles.erro}>Não deu para salvar agora (pode ser falta de sinal). O que você escreveu continua aqui: tente de novo quando o sinal voltar.</Text> : null}
+          {comFoto ? (
+            <View style={styles.bloco}>
+              <Text style={styles.rotulo}>Foto</Text>
+              {foto ? <Image source={{ uri: foto.uri }} style={styles.foto} contentFit="cover" accessibilityLabel="A foto que vai com o registro" /> : null}
+              <View style={styles.fileira}>
+                <Pressable accessibilityRole="button" disabled={abrindo} onPress={() => void pegarFoto('camera')} style={styles.secundario}>
+                  <Text style={styles.secundarioTexto}>{foto ? 'Tirar outra' : 'Tirar foto'}</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" disabled={abrindo} onPress={() => void pegarFoto('galeria')} style={styles.secundario}>
+                  <Text style={styles.secundarioTexto}>Escolher da galeria</Text>
+                </Pressable>
+                {foto ? (
+                  <Pressable accessibilityRole="button" onPress={() => setFoto(null)} style={styles.secundario}>
+                    <Text style={styles.secundarioTexto}>Remover foto</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+          {erro ? <Text style={styles.erro}>{erro instanceof ApiErro && erro.codigo !== 'SEM_CONEXAO' ? erro.message : 'Não deu para salvar agora (pode ser falta de sinal). O que você escreveu continua aqui: tente de novo quando o sinal voltar.'}</Text> : null}
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: !pronto || salvando, busy: salvando }} disabled={!pronto || salvando} onPress={salvar} style={[styles.principal, (!pronto || salvando) && styles.desligado]}>
             <Text style={styles.principalTexto}>{salvando ? 'Salvando…' : 'Salvar registro'}</Text>
           </Pressable>
@@ -121,6 +153,8 @@ const styles = StyleSheet.create({
   lugarLinha: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cresce: { flex: 1 },
   bloco: { gap: 8 },
+  fileira: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  foto: { height: 200, borderRadius: 18, backgroundColor: cores.campoFundo },
   titulo: { fontFamily: fontes.titulo, fontSize: 19, lineHeight: 23, color: cores.texto },
   rotulo: { fontFamily: fontes.rotulo, fontSize: 16, lineHeight: 20, color: cores.texto },
   apoio: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoMedio },

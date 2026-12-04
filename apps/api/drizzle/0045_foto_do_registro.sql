@@ -1,0 +1,1 @@
+ALTER TABLE "registros_de_campo" ADD COLUMN "foto_chave" text;

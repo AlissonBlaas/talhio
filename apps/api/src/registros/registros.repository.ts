@@ -1,18 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { CategoriaDoRegistro, RegistroDeCampo } from '@talhio/shared';
+import { categoriaAntiga, type CategoriaDoRegistro, type RegistroDeCampo } from '@talhio/shared';
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import type { Banco } from '../banco/banco.js';
 import { BANCO } from '../banco/banco.module.js';
 import { registrosDeCampo, usuarios } from '../banco/schema.js';
 
-export type RegistroGuardado = Omit<RegistroDeCampo, 'meu'> & { usuarioId: string | null };
+/** `tipo` é a categoria de verdade; `categoria` é a mesma, rebaixada para o que o aplicativo antigo conhece. */
+export type RegistroGuardado = Omit<RegistroDeCampo, 'meu' | 'tipo' | 'temFoto'> & { usuarioId: string | null; tipo: CategoriaDoRegistro; fotoChave: string | null };
 type Novo = { usuarioId: string; categoria: CategoriaDoRegistro; texto: string; lat: number; lng: number; precisaoM: number | null; talhaoId: string | null; talhaoNome: string | null };
 
 const paraRegistro = (l: typeof registrosDeCampo.$inferSelect): RegistroGuardado => ({
   id: l.id,
   usuarioId: l.usuarioId,
-  categoria: l.categoria,
+  categoria: categoriaAntiga(l.categoria),
+  tipo: l.categoria,
+  fotoChave: l.fotoChave,
   texto: l.texto,
   posicao: { lat: l.lat, lng: l.lng },
   precisaoM: l.precisaoM,
@@ -51,6 +54,10 @@ export class RegistrosRepository {
   async buscar(orgId: string, id: string): Promise<RegistroGuardado | null> {
     const [linha] = await this.db.select().from(registrosDeCampo).where(and(eq(registrosDeCampo.orgId, orgId), eq(registrosDeCampo.id, id))).limit(1);
     return linha ? paraRegistro(linha) : null;
+  }
+
+  async guardarFoto(orgId: string, id: string, fotoChave: string): Promise<void> {
+    await this.db.update(registrosDeCampo).set({ fotoChave }).where(and(eq(registrosDeCampo.orgId, orgId), eq(registrosDeCampo.id, id)));
   }
 
   async apagar(orgId: string, id: string): Promise<void> {

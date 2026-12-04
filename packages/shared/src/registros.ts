@@ -6,15 +6,29 @@ import { PosicaoSchema } from './geo';
  * no talhão). É da fazenda inteira: todos os usuários veem, no mapa e na lista, com quem registrou e quando. O Talhio
  * não interpreta nada: guarda o que a pessoa escreveu e onde ela estava.
  */
-export const CategoriaDoRegistroSchema = z.enum(['daninha', 'praga', 'doenca', 'outro']);
+export const CategoriaDoRegistroSchema = z.enum(['daninha', 'praga', 'doenca', 'fitotoxidade', 'outro']);
 export type CategoriaDoRegistro = z.infer<typeof CategoriaDoRegistroSchema>;
 
+/**
+ * As quatro categorias do primeiro aplicativo com registros, que valida `categoria` com esta lista fechada. Categoria
+ * criada depois (fitotoxidade) vai a ele como `outro` em `categoria` e com o nome de verdade em `tipo`. Categoria nova
+ * entra SÓ em `CategoriaDoRegistroSchema`, nunca aqui.
+ */
+export const CategoriaAntigaSchema = z.enum(['daninha', 'praga', 'doenca', 'outro']);
+export const categoriaAntiga = (categoria: CategoriaDoRegistro): z.infer<typeof CategoriaAntigaSchema> => (CategoriaAntigaSchema.safeParse(categoria).success ? (categoria as z.infer<typeof CategoriaAntigaSchema>) : 'outro');
+
 /** O nome de cada categoria, como aparece nas telas e para a IA. */
-export const NOME_DA_CATEGORIA: Record<CategoriaDoRegistro, string> = { daninha: 'Planta daninha', praga: 'Inseto ou praga', doenca: 'Doença', outro: 'Outra observação' };
+export const NOME_DA_CATEGORIA: Record<CategoriaDoRegistro, string> = { daninha: 'Planta daninha', praga: 'Inseto ou praga', doenca: 'Doença', fitotoxidade: 'Fitotoxidade', outro: 'Outra observação' };
+
+/** Foto do registro: JPEG já reduzido pelo aplicativo. O servidor recusa acima disto. */
+export const FOTO_BYTES_MAXIMOS = 3 * 1024 * 1024;
 
 export const RegistroDeCampoSchema = z.object({
   id: z.string(),
-  categoria: CategoriaDoRegistroSchema,
+  /** Para o aplicativo antigo (lista fechada). O aplicativo novo lê `tipo`. */
+  categoria: CategoriaAntigaSchema,
+  /** A categoria de verdade. Ausente = servidor antigo (vale `categoria`); nome que este aplicativo não conhece vira `outro`. */
+  tipo: CategoriaDoRegistroSchema.catch('outro').optional(),
   texto: z.string(),
   /** Onde a pessoa estava (a leitura do celular). */
   posicao: PosicaoSchema,
@@ -27,7 +41,11 @@ export const RegistroDeCampoSchema = z.object({
   /** Foi quem está logado que registrou (pode apagar; o administrador apaga qualquer um). */
   meu: z.boolean(),
   criadoEm: z.string(),
+  /** Tem foto: `GET /v1/registros/:id/foto` devolve o JPEG. Ausente = servidor antigo. */
+  temFoto: z.boolean().optional(),
 });
+/** A categoria do registro, venha ele de servidor novo ou antigo. */
+export const tipoDoRegistro = (r: Pick<RegistroDeCampo, 'categoria' | 'tipo'>): CategoriaDoRegistro => r.tipo ?? r.categoria;
 export type RegistroDeCampo = z.infer<typeof RegistroDeCampoSchema>;
 
 export const ListaDeRegistrosSchema = z.array(RegistroDeCampoSchema);
@@ -38,5 +56,11 @@ export const NovoRegistroSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   precisaoM: z.number().min(0).max(100_000).nullable().optional(),
+  /** A foto em base64 (JPEG, sem o prefixo `data:`). Só é aceita quando `GET /v1/registros/fotos` diz que há onde guardar. */
+  foto: z.string().min(100).max(Math.ceil((FOTO_BYTES_MAXIMOS * 4) / 3) + 16).optional(),
 });
+
+/** Se o servidor tem onde guardar fotos (o aplicativo só mostra o botão da foto com `disponivel`). */
+export const FotosDosRegistrosSchema = z.object({ disponivel: z.boolean() });
+export type FotosDosRegistros = z.infer<typeof FotosDosRegistrosSchema>;
 export type NovoRegistro = z.infer<typeof NovoRegistroSchema>;

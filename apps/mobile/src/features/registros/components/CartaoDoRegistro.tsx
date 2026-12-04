@@ -1,17 +1,19 @@
-import { NOME_DA_CATEGORIA, type RegistroDeCampo } from '@talhio/shared';
+import { NOME_DA_CATEGORIA, tipoDoRegistro, type RegistroDeCampo } from '@talhio/shared';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { assinatura } from '../textos';
+import { FotoDoRegistro } from './FotoDoRegistro';
 
 /** Um registro de campo: o que foi, a observação como a pessoa escreveu, e quem, quando e onde. `children` = as ações. */
 export function CartaoDoRegistro({ registro, children }: { registro: RegistroDeCampo; children?: ReactNode }) {
   return (
     <View style={styles.cartao}>
-      <Text style={styles.categoria}>{NOME_DA_CATEGORIA[registro.categoria]}</Text>
+      <Text style={styles.categoria}>{NOME_DA_CATEGORIA[tipoDoRegistro(registro)]}</Text>
       <Text style={styles.texto}>{registro.texto}</Text>
+      {registro.temFoto ? <FotoDoRegistro registroId={registro.id} /> : null}
       <Text style={styles.assinatura}>{assinatura(registro)}</Text>
       {children ? <View style={styles.acoes}>{children}</View> : null}
     </View>

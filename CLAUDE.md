@@ -982,6 +982,29 @@ Backend (`apps/api/src`)
   notificação para isso, e não se cria tipo novo) e filtro dos registros no mapa. Testes da API passam; o app passa
   no typecheck; NADA visto num aparelho nem com o modelo de IA de verdade.
 
+- Foto e Fitotoxidade nos registros de campo, e desenho do talhão menos carregado (04/12, retorno do Maurício da
+  Mangueira: "só não encontrei a opção de foto", "a caixinha de Fitotoxidade" e "a ferramenta de edição ficou um pouco
+  poluída"). (1) CATEGORIA `fitotoxidade`: o aplicativo que já está com os testadores valida `categoria` com a lista
+  fechada de quatro, então a resposta leva `categoria` rebaixada (`categoriaAntiga`: o que ele não conhece vira
+  `outro`) e o nome de verdade em `tipo` (opcional; o aplicativo novo lê `tipoDoRegistro(r)` e trata nome desconhecido
+  como `outro`). Categoria nova entra SÓ em `CategoriaDoRegistroSchema`, nunca em `CategoriaAntigaSchema`. (2) FOTO:
+  `NovoRegistro.foto` (JPEG em base64; o aplicativo reduz para 1600 px no lado maior e qualidade 0,6; limite de 3 MB,
+  `FOTO_BYTES_MAXIMOS`; `/v1/registros` aceita corpo de 5 MB). A foto NÃO fica no banco: `ArmazemDeFotos`
+  (`registros/armazem-de-fotos.ts`, token `ARMAZEM_DE_FOTOS`) com S3 (`FOTOS_BUCKET`, `FOTOS_REGIAO`; credenciais do
+  ambiente), pasta `.dados/fotos` fora de produção e NENHUM em produção sem bucket; no banco só `registros_de_campo.
+  foto_chave` (migração 0045; a chave é `<orgId>/<id>.jpg`, montada no service). `GET /v1/registros/fotos` diz se há
+  onde guardar (o aplicativo só mostra o bloco "Foto" com isso), `GET /v1/registros/:id/foto` devolve o JPEG só à
+  fazenda dona, `RegistroDeCampo.temFoto`. Foto que não é JPEG ou passa do limite é recusada antes de gravar; se o
+  armazém falha, o registro é DESFEITO e o erro volta (`FOTO_NAO_GUARDADA`), para ninguém achar que a foto foi; apagar
+  o registro apaga a foto. Para a IA o registro com foto leva `foto: 'tem foto no aplicativo'` (ela não vê a foto).
+  App: `expo-image-picker` + `expo-image-manipulator` (carregados sob demanda em `useEscolherFoto`; plugin e textos de
+  permissão no `app.json`; exige build novo), "Tirar foto" / "Escolher da galeria" no Novo registro, `FotoDoRegistro`
+  no cartão (baixa com o login, guarda no cache do aparelho, tocar amplia). Para ligar em produção: criar o bucket,
+  dar à API `s3:PutObject`, `s3:GetObject` e `s3:DeleteObject` nele e pôr `FOTOS_BUCKET` no `talhio/api-env`.
+  (3) Novo talhão: `AjusteDoCanto` abre FECHADO (uma linha: "Canto 2 · 285 m e 1.550 m"; tocar abre coordenada, setas
+  e arredondar) e régua, canto onde estou e encaixe ficam atrás de UM botão "Ferramentas". Testes da API e typecheck
+  do app passam; NADA disto foi visto num aparelho, e o S3 de verdade não foi testado (só o armazém em memória).
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o
