@@ -16,26 +16,43 @@ export type Posicao = { ponto: LngLat; precisaoM: number };
  */
 let permitiu = false;
 
-type Leitura = Awaited<ReturnType<typeof LocationManager.getCurrentPosition>>;
+type Leitura = NonNullable<Awaited<ReturnType<typeof LocationManager.getCurrentPosition>>>;
 
-/** A primeira posição que o GPS publicar nos próximos `ms` milissegundos; nulo se nenhuma vier. */
-function primeiraPosicao(ms: number): Promise<Leitura> {
+/**
+ * A última posição publicada pelo GPS e quem está esperando a próxima. No iPhone a leitura única da biblioteca só
+ * devolve o que o rastreamento já guardou, então o rastreamento é ligado aqui, por um ouvinte que fica.
+ */
+let ultima: Leitura | undefined;
+let ouvindo = false;
+const esperando = new Set<(leitura: Leitura) => void>();
+
+function ouvirSempre() {
+  if (ouvindo) return;
+  try {
+    LocationManager.addListener((leitura) => {
+      ultima = leitura;
+      esperando.forEach((avisar) => avisar(leitura));
+      esperando.clear();
+    });
+    ouvindo = true;
+  } catch {
+    // sem rastreamento: `ler` cai na leitura única
+  }
+}
+
+/** A posição que já temos, ou a primeira que o GPS publicar nos próximos `ms` milissegundos; nulo se nenhuma vier. */
+function primeiraPosicao(ms: number): Promise<Leitura | undefined> {
+  if (ultima) return Promise.resolve(ultima);
   return new Promise((resolve) => {
-    let feito = false;
-    const terminar = (leitura: Leitura) => {
-      if (feito) return;
-      feito = true;
+    const aviso = (leitura: Leitura) => {
       clearTimeout(prazo);
-      LocationManager.removeListener(ouvinte);
       resolve(leitura);
     };
-    const ouvinte = (leitura: NonNullable<Leitura>) => terminar(leitura);
-    const prazo = setTimeout(() => terminar(undefined), ms);
-    try {
-      LocationManager.addListener(ouvinte);
-    } catch {
-      terminar(undefined);
-    }
+    const prazo = setTimeout(() => {
+      esperando.delete(aviso);
+      resolve(undefined);
+    }, ms);
+    esperando.add(aviso);
   });
 }
 
@@ -54,7 +71,8 @@ export function useOndeEstou() {
       setMostrar(true);
       // A leitura única falha com facilidade (GPS ainda frio, lugar fechado). Se falhar, espera a primeira posição que o
       // GPS publicar, por até 12 s.
-      const lida = (await LocationManager.getCurrentPosition()) ?? (await primeiraPosicao(12_000));
+      ouvirSempre();
+      const lida = ultima ?? (await LocationManager.getCurrentPosition()) ?? (await primeiraPosicao(12_000));
       if (!lida) return 'sem-posicao';
       return { ponto: [lida.coords.longitude, lida.coords.latitude], precisaoM: lida.coords.accuracy };
     } catch {
