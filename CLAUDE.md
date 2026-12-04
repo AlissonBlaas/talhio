@@ -999,8 +999,11 @@ Backend (`apps/api/src`)
   o registro apaga a foto. Para a IA o registro com foto leva `foto: 'tem foto no aplicativo'` (ela não vê a foto).
   App: `expo-image-picker` + `expo-image-manipulator` (carregados sob demanda em `useEscolherFoto`; plugin e textos de
   permissão no `app.json`; exige build novo), "Tirar foto" / "Escolher da galeria" no Novo registro, `FotoDoRegistro`
-  no cartão (baixa com o login, guarda no cache do aparelho, tocar amplia). Para ligar em produção: criar o bucket,
-  dar à API `s3:PutObject`, `s3:GetObject` e `s3:DeleteObject` nele e pôr `FOTOS_BUCKET` no `talhio/api-env`.
+  no cartão (baixa com o login, guarda no cache do aparelho, tocar amplia). Para ligar em produção: `./infra/ligar-fotos.sh`
+  (cria o bucket `talhio-fotos-<conta>` fechado ao público, o usuário do IAM `talhio-fotos` que só enxerga esse bucket e
+  a chave dele, e põe `FOTOS_BUCKET`, `FOTOS_REGIAO`, `FOTOS_CHAVE_ID` e `FOTOS_CHAVE_SEGREDO` no `talhio/api-env`; a EC2
+  não tem papel do IAM, por isso a chave), depois publicar a API e `./infra/aplicar-segredos.sh`. O roteiro NÃO foi
+  executado por quem o escreveu: nem o ambiente do Claude nem o terminal que ele usa no Mac alcançam a AWS.
   (3) Novo talhão: `AjusteDoCanto` abre FECHADO (uma linha: "Canto 2 · 285 m e 1.550 m"; tocar abre coordenada, setas
   e arredondar) e régua, canto onde estou e encaixe ficam atrás de UM botão "Ferramentas". Testes da API e typecheck
   do app passam; NADA disto foi visto num aparelho, e o S3 de verdade não foi testado (só o armazém em memória).
