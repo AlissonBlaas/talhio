@@ -16,6 +16,29 @@ export type Posicao = { ponto: LngLat; precisaoM: number };
  */
 let permitiu = false;
 
+type Leitura = Awaited<ReturnType<typeof LocationManager.getCurrentPosition>>;
+
+/** A primeira posição que o GPS publicar nos próximos `ms` milissegundos; nulo se nenhuma vier. */
+function primeiraPosicao(ms: number): Promise<Leitura> {
+  return new Promise((resolve) => {
+    let feito = false;
+    const terminar = (leitura: Leitura) => {
+      if (feito) return;
+      feito = true;
+      clearTimeout(prazo);
+      LocationManager.removeListener(ouvinte);
+      resolve(leitura);
+    };
+    const ouvinte = (leitura: NonNullable<Leitura>) => terminar(leitura);
+    const prazo = setTimeout(() => terminar(undefined), ms);
+    try {
+      LocationManager.addListener(ouvinte);
+    } catch {
+      terminar(undefined);
+    }
+  });
+}
+
 /**
  * A localização de quem usa o app, só no aparelho: nada é enviado ao servidor. `ler` pede a permissão (na primeira
  * vez o sistema pergunta) e devolve a posição; nulo = sem permissão ou sem leitura do GPS.
@@ -29,7 +52,9 @@ export function useOndeEstou() {
       if (!(await LocationManager.requestPermissions())) return 'sem-permissao';
       permitiu = true;
       setMostrar(true);
-      const lida = await LocationManager.getCurrentPosition();
+      // A leitura única falha com facilidade (GPS ainda frio, lugar fechado). Se falhar, espera a primeira posição que o
+      // GPS publicar, por até 12 s.
+      const lida = (await LocationManager.getCurrentPosition()) ?? (await primeiraPosicao(12_000));
       if (!lida) return 'sem-posicao';
       return { ponto: [lida.coords.longitude, lida.coords.latitude], precisaoM: lida.coords.accuracy };
     } catch {
@@ -39,6 +64,22 @@ export function useOndeEstou() {
     }
   }, []);
   return { /** Desenhar o ponto azul (`CamadaOndeEstou`) dentro do mapa. */ mostrar, buscando, ler };
+}
+
+let perguntou = false;
+
+/**
+ * Pede a permissão de localização ao abrir o app (a janela do próprio iOS ou Android), UMA vez por abertura. Se a
+ * pessoa já permitiu, o sistema não pergunta; se negou, no iOS não pergunta de novo e o botão "Onde estou" avisa.
+ */
+export function pedirLocalizacaoAoAbrir() {
+  if (perguntou) return;
+  perguntou = true;
+  Promise.resolve()
+    .then(async () => {
+      if (await LocationManager.requestPermissions()) permitiu = true;
+    })
+    .catch(() => undefined);
 }
 
 /** O que dizer quando a leitura não veio. */

@@ -954,7 +954,7 @@ Backend (`apps/api/src`)
   biblioteca nova): `mapa-motor/ondeEstou.tsx` com `useOndeEstou` (`ler()` pede a permissão e devolve
   `{ ponto, precisaoM }`, ou `'sem-permissao'`/`'sem-posicao'`), `CamadaOndeEstou` (o ponto azul com o círculo da
   incerteza; vai DENTRO do `MapaBase`, só quando `onde.mostrar`) e `BotaoOndeEstou` (leva o mapa até a pessoa). A
-  permissão NUNCA é pedida sozinha, só ao tocar no botão; depois de permitida, o ponto aparece nos mapas até fechar
+  permissão é pedida ao abrir o app já logado (`pedirLocalizacaoAoAbrir`, uma vez por abertura, janela do sistema; decisão do Alisson em 03/12) e de novo ao tocar no botão; a leitura única falhou no celular dele, então `ler` espera até 12 s a primeira posição do GPS (`primeiraPosicao`); depois de permitida, o ponto aparece nos mapas até fechar
   o app (variável do módulo). A posição fica só no aparelho: nada vai ao servidor. No mapa principal (abaixo da
   bússola) e no novo talhão (acima do zoom), onde a pílula "Canto onde estou" põe um canto na posição do celular
   depois de dizer quantos metros o GPS pode estar fora (acima de 8 m avisa que é muito para uma divisa). `app.json`
