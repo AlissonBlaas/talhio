@@ -21,14 +21,14 @@ import { TalhoesRepository } from '../talhoes/talhoes.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { AssistenteService, SO_O_CONFIRMADO } from './assistente.service.js';
 import { ConversasRepository } from './conversas.repository.js';
-import { CortaSugestoes, separarSugestoes } from './instrucoes.js';
-import { IaDesligada, IaIndisponivel, MODELO_IA, type ModeloIa } from './modelo-ia.js';
+import { CortaSugestoes, MARCA_DOS_DADOS, montarInstrucoes, separarSugestoes } from './instrucoes.js';
+import { blocosDasInstrucoes, IaDesligada, IaIndisponivel, MODELO_IA, type ModeloIa } from './modelo-ia.js';
 
 const AGORA = new Date('2026-11-10T15:00:00.000Z');
 const ANA = { orgId: 'org-demo', usuarioId: 'u-ana' };
 const BETO = { orgId: 'org-demo', usuarioId: 'u-beto' };
 
-async function montar(ia: ModeloIa, preparar?: (banco: Banco) => Promise<void>, envio?: Pick<RelatoriosEnvioService, 'enviarAoGrupo'>) {
+async function montar(ia: ModeloIa, preparar?: (banco: Banco) => Promise<void>, envio?: Pick<RelatoriosEnvioService, 'enviarAoGrupo'>, provedor: FakeProvedor = new FakeProvedor(() => AGORA)) {
   const banco: Banco = await criarBancoDeTeste();
   await preparar?.(banco);
   const senhaHash = await gerarHash('qualquer-senha');
@@ -40,7 +40,7 @@ async function montar(ia: ModeloIa, preparar?: (banco: Banco) => Promise<void>, 
     providers: [
       AssistenteService, ConversasRepository, ConsumoDeereRepository, EscalaService, PainelService, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, EscalaRepository, RelatoriosService, PlanosRepository,
       { provide: BANCO, useValue: banco },
-      { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor(() => AGORA) },
+      { provide: PROVEDOR_MAQUINAS, useValue: provedor },
       { provide: MODELO_IA, useValue: ia },
       ...(envio ? [{ provide: RelatoriosEnvioService, useValue: envio }] : []),
     ],
@@ -528,5 +528,63 @@ describe('atalhos para as telas do aplicativo', () => {
     const aberta = await servico.abrirConversa(ANA, r.conversaId);
     expect(aberta.mensagens.at(-1)).toMatchObject({ papel: 'assistente', atalhos: [{ rota: '/escala' }] });
     expect(aberta.mensagens[0]!.atalhos).toBeUndefined();
+  });
+});
+
+describe('só o necessário vai ao modelo', () => {
+  it('as instruções fixas são IGUAIS para qualquer fazenda e hora (é o que o cache do modelo reaproveita); hora e DADOS vão no segundo bloco', () => {
+    const blocos = (dados: unknown, agora: Date) => blocosDasInstrucoes(montarInstrucoes(dados, agora));
+    const a = blocos({ fazenda: 'Granja Mangueira', maquinas: [{ nome: 'Trator 24' }] }, AGORA);
+    const b = blocos({ fazenda: 'Outra Fazenda', maquinas: [] }, new Date('2027-03-02T09:30:00.000Z'));
+    expect(a).toHaveLength(2);
+    expect(a[0]!.text).toBe(b[0]!.text);
+    expect(a[0]!.text).toContain('COMO O APLICATIVO FUNCIONA');
+    expect(a[0]!.text).not.toMatch(/Granja Mangueira|10 de novembro de 2026|DADOS \(JSON\):\n/);
+    expect(a[1]!.text).toMatch(/^AGORA: .*10 de novembro de 2026/);
+    expect(a[1]!.text).toContain(`${MARCA_DOS_DADOS}\n{"fazenda":"Granja Mangueira"`);
+    expect(a.every((bloco) => bloco.cache_control?.type === 'ephemeral')).toBe(true);
+    // Texto sem a marca do momento (uso antigo): um bloco só, nada se perde.
+    expect(blocosDasInstrucoes('Regras soltas.')).toEqual([{ type: 'text', text: 'Regras soltas.', cache_control: { type: 'ephemeral' } }]);
+  });
+
+  /** Fazenda grande: os talhões da demonstração repetidos até 60, com nomes de quarteirão. */
+  class FazendaGrande extends FakeProvedor {
+    override async listarTalhoes() {
+      const base = await super.listarTalhoes();
+      return Array.from({ length: 60 }, (_, i) => ({ ...base[i % base.length]!, id: `t-grande-${i}`, nome: i === 7 ? 'Potreiro 72 (5)' : i === 8 ? 'Potreiro 72 (6)' : `Quadra ${i}`, areaHa: 10 + i }));
+    }
+  }
+
+  it('fazenda pequena: a lista de talhões continua inteira nos DADOS', async () => {
+    const { ia, visto } = iaDeTeste();
+    await (await montar(ia)).responder(ANA, null, 'Como está a fazenda?', AGORA);
+    const dados = JSON.parse(visto[0]!.instrucoes.split(`${MARCA_DOS_DADOS}\n`)[1]!) as { talhoes: unknown };
+    expect(Array.isArray(dados.talhoes)).toBe(true);
+  });
+
+  it('fazenda com muitos talhões: nos DADOS vai o resumo, e o talhão é buscado pelo nome, sem acento nem maiúscula', async () => {
+    const visto: string[] = [];
+    const devolvidos: unknown[] = [];
+    const ia: ModeloIa = {
+      responder: async (instrucoes, _conversa, ferramentas) => {
+        visto.push(instrucoes);
+        devolvidos.push(await ferramentas!.consultarTalhoes!({ nome: 'POTREIRO 72' }), await ferramentas!.consultarTalhoes!({}), await ferramentas!.consultarTalhoes!({ nome: 'não existe' }));
+        return 'O Potreiro 72 (5) tem 17 ha.';
+      },
+    };
+    const resposta = await (await montar(ia, undefined, undefined, new FazendaGrande(() => AGORA))).responder(ANA, null, 'Qual a área do potreiro 72 (5)?', AGORA);
+    const dados = JSON.parse(visto[0]!.split(`${MARCA_DOS_DADOS}\n`)[1]!) as { talhoes: { quantidade: number; areaTotalHa: number; emOperacao: unknown[] } };
+    expect(dados.talhoes).toMatchObject({ quantidade: 60, areaTotalHa: 2370 });
+    expect(visto[0]).not.toContain('Quadra 30');
+    const [pelonome, todos, nenhum] = devolvidos as [{ talhoes: { nome: string; areaHa: number; contorno?: unknown }[]; encontrados: number }, { talhoes: unknown[]; encontrados: number; talhoesNaFazenda: number; aviso?: string }, { talhoes: unknown[]; aviso: string }];
+    expect(pelonome.talhoes.map((t) => t.nome)).toEqual(['Potreiro 72 (6)', 'Potreiro 72 (5)']);
+    expect(pelonome.talhoes[1]).toMatchObject({ areaHa: 17 });
+    expect(pelonome.talhoes[0]!.contorno).toBeUndefined();
+    expect(todos).toMatchObject({ encontrados: 60, talhoesNaFazenda: 60 });
+    expect(todos.talhoes).toHaveLength(60);
+    expect(nenhum.talhoes).toEqual([]);
+    expect(nenhum.aviso).toContain('não existe');
+    // O número que veio da consulta tem fonte: a resposta passa na conferência.
+    expect(resposta.texto).toBe('O Potreiro 72 (5) tem 17 ha.');
   });
 });

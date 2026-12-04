@@ -1,5 +1,5 @@
 import { appendFile, mkdir } from 'node:fs/promises';
-import { BadGatewayException, HttpException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, HttpException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { DiaSchema, PeriodoSchema, type Conversa, type PaginaDeConversas, type Mensagem, type Resposta } from '@talhio/shared';
 import { z } from 'zod';
 import { ConsumoDeereRepository, type ConsumoDoMes } from '../integracoes/deere/consumo-deere.repository.js';
@@ -118,12 +118,31 @@ const naoEncontrada = () => new NotFoundException({ codigo: 'CONVERSA_NAO_ENCONT
  * O relatório como vai ao modelo: sem o desenho dos talhões trabalhados (contorno e miniatura são coordenadas e bits
  * para a tela, não dado para a conversa, e inchariam a pergunta).
  */
-function semDesenhos<R extends { talhoesTrabalhados?: { contorno: unknown; miniatura: unknown }[] }>(relatorio: R) {
-  return { ...relatorio, talhoesTrabalhados: (relatorio.talhoesTrabalhados ?? []).map(({ contorno: _contorno, miniatura: _miniatura, ...resto }) => resto) };
+function semDesenhos<R extends { talhoesTrabalhados?: { contorno: unknown; miniatura: unknown }[]; coberturaDosTalhoes?: { cobertaHa: number }[] }>(relatorio: R) {
+  // Fazenda com centenas de talhões: a cobertura talhão a talhão sozinha passava de tudo o mais que vai ao modelo.
+  // Ficam os de mais área coberta, e o modelo sabe quantos ficaram de fora.
+  const cobertura = relatorio.coberturaDosTalhoes ?? [];
+  const maiores = cobertura.length > TALHOES_NA_COBERTURA ? [...cobertura].sort((a, b) => b.cobertaHa - a.cobertaHa).slice(0, TALHOES_NA_COBERTURA) : cobertura;
+  return {
+    ...relatorio,
+    talhoesTrabalhados: (relatorio.talhoesTrabalhados ?? []).map(({ contorno: _contorno, miniatura: _miniatura, ...resto }) => resto),
+    coberturaDosTalhoes: maiores as NonNullable<R['coberturaDosTalhoes']>,
+    coberturaDosTalhoesOmitidos: cobertura.length - maiores.length,
+  };
 }
+
+/** Até quantos talhões a lista inteira vai nos DADOS de toda pergunta. Acima disso vai o resumo, e a lista é consultada. */
+export const TALHOES_NOS_DADOS = 40;
+/** Quantos talhões a cobertura de um relatório leva ao modelo. */
+const TALHOES_NA_COBERTURA = 40;
+/** Quantos talhões uma consulta devolve. */
+const TALHOES_POR_CONSULTA = 60;
+const semAcento = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 @Injectable()
 export class AssistenteService {
+  private readonly log = new Logger('Assistente');
+
   constructor(
     @Inject(MODELO_IA) private readonly ia: ModeloIa,
     @Inject(ConversasRepository) private readonly conversas: ConversasRepository,
@@ -162,8 +181,16 @@ export class AssistenteService {
     if (conversaId && !anterior) throw naoEncontrada();
 
     const conversa: Mensagem[] = [...(anterior?.mensagens ?? []), { papel: 'usuario', texto }];
+    // O tempo de cada etapa vai para o log: é por ele que se acha onde uma resposta lenta gastou o tempo.
+    const inicio = Date.now();
     const retrato = comVariacoes(await this.retratoDaFazenda(dono.orgId, agora));
     const instrucoes = montarInstrucoes(retrato, agora);
+    const etapas = [`retrato ${Date.now() - inicio} ms (${Object.entries(retrato).map(([parte, valor]) => `${parte} ${Math.round(JSON.stringify(valor ?? null).length / 1000)}`).join(', ')} mil caracteres)`];
+    let marco = Date.now();
+    const etapa = (nome: string) => {
+      etapas.push(`${nome} ${Date.now() - marco} ms`);
+      marco = Date.now();
+    };
 
     let resposta: { texto: string; sugestoes: string[]; atalhos?: string[] };
     try {
@@ -208,12 +235,15 @@ export class AssistenteService {
       } else {
         resposta = separarSugestoes(await this.ia.responder(instrucoes, conversa, ferramentas));
       }
+      etapa('1ª resposta');
       if (!resposta.texto) throw new Error('Resposta vazia');
       let semFonte = conferir(resposta.texto);
       if (semFonte.length > 0) {
+        etapas.push(`a conferência recusou ${semFonte.length} número(s)`);
         // Uma segunda chance, dizendo exatamente quais números não têm fonte. A primeira resposta não é mostrada nem guardada.
         const aviso = `[Conferência automática] A resposta acima NÃO foi mostrada. Estes números não conferem com os DADOS nem com as consultas: ${semFonte.slice(0, 12).join('; ')}. Responda de novo à minha última pergunta. Consulte o que faltar e use só números que vierem dos DADOS ou das consultas, escritos como vieram (pode arredondar), cada um na frase (ou na linha da tabela) que cita a máquina e o período a que ele pertence. Número da fazenda inteira: escreva "a fazenda" ou "no total" na mesma frase. Conta só com a ferramenta calcular, nunca de cabeça. O que não tiver, diga em uma frase que não tem. Não mencione esta conferência.`;
         const segunda = separarSugestoes(await this.ia.responder(instrucoes, [...conversa, { papel: 'assistente', texto: resposta.texto }, { papel: 'usuario', texto: aviso }], ferramentas));
+        etapa('2ª resposta');
         semFonte = segunda.texto ? conferir(segunda.texto) : semFonte;
         if (segunda.texto && semFonte.length === 0) resposta = segunda;
         else {
@@ -227,7 +257,9 @@ export class AssistenteService {
       // O que ainda não saiu (o fim da resposta, ou ela inteira quando não houve fluxo). Se parte de uma resposta
       // recusada já saiu, nada mais é mandado: o texto final substitui o da tela quando a resposta termina.
       porta?.terminar(resposta.texto);
+      this.log.log(`pergunta respondida em ${Date.now() - inicio} ms: ${etapas.join('; ')}`);
     } catch (erro) {
+      this.log.warn(`pergunta falhou em ${Date.now() - inicio} ms: ${etapas.join('; ')}`);
       // Nada é gravado quando a IA falha: "tentar de novo" não duplica a pergunta.
       if (erro instanceof IaNaoConfigurada) {
         throw new ServiceUnavailableException({ codigo: 'IA_NAO_CONFIGURADA', mensagem: 'O assistente ainda não foi ligado neste servidor (falta a chave da IA).' });
@@ -299,7 +331,7 @@ export class AssistenteService {
       anotar(pronto);
       return pronto;
     };
-    const consultas: Required<Omit<Ferramentas, 'calcular' | 'enviarRelatorioAoGrupo' | 'consultarRegistrosDeCampo'>> = {
+    const consultas: Required<Omit<Ferramentas, 'calcular' | 'enviarRelatorioAoGrupo' | 'consultarRegistrosDeCampo' | 'consultarTalhoes'>> = {
       consultarRelatorio: async (pedido) => {
         const lido = Pedido.safeParse(pedido);
         if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana, mes ou intervalo) e, se quiser, data no formato AAAA-MM-DD, de (primeiro dia, só no intervalo) e maquinas (lista de ids).' };
@@ -326,7 +358,19 @@ export class AssistenteService {
         return this.maquinas.passagensNosTalhoes(orgId, lido.data.de, lido.data.ate ?? lido.data.de, { maquinaIds: lido.data.maquinas, talhao: lido.data.talhao }, agora);
       },
     };
+    const PedidoDeTalhoes = z.object({ nome: z.string().max(100).optional() });
+    const talhoesDaFazenda = async (pedido: unknown) => {
+      const lido = PedidoDeTalhoes.safeParse(pedido ?? {});
+      if (!lido.success) return { erro: 'Pedido inválido: nome (parte do nome do talhão) é opcional.' };
+      const todos = await this.talhoes.listar(orgId);
+      const procurado = semAcento(lido.data.nome ?? '');
+      const achados = (procurado ? todos.filter((t) => semAcento(t.nome).includes(procurado)) : todos).sort((a, b) => b.areaHa - a.areaHa);
+      const talhoes = achados.slice(0, TALHOES_POR_CONSULTA).map(({ contorno: _contorno, ...resto }) => resto);
+      if (procurado && achados.length === 0) return { talhoes: [], talhoesNaFazenda: todos.length, aviso: `Nenhum talhão da fazenda tem "${lido.data.nome}" no nome.` };
+      return { talhoes, encontrados: achados.length, talhoesNaFazenda: todos.length, ...(achados.length > talhoes.length ? { aviso: `Vieram os ${talhoes.length} maiores de ${achados.length}. Consulte pelo nome para ver um talhão que não está aqui.` } : {}) };
+    };
     return {
+      consultarTalhoes: (pedido) => entregar(talhoesDaFazenda(pedido)),
       consultarPassagensNosTalhoes: (pedido) => entregar(consultas.consultarPassagensNosTalhoes(pedido)),
       consultarRelatorio: (pedido) => entregar(consultas.consultarRelatorio(pedido)),
       consultarHistoricoMensal: (pedido) => entregar(consultas.consultarHistoricoMensal(pedido)),
@@ -474,7 +518,17 @@ export class AssistenteService {
       fazenda: painel.fazendaNome,
       operacaoEmAndamento: painel.operacaoAtual,
       maquinas: maquinas.map(({ posicao: _posicao, numeroSerie: _serie, ...resto }) => resto),
-      talhoes: talhoes.map(({ contorno: _contorno, ...resto }) => resto),
+      // Lista inteira só em fazenda pequena. Na grande (centenas de talhões) ela pesava em TODA pergunta, mesmo nas
+      // que não falam de talhão: vai o resumo, e o modelo busca o talhão com `consultar_talhoes`.
+      talhoes:
+        talhoes.length <= TALHOES_NOS_DADOS
+          ? talhoes.map(({ contorno: _contorno, ...resto }) => resto)
+          : {
+              quantidade: talhoes.length,
+              areaTotalHa: Math.round(talhoes.reduce((soma, t) => soma + t.areaHa, 0) * 10) / 10,
+              emOperacao: talhoes.filter((t) => t.operacao !== null).slice(0, TALHOES_NOS_DADOS).map(({ contorno: _contorno, ...resto }) => resto),
+              comoVerOsOutros: 'consultar_talhoes',
+            },
       // Quem opera cada máquina hoje, por turno ("definida": false = sugestão ainda não confirmada pelo administrador).
       escalaDeHoje: (escala?.itens ?? []).filter((i) => i.operador).map((i) => ({ maquinaNome: i.maquinaNome, turno: i.turno, operador: i.operador, tarefa: i.tarefa, talhao: i.talhaoNome, definida: i.definida, enviada: i.enviadaEm !== null })),
       relatorioDeHoje: semDesenhos(dia),

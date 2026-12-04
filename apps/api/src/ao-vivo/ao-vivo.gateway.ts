@@ -216,14 +216,14 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
     this.log.log(`Chat: pergunta recebida (${pergunta.texto.length} caracteres)`);
     try {
       const resposta = await this.assistente.responderEmFluxo({ orgId: dados.orgId, usuarioId: dados.usuarioId, papel: dados.papel }, pergunta.conversaId, pergunta.texto, (texto) =>
-        this.enviar(cliente, { tipo: 'chat.trecho', id, texto }),
+        this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.trecho', id, texto }),
       );
-      this.enviar(cliente, { tipo: 'chat.fim', id, resposta });
-      this.log.log(`Chat: respondido em ${Date.now() - inicioDaPergunta} ms`);
+      const entregue = this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.fim', id, resposta });
+      this.log.log(`Chat: respondido em ${Date.now() - inicioDaPergunta} ms${entregue === 'mesma' ? '' : entregue === 'outra' ? ' (entregue na conexão nova: a da pergunta caiu)' : ' (NÃO entregue: quem perguntou não está conectado; a resposta ficou gravada na conversa)'}`);
     } catch (erro) {
       this.log.warn(`Chat: falhou em ${Date.now() - inicioDaPergunta} ms: ${erro instanceof Error ? erro.message : String(erro)}`);
       const corpo = (erro as { getResponse?: () => unknown }).getResponse?.() as { codigo?: string; mensagem?: string } | undefined;
-      this.enviar(cliente, { tipo: 'chat.erro', id, codigo: corpo?.codigo ?? 'ERRO', mensagem: corpo?.mensagem ?? 'O assistente não respondeu agora. Tente de novo em instantes.' });
+      this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.erro', id, codigo: corpo?.codigo ?? 'ERRO', mensagem: corpo?.mensagem ?? 'O assistente não respondeu agora. Tente de novo em instantes.' });
     } finally {
       cliente.pergunta = false;
     }
@@ -293,6 +293,22 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
       c.vivo = false;
       c.socket.ping();
     }
+  }
+
+  /**
+   * Quadro do chat: vai para a conexão que perguntou e, se ela caiu no meio da resposta (o app reconecta sozinho em
+   * segundos), para a conexão mais nova da MESMA pessoa. O app espera a resposta pelo `id` da pergunta, não pela
+   * conexão, então a resposta chega do mesmo jeito; antes ela se perdia e a pessoa via "demorou demais".
+   */
+  private enviarAQuemPerguntou(cliente: Cliente, dados: DadosDoToken, quadro: QuadroDoServidor): 'mesma' | 'outra' | 'ninguem' {
+    if (cliente.socket.readyState === cliente.socket.OPEN) {
+      this.enviar(cliente, quadro);
+      return 'mesma';
+    }
+    const outra = [...this.clientes].reverse().find((c) => c !== cliente && c.dados?.usuarioId === dados.usuarioId && c.dados.orgId === dados.orgId && c.socket.readyState === c.socket.OPEN);
+    if (!outra) return 'ninguem';
+    this.enviar(outra, quadro);
+    return 'outra';
   }
 
   private enviar(cliente: Cliente, quadro: QuadroDoServidor): void {

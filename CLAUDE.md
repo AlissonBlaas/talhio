@@ -1028,6 +1028,29 @@ Backend (`apps/api/src`)
   (`MaisOpcoes`, fechado ao tocar em outro talhão). Sempre à vista: nome, andamento por operação, "Criar linha AB" e
   "Planejar e enviar". Regra para painel sobre o mapa: o que se usa pouco fica fechado. NÃO visto num aparelho.
 
+- IA mais rápida e resposta que não se perde (04/12, o Alisson: "o backend está uma skill gigante, o que faz a IA
+  demorar; por que a gente não ativa só o necessário" e "perguntei como foi novembro e deu timeout"). O log de produção
+  mostrou respostas de 25 a 33 s (as simples, 5 a 6 s), nenhuma falha no servidor, e a conexão do app caindo no meio:
+  a resposta ia para a conexão que já não existia e o app esperava 45 s. O que mudou: (1) CACHE do modelo:
+  `montarInstrucoes` deixa tudo que é FIXO em cima (regras e guia, iguais para toda fazenda) e, depois da linha
+  `MARCA_DO_MOMENTO` ("AGORA:"), a hora e os DADOS; `blocosDasInstrucoes` (`modelo-ia.ts`) manda os dois blocos com
+  marca de cache, e a marca anda também para o último resultado de consulta de cada rodada. NADA que muda de uma
+  pergunta para outra pode ficar acima de "AGORA:" (nem hora, nem nome de fazenda): quebra o cache de todo mundo; há
+  teste. (2) Todo pedido ao modelo vai em FLUXO (a segunda resposta, depois da conferência, ia sem fluxo e o prazo de
+  30 s do cliente valia para a resposta inteira); prazo de 45 s até o modelo começar a responder. (3) Só o necessário
+  nos DADOS: com mais de `TALHOES_NOS_DADOS` (40) talhões vai o resumo (quantidade, área total, os em operação) e a
+  lista é buscada com a ferramenta nova `consultar_talhoes` (`nome` opcional, sem acento nem maiúscula; até 60); a
+  cobertura por talhão dos relatórios vai ao modelo com os 40 de mais área e `coberturaDosTalhoesOmitidos`. Fazenda
+  pequena não muda. (4) LOG: `[IA] resposta em X ms: modelo ... (entrada, cache lido, cache gravado, saída);
+  consultar_relatorio ... (N mil caracteres)` e `[Assistente] pergunta respondida em X ms: retrato ... (tamanho de cada
+  parte); 1ª resposta; a conferência recusou N número(s); 2ª resposta`: o próximo corte sai dessas linhas. (5) Canal ao
+  vivo: `enviarAQuemPerguntou` manda os quadros do chat para a conexão mais nova da MESMA pessoa quando a da pergunta
+  caiu (o app espera pelo `id` da pergunta, então vale para o app que já está instalado); o log diz "entregue na
+  conexão nova" ou "NÃO entregue". O guia do aplicativo NÃO foi tirado das instruções: com o cache ele quase não
+  custa, e tirá-lo poria uma consulta a mais em toda dúvida de uso. O guia foi acertado (convite existe, talhão
+  importado fica só no Talhio e pode ser editado, "Mais opções" no painel do talhão). Testes passam; NÃO rodado com o
+  modelo de verdade: o ganho do cache e o tamanho real dos DADOS da Mangueira só aparecem no log de produção.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

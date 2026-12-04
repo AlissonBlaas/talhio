@@ -1,5 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { Logger } from '@nestjs/common';
 import type { Mensagem } from '@talhio/shared';
+
+import { MARCA_DO_MOMENTO } from './instrucoes.js';
 
 /** Token do modelo de IA. Trocar de fornecedor é trocar a classe registrada neste token. */
 export const MODELO_IA = Symbol('MODELO_IA');
@@ -30,6 +33,8 @@ export interface Ferramentas {
   consultarPassagensNosTalhoes?(pedido: unknown): Promise<unknown>;
   /** O que as pessoas da fazenda anotaram no campo (registros com lugar), num período. Devolve os registros ou `{ erro }`. */
   consultarRegistrosDeCampo?(pedido: unknown): Promise<unknown>;
+  /** Os talhões da fazenda (nome, área, cultura, andamento), todos ou só os de nome parecido. Para fazenda grande, em que a lista não vai nos DADOS. */
+  consultarTalhoes?(pedido: unknown): Promise<unknown>;
   /** Faz uma conta (+ - * /) com números que já vieram dos dados ou da pergunta. Devolve o resultado ou `{ erro }`. */
   calcular?(pedido: unknown): Promise<unknown>;
   /** ENVIA o PDF de um relatório ao grupo do WhatsApp da fazenda. É a única ferramenta que age; só existe quando quem pergunta pode enviar. Devolve `{ enviado, grupo }` ou `{ erro }`. */
@@ -118,6 +123,19 @@ const FERRAMENTA_REGISTROS = {
   },
 };
 
+const FERRAMENTA_TALHOES = {
+  name: 'consultar_talhoes',
+  description:
+    'Traz os TALHÕES da fazenda como estão agora: nome, área em hectares, cultura, operação em andamento e quanto dela já foi feito, grupo e de onde o talhão veio. Use quando os DADOS trazem só o resumo dos talhões (fazenda com muitos) e a pergunta é sobre um talhão, um grupo ou a lista. Com `nome`, só os talhões cujo nome contém esse texto; sem ele, os maiores. Devolve no máximo 60 e diz quantos existem.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      nome: { type: 'string', description: 'Opcional: nome ou parte do nome do talhão (ex.: "Potreiro 72"). Maiúsculas e acentos não importam.' },
+    },
+    required: [] as string[],
+  },
+};
+
 const FERRAMENTA_CALCULAR = {
   name: 'calcular',
   description:
@@ -151,13 +169,14 @@ const FERRAMENTA_ENVIAR = {
 
 /** As ferramentas que o servidor oferece nesta resposta e quem atende cada uma. */
 function ferramentasOferecidas(ferramentas: Ferramentas) {
-  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_PASSAGENS | typeof FERRAMENTA_REGISTROS | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
+  const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_PASSAGENS | typeof FERRAMENTA_REGISTROS | typeof FERRAMENTA_TALHOES | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
     { definicao: FERRAMENTA_RELATORIO, atender: (p) => ferramentas.consultarRelatorio(p) },
   ];
   if (ferramentas.consultarHistoricoMensal) lista.push({ definicao: FERRAMENTA_HISTORICO, atender: (p) => ferramentas.consultarHistoricoMensal!(p) });
   if (ferramentas.consultarAnaliseDaMaquina) lista.push({ definicao: FERRAMENTA_ANALISE, atender: (p) => ferramentas.consultarAnaliseDaMaquina!(p) });
   if (ferramentas.consultarPassagensNosTalhoes) lista.push({ definicao: FERRAMENTA_PASSAGENS, atender: (p) => ferramentas.consultarPassagensNosTalhoes!(p) });
   if (ferramentas.consultarRegistrosDeCampo) lista.push({ definicao: FERRAMENTA_REGISTROS, atender: (p) => ferramentas.consultarRegistrosDeCampo!(p) });
+  if (ferramentas.consultarTalhoes) lista.push({ definicao: FERRAMENTA_TALHOES, atender: (p) => ferramentas.consultarTalhoes!(p) });
   if (ferramentas.calcular) lista.push({ definicao: FERRAMENTA_CALCULAR, atender: (p) => ferramentas.calcular!(p) });
   if (ferramentas.enviarRelatorioAoGrupo) lista.push({ definicao: FERRAMENTA_ENVIAR, atender: (p) => ferramentas.enviarRelatorioAoGrupo!(p) });
   return lista;
@@ -179,15 +198,29 @@ export class IaDesligada implements ModeloIa {
 
 const LIMITE_DE_SAIDA = 6000;
 
+/**
+ * As instruções em dois blocos para o cache do modelo: o FIXO (regras e guia do aplicativo, iguais para toda fazenda)
+ * e o DO MOMENTO (hora e DADOS). Cada um leva uma marca de cache: o fixo é reaproveitado por qualquer pergunta feita
+ * nos minutos seguintes, e o do momento pelas rodadas seguintes da MESMA pergunta (cada consulta do modelo é um
+ * pedido novo, que sem isso releria tudo). Sem a marca do momento no texto (teste, uso antigo), vai um bloco só.
+ */
+export function blocosDasInstrucoes(instrucoes: string): Anthropic.TextBlockParam[] {
+  const corte = instrucoes.lastIndexOf(`\n\n${MARCA_DO_MOMENTO}`);
+  const partes = corte > 0 ? [instrucoes.slice(0, corte), instrucoes.slice(corte + 2)] : [instrucoes];
+  return partes.map((text) => ({ type: 'text' as const, text, cache_control: { type: 'ephemeral' as const } }));
+}
+
 /** Claude, pela API da Anthropic. A chave fica só no servidor (apps/api/.env). */
 export class IaAnthropic implements ModeloIa {
   private readonly cliente: Anthropic;
+  private readonly log = new Logger('IA');
 
   constructor(
     chave: string,
     private readonly modelo: string,
   ) {
-    this.cliente = new Anthropic({ apiKey: chave, timeout: 30_000, maxRetries: 1 });
+    // O prazo vale até o modelo COMEÇAR a responder (todo pedido vai em fluxo, ver `pedir`), não para a resposta inteira.
+    this.cliente = new Anthropic({ apiKey: chave, timeout: 45_000, maxRetries: 1 });
   }
 
   async responder(instrucoes: string, conversa: Mensagem[], ferramentas?: Ferramentas): Promise<string> {
@@ -198,38 +231,52 @@ export class IaAnthropic implements ModeloIa {
     return this.executar(instrucoes, conversa, ferramentas, aoTrecho);
   }
 
-  /** Com `aoTrecho` a resposta vem em fluxo (cada pedaço sai na hora); sem ele, de uma vez. */
+  /** Com `aoTrecho` cada pedaço da resposta sai na hora; sem ele, o texto é entregue inteiro no fim. */
   private async executar(instrucoes: string, conversa: Mensagem[], ferramentas?: Ferramentas, aoTrecho?: (texto: string) => void): Promise<string> {
+    const etapas: string[] = [];
+    const inicio = Date.now();
     try {
       const mensagens: Anthropic.MessageParam[] = conversa.map((m) => ({ role: m.papel === 'usuario' ? ('user' as const) : ('assistant' as const), content: m.texto }));
       let texto = '';
       const oferecidas = ferramentas ? ferramentasOferecidas(ferramentas) : [];
+      const system = blocosDasInstrucoes(instrucoes);
       const pedir = async (): Promise<Anthropic.Message> => {
-        const parametros = {
+        const comeco = Date.now();
+        // SEMPRE em fluxo, mesmo quando ninguém acompanha o texto: num pedido sem fluxo o prazo do cliente valia para a
+        // resposta inteira, e uma resposta comprida (um mês, com tabela) estourava.
+        const fluxo = this.cliente.messages.stream({
           model: this.modelo,
           // O raciocínio do modelo conta neste limite: com pouco espaço a resposta saía cortada ou vazia.
           max_tokens: LIMITE_DE_SAIDA,
-          system: instrucoes,
+          system,
           messages: mensagens,
           ...(oferecidas.length ? { tools: oferecidas.map((f) => f.definicao) } : {}),
-        };
-        if (!aoTrecho) return this.cliente.messages.create(parametros);
-        const fluxo = this.cliente.messages.stream(parametros);
+        });
         fluxo.on('text', (trecho) => {
           texto += trecho;
-          aoTrecho(trecho);
+          aoTrecho?.(trecho);
         });
-        return fluxo.finalMessage();
+        const resposta = await fluxo.finalMessage();
+        const uso = resposta.usage;
+        etapas.push(`modelo ${Date.now() - comeco} ms (entrada ${uso.input_tokens} + cache lido ${uso.cache_read_input_tokens ?? 0} + cache gravado ${uso.cache_creation_input_tokens ?? 0}, saída ${uso.output_tokens})`);
+        return resposta;
       };
       // Erro numa consulta vira resposta para o modelo ("não consegui esse dado"), não derruba a conversa.
-      const atender = async (pedido: Anthropic.ToolUseBlock): Promise<unknown> => {
+      const atender = async (pedido: Anthropic.ToolUseBlock): Promise<string> => {
+        const comeco = Date.now();
         const ferramenta = oferecidas.find((f) => f.definicao.name === pedido.name);
-        if (!ferramenta) return { erro: 'Ferramenta desconhecida.' };
-        try {
-          return await ferramenta.atender(pedido.input);
-        } catch (e) {
-          return { erro: `Não foi possível buscar esse dado agora${e instanceof Error && e.message ? `: ${e.message.slice(0, 200)}` : '.'}` };
+        let resultado: unknown;
+        if (!ferramenta) resultado = { erro: 'Ferramenta desconhecida.' };
+        else {
+          try {
+            resultado = await ferramenta.atender(pedido.input);
+          } catch (e) {
+            resultado = { erro: `Não foi possível buscar esse dado agora${e instanceof Error && e.message ? `: ${e.message.slice(0, 200)}` : '.'}` };
+          }
         }
+        const escrito = JSON.stringify(resultado);
+        etapas.push(`${pedido.name} ${Date.now() - comeco} ms (${Math.round(escrito.length / 1000)} mil caracteres)`);
+        return escrito;
       };
       let resposta = await pedir();
       // O modelo pede um relatório, o servidor busca (já preso à organização) e devolve o resultado.
@@ -239,19 +286,26 @@ export class IaAnthropic implements ModeloIa {
           pedidos.map(async (pedido) => ({
             type: 'tool_result' as const,
             tool_use_id: pedido.id,
-            content: JSON.stringify(await atender(pedido)),
+            content: await atender(pedido),
           })),
         );
+        // A marca de cache anda com a conversa: a rodada seguinte relê do cache tudo até este resultado (um relatório
+        // de mês é grande). A marca da rodada anterior sai, porque o modelo aceita poucas por pedido.
+        for (const m of mensagens) if (Array.isArray(m.content)) for (const bloco of m.content) if (bloco.type === 'tool_result') delete bloco.cache_control;
+        const ultimo = resultados[resultados.length - 1];
+        if (ultimo) ultimo.cache_control = { type: 'ephemeral' };
         mensagens.push({ role: 'assistant', content: resposta.content }, { role: 'user', content: resultados });
         resposta = await pedir();
       }
       const final = aoTrecho ? texto.trim() : resposta.content.map((bloco) => (bloco.type === 'text' ? bloco.text : '')).join('').trim();
+      this.log.log(`resposta em ${Date.now() - inicio} ms: ${etapas.join('; ')}`);
       if (!final || resposta.stop_reason === 'max_tokens') {
         // Resposta pela metade não vai para o usuário: melhor pedir de novo do que mostrar texto cortado.
         throw new Error(`resposta ${final ? 'cortada' : 'vazia'} (parou por ${resposta.stop_reason}; ${resposta.usage.output_tokens} tokens de saída)`);
       }
       return final;
     } catch (erro) {
+      if (etapas.length) this.log.warn(`falhou depois de ${Date.now() - inicio} ms: ${etapas.join('; ')}`);
       const status = erro instanceof Anthropic.APIError ? erro.status : undefined;
       const detalhe = erro instanceof Error ? erro.message : String(erro);
       const motivo: MotivoDaFalha =
