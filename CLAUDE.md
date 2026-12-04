@@ -1008,6 +1008,20 @@ Backend (`apps/api/src`)
   e arredondar) e régua, canto onde estou e encaixe ficam atrás de UM botão "Ferramentas". Testes da API e typecheck
   do app passam; NADA disto foi visto num aparelho, e o S3 de verdade não foi testado (só o armazém em memória).
 
+- Site com os recursos de dezembro e o painel web (04/12, pedido do Alisson: "adicionar os recursos que temos agora,
+  além disso, o dashboard web"). `conteudo.ts`: `recursos` passou a nove (o que já foi feito no mapa, talhões com
+  precisão, registros de campo e avisos entraram; relatório ganhou período livre, operador, turno e custo do diesel;
+  resumo semanal automático), `registro` (exemplo de registro de campo, terceira linha da seção da equipe),
+  `noComputador` e duas perguntas novas (usar no computador; quem vê os registros e as fotos). Seção nova
+  `#computador`, depois do monitor: texto + `public/painel-relatorios.webp`, que é uma CAPTURA DE VERDADE da tela
+  Relatórios de `apps/web` com a fazenda de demonstração (para atualizar: API local + `pnpm web`, 1440x900). O endereço
+  do painel vem de `VITE_URL_DO_PAINEL` (`site.painel`): com ele aparecem "Entrar" no menu, "Abrir o painel" na seção e
+  o link no rodapé; sem ele a seção fica sem botão. Publicar com `VITE_URL_DO_SITE=https://www.talhio.com.br
+  VITE_URL_DO_PAINEL=<endereço do painel> pnpm build` (o resto do roteiro de publicação não mudou). Menu: nada quebra
+  em duas linhas; os destinos somem abaixo de 1060 px e o "Entrar" abaixo de 380 px. O site diz que a IA, a conexão do
+  WhatsApp e o envio do plano ficam só no aplicativo, e que o envio do plano está "Em teste". Conferido no navegador
+  sem tela (1360, 1070, 1000, 390 e 340 px, sem rolagem lateral); NÃO publicado por quem escreveu.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o
@@ -1038,6 +1052,11 @@ em `apps/site`, depois `aws s3 sync build/client s3://www.talhio.com.br --delete
 `media/*` é o vídeo da abertura, que fica só no S3: sem o `--exclude` o sync o apaga) e `aws cloudfront create-invalidation --distribution-id
 E2FN50GAC4A7IH --paths "/*"` (sem isso o CloudFront guarda a versão antiga por até 24 h). O vídeo é referido como `/media/hero/1-soja.*`
 (`vite.config.ts`). Só a abertura e a troca do menu ao rolar têm animação; o resto da página é parado de propósito (público do campo).
+
+- Texto do microfone no iPhone (04/12, a Apple recusou o envio 1.0.0 (27), erro 90683): `microphonePermission: false` no
+  plugin do `expo-image-picker` APAGA `NSMicrophoneUsageDescription` (e bloqueia `RECORD_AUDIO` no Android), mesmo com o
+  `expo-speech-recognition` e o `infoPlist` pedindo. O plugin leva o mesmo texto do microfone; nunca voltar para `false`.
+  Conferir com `npx expo config --type introspect`.
 
 ## Referências
 

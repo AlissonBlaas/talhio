@@ -2,7 +2,7 @@ import { Animacoes } from "../componentes/Animacoes";
 import { Celular } from "../componentes/Celular";
 import { FundoDoCampo } from "../componentes/FundoDoCampo";
 import { Marca } from "../componentes/Icone";
-import { conversa, escala, integracao, noMonitor, paraQuem, perguntas, recursos, relatorio, sobreORelatorio } from "../conteudo";
+import { conversa, escala, integracao, noComputador, noMonitor, paraQuem, perguntas, recursos, registro, relatorio, sobreORelatorio } from "../conteudo";
 import { contato, site } from "../site";
 import type { CSSProperties } from "react";
 import type { Route } from "./+types/home";
@@ -29,7 +29,7 @@ export function meta({}: Route.MetaArgs) {
         name: site.nome,
         description: site.descricao,
         applicationCategory: "BusinessApplication",
-        operatingSystem: "iOS, Android",
+        operatingSystem: "iOS, Android, Web",
         inLanguage: "pt-BR",
         ...(site.url ? { url: `${site.url}/` } : {}),
       },
@@ -106,12 +106,20 @@ export default function Home() {
             <a href="#recursos">Recursos</a>
             <a href="#relatorios">Relatórios</a>
             <a href="#monitor">No monitor</a>
+            <a href="#computador">No computador</a>
             <a href="#john-deere">John Deere</a>
             <a href="#perguntas">Perguntas</a>
           </nav>
-          <a className="botao botao-pequeno" href={contato.href} {...destino}>
-            {contato.rotulo}
-          </a>
+          <div className="topo-acoes">
+            {site.painel ? (
+              <a className="topo-entrar" href={site.painel}>
+                Entrar
+              </a>
+            ) : null}
+            <a className="botao botao-pequeno" href={contato.href} {...destino}>
+              {contato.rotulo}
+            </a>
+          </div>
         </div>
       </header>
 
@@ -235,6 +243,30 @@ export default function Home() {
                 </div>
               </div>
             </div>
+
+            <div className="linha-demo">
+              <div className="texto">
+                <h3 className="medio">O que você viu na lavoura, com foto e lugar.</h3>
+                <p className="apoio">
+                  Planta daninha, praga, doença ou fitotoxidade: anote no lugar onde você está e junte a foto. A equipe vê o ponto no mapa, e a IA lembra quando alguém perguntar.
+                </p>
+              </div>
+              <div className="demo">
+                <div className="registro" role="img" aria-label="Exemplo de registro de campo no Talhio, com dados de demonstração">
+                  <strong>
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5c0 5.3 7 11.5 7 11.5z" />
+                      <path d="M12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
+                    </svg>
+                    {registro.tipo}
+                  </strong>
+                  <p>{registro.texto}</p>
+                  <small>
+                    {registro.onde}, registrado por {registro.quem}, {registro.quando}
+                  </small>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -249,6 +281,26 @@ export default function Home() {
                 O operador liga o trator e o serviço do dia já está lá. Tudo sai do nosso aplicativo, sem pendrive, sem papel e sem treinamento.
               </p>
               <Lista itens={noMonitor} />
+            </div>
+          </div>
+        </section>
+
+        <section id="computador" className="computador">
+          <div className="largura computador-grade">
+            <div className="computador-texto">
+              <h2 className="grande">No computador, a fazenda inteira na tela grande.</h2>
+              <p className="apoio">
+                O painel abre no navegador com o mesmo e-mail e a mesma senha do aplicativo. A IA, a conexão do WhatsApp e o envio do plano ficam no aplicativo.
+              </p>
+              <Lista itens={noComputador} />
+              {site.painel ? (
+                <a className="botao" href={site.painel}>
+                  Abrir o painel
+                </a>
+              ) : null}
+            </div>
+            <div className="computador-tela">
+              <img src="/painel-relatorios.webp" width={1600} height={1000} alt="Painel do Talhio no navegador, na tela Relatórios: área trabalhada, horas de máquina, diesel, custo e rendimento dos últimos 7 dias, com dados de demonstração" loading="lazy" decoding="async" />
             </div>
           </div>
         </section>
@@ -330,9 +382,11 @@ export default function Home() {
           <nav aria-label="Seções da página">
             <a href="#recursos">Recursos</a>
             <a href="#relatorios">Relatórios</a>
+            <a href="#computador">No computador</a>
             <a href="#john-deere">John Deere</a>
             <a href="#perguntas">Perguntas</a>
             <a href="#contato">Contato</a>
+            {site.painel ? <a href={site.painel}>Entrar no painel</a> : null}
           </nav>
         </div>
         <div className="largura rodape-legal">

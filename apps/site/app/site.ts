@@ -8,9 +8,11 @@ export const site = {
   nome: "Talhio",
   titulo: "Talhio · Planeje no aplicativo, o operador recebe no monitor da máquina",
   descricao:
-    "O Talhio mostra as máquinas John Deere no mapa, monta a escala da equipe, entrega o relatório do dia pronto e responde às suas perguntas com os números da fazenda.",
+    "O Talhio mostra as máquinas John Deere no mapa, monta a escala da equipe, entrega o relatório do dia pronto e responde às suas perguntas com os números da fazenda. No celular e no computador.",
   /** Endereço público, sem barra no fim. Nulo enquanto o domínio não estiver definido. */
   url: semBarra(env.VITE_URL_DO_SITE),
+  /** Endereço do painel no navegador (apps/web). Nulo = o site não mostra "Entrar" nem o botão do painel. */
+  painel: semBarra(env.VITE_URL_DO_PAINEL),
   whatsapp: soNumeros(env.VITE_CONTATO_WHATSAPP),
   email: env.VITE_CONTATO_EMAIL?.trim() || null,
 };
