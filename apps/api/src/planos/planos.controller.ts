@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Inject, Param, Post, Query } from '@nestjs/common';
-import { NovoPlanoSchema, PedidoDeApagarPlanoSchema, type Plano, type PlanoApagado } from '@talhio/shared';
+import { NovoPlanoSchema, PedidoDeApagarPlanoSchema, type Culturas, type Plano, type PlanoApagado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -13,6 +13,12 @@ export class PlanosController {
   @Get()
   listar(@OrgAtual() orgId: string): Promise<Plano[]> {
     return this.planos.listar(orgId);
+  }
+
+  /** Antes de `:id`, para o nome não ser lido como id de plano. */
+  @Get('culturas')
+  culturas(@OrgAtual() orgId: string): Promise<Culturas> {
+    return this.planos.culturas(orgId);
   }
 
   @Get(':id')

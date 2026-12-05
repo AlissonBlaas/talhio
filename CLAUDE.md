@@ -1062,6 +1062,25 @@ Backend (`apps/api/src`)
   SEM o contato (aparece "[SEU WHATSAPP OU E-MAIL DE CONTATO]" e o botão diz "Quero testar"): o build precisa de
   `VITE_CONTATO_WHATSAPP` (só números, com 55 e DDD). NÃO publicado por quem escreveu.
 
+- Envio do plano de plantio e culturas da John Deere (05/12, primeiro teste real do envio: `400 "Crop inputs should be 1"` e
+  depois `400 "CROP_TYPE not found"`). (1) Plantio exige EXATAMENTE um insumo `CROP`: a cultura fica em TODA tentativa de
+  `enviarPlano` (completa -> cultura + máquina/linha -> só cultura) e cada tentativa registra no log o que foi mandado e o
+  motivo da recusa (`plano <erid>, talhão <id>: tentativa 1 de 3 (...) RECUSADA, HTTP 400 ... | enviado: {...}` /
+  `ACEITA`); `noCadastro` registra o que a lista da fazenda tem. (2) `SOYBEANS` foi RECUSADO pela John Deere; o formato
+  `/cropTypes/{nome}` está certo e `CORN_WET` está na documentação. O nome certo vem da Crop Types API (`GET /cropTypes`,
+  216 culturas, e `GET /organizations/{org}/cropTypes`, escopo `ag1`), que em 05/12 respondia 403: o aplicativo não tinha
+  essa API (pedida no portal). Cultura NÃO se cria (só leitura). (3) `DeereProvedor.culturas(orgId)` (lista geral em
+  português, ativas da fazenda primeiro; um dia guardada; 403 = nulo) -> `GET /v1/planos/culturas` (`Culturas`:
+  `origem` fornecedor | padrao; sem acesso vale `CULTURAS_PADRAO`, a lista curta de antes; nunca falha).
+  `NovoPlano.culturaDeere` (coluna `planos.cultura_deere`, migração 0046) guarda o nome técnico escolhido e é ele que
+  vai no plano; sem ele (app antigo, lista padrão) vale a tabela `CULTURA_NA_DEERE`. (4) No app, `Autocompletar`
+  (`features/planos/components`; genérico: linha que abre uma folha com busca, filtro local com `filtrarPorTexto` de
+  `@talhio/shared`, só aceita item da lista; sobe para `shared/` quando outra feature usar) + `CampoDeCultura` +
+  `useCulturas` (6 h sem reler; erro ou API antiga = lista padrão). Próximo: o mesmo campo para variedade, produto e
+  operador, com "criar" na John Deere quando não existir (Products Write e Operators Write; formato do POST não
+  conferido). A organização 599909 tinha 0 variedades, 0 planos e 1 operador em 05/12. NÃO testado: a lista real
+  (403), o nome em português (`Accept-Language: pt-BR`) e a tela num aparelho.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

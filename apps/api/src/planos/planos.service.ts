@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DeereErro, type ProvedorMaquinas } from '@talhio/deere';
-import { ORDEM_DOS_TURNOS, type Maquina, type Operacao, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
+import { CULTURAS_PADRAO, ORDEM_DOS_TURNOS, type Culturas, type Maquina, type Operacao, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -81,6 +81,15 @@ export class PlanosService {
     @Inject(TalhoesService) private readonly talhoes: TalhoesService,
   ) {}
 
+  /**
+   * As culturas que o plano pode levar: as do cadastro da John Deere (as ativas na fazenda primeiro) ou, sem acesso a
+   * ele (demonstração, API de culturas não liberada, John Deere fora do ar), a lista curta do Talhio. Nunca falha.
+   */
+  async culturas(orgId: string): Promise<Culturas> {
+    const doFornecedor = await Promise.resolve(this.provedor.culturas?.(orgId) ?? null).catch(() => null);
+    return doFornecedor && doFornecedor.length > 0 ? { origem: 'fornecedor', culturas: doFornecedor } : { origem: 'padrao', culturas: CULTURAS_PADRAO };
+  }
+
   async listar(orgId: string): Promise<Plano[]> {
     const [gravados, maquinas, talhoes] = await Promise.all([this.planos.listar(orgId), this.maquinas.listar(orgId), this.talhoes.listar(orgId)]);
     const envios = await this.planos.envios(orgId, gravados.map((p) => p.id));
@@ -143,6 +152,7 @@ export class PlanosService {
             maquinaIds: gravado.maquinaIds,
             operacao: gravado.operacao,
             cultura: gravado.cultura ?? '',
+            culturaDeere: gravado.culturaDeere,
             variedade: gravado.variedade ?? '',
             ...(gravado.sementesPorHa ? { sementesPorHa: gravado.sementesPorHa } : {}),
             ...(gravado.produto ? { produto: gravado.produto } : {}),
@@ -250,6 +260,7 @@ export class PlanosService {
       talhoes: p.talhaoIds.flatMap((id) => talhoes.filter((t) => t.id === id).map((t) => ({ id, nome: t.nome }))),
       operacao: p.operacao,
       cultura: p.cultura,
+      culturaDeere: p.culturaDeere,
       variedade: p.variedade,
       sementesPorHa: p.sementesPorHa,
       espacamentoCm: p.espacamentoCm,

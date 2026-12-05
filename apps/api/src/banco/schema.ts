@@ -252,6 +252,8 @@ export const planos = pgTable(
     maquinaIds: jsonb('maquina_ids').$type<string[]>().notNull(),
     operacao: text('operacao', { enum: ['plantio', 'pulverizacao', 'adubacao', 'colheita'] }).notNull(),
     cultura: text('cultura'),
+    /** Nome técnico da cultura no cadastro da John Deere, quando foi escolhida da lista de lá. */
+    culturaDeere: text('cultura_deere'),
     variedade: text('variedade'),
     sementesPorHa: doublePrecision('sementes_por_ha'),
     espacamentoCm: doublePrecision('espacamento_cm'),

@@ -12,8 +12,6 @@ export const OPERACOES: { valor: Operacao; rotulo: string; nome: string }[] = [
 ];
 export const nomeDaOperacao = (operacao: Operacao) => OPERACOES.find((o) => o.valor === operacao)!.nome;
 
-export const CULTURAS = ['Soja', 'Milho', 'Trigo', 'Feijão', 'Arroz'];
-
 /** Que tipo de máquina faz cada operação. */
 export const MAQUINA_DA_OPERACAO: Record<Operacao, TipoMaquina> = { plantio: 'trator', adubacao: 'trator', pulverizacao: 'pulverizador', colheita: 'colheitadeira' };
 

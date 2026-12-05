@@ -64,6 +64,8 @@ export interface PlanoExterno {
   maquinaIds: string[];
   operacao: 'plantio' | 'pulverizacao' | 'adubacao' | 'colheita';
   cultura: string;
+  /** Nome técnico da cultura no cadastro do fornecedor, quando foi escolhida da lista de lá; vence o nome escrito. */
+  culturaDeere?: string | null;
   variedade: string;
   sementesPorHa?: number;
   /** Nome do defensivo ou fertilizante, como foi escrito no plano, e a dose (L/ha na pulverização, kg/ha na adubação). */
@@ -79,6 +81,13 @@ export interface PlanoExterno {
   ordemDeServico?: string;
   /** Nome da linha AB do talhão: se existir UMA linha com esse nome no talhão da John Deere, ela vai no plano. */
   linhaNome?: string | null;
+}
+
+/** Uma cultura do cadastro do fornecedor: nome técnico, nome para mostrar e se está em uso na fazenda. */
+export interface CulturaExterna {
+  nome: string;
+  rotulo: string;
+  ativa: boolean;
 }
 
 /** Como ficou o plano criado no Work Planner da John Deere. */

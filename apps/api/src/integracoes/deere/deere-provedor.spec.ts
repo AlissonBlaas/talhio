@@ -533,6 +533,7 @@ describe('DeereProvedor: escrita', () => {
     function redeDePlanos(recusa: number[] = [], linhas: unknown[] = [{ id: 'G1', name: 'Reta 1' }], cadastro: Record<string, unknown[] | null> = {}) {
       const envios: any[] = [];
       const apagados: string[] = [];
+      const idiomas: string[] = [];
       const http = (async (url: string, init?: RequestInit) => {
         if (init?.method === 'POST' && url === `${BASE}/organizations/111/workPlans`) {
           envios.push(JSON.parse(String(init.body)));
@@ -545,6 +546,14 @@ describe('DeereProvedor: escrita', () => {
         }
         if (url.startsWith(`${EQUIP}/equipment?`)) return new Response(JSON.stringify({ values: [{ id: 55, principalId: 900, name: '8R' }] }), { status: 200 });
         if (url === `${BASE}/organizations/111/fields/T1/guidanceLines`) return new Response(JSON.stringify({ values: linhas }), { status: 200 });
+        // Culturas: a lista geral em duas páginas e as ativas da organização. `cadastro.cropTypes === null` = API não liberada.
+        if (url.includes('/cropTypes')) {
+          if (cadastro.cropTypes === null) return new Response('Forbidden', { status: 403 });
+          idiomas.push((init?.headers as Record<string, string> | undefined)?.['Accept-Language'] ?? '');
+          if (url === `${BASE}/organizations/111/cropTypes?itemLimit=100`) return new Response(JSON.stringify({ values: [{ name: 'SOJA_DE_LA', translatedName: 'Soja' }] }), { status: 200 });
+          if (url === `${BASE}/cropTypes?itemLimit=100`) return new Response(JSON.stringify({ values: [{ name: 'CORN_WET', translatedName: 'Milho' }, { name: 'ENERGY_CANE' }], links: [{ rel: 'nextPage', uri: `${BASE}/cropTypes;start=100;count=100` }] }), { status: 200 });
+          if (url === `${BASE}/cropTypes;start=100;count=100`) return new Response(JSON.stringify({ values: [{ name: 'SOJA_DE_LA', translatedName: 'Soja' }, { name: 'CORN_WET', translatedName: 'Milho' }] }), { status: 200 });
+        }
         const lista = /\/organizations\/111\/(varieties|chemicals|tankMixes|fertilizers|dryBlends|operators)$/.exec(url)?.[1];
         if (lista) return cadastro[lista] === null ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ values: cadastro[lista] ?? [] }), { status: 200 });
         if (url === `${BASE}/organizations/111/workPlans/${ERID}`) return new Response(JSON.stringify({ erid: ERID, workStatus: 'IN_PROGRESS' }), { status: 200 });
@@ -552,7 +561,7 @@ describe('DeereProvedor: escrita', () => {
       }) as unknown as typeof fetch;
       const registros: string[] = [];
       const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, registrar: (l) => registros.push(l) });
-      return { provedor, envios, registros, apagados };
+      return { provedor, envios, registros, apagados, idiomas };
     }
 
     it('cria o plano com talhão, operação, ano, máquina (pelo id do equipamento), linha e instruções', async () => {
@@ -712,6 +721,30 @@ describe('DeereProvedor: escrita', () => {
       const repetido = redeDePlanos([409]);
       expect(await repetido.provedor.enviarPlano('org', plano, ERID)).toMatchObject({ id: ERID, aviso: null });
       expect(repetido.envios).toHaveLength(1);
+    });
+
+    it('culturas: lista geral (todas as páginas, em português), ativas da fazenda primeiro; sem a API liberada, nulo e um aviso só', async () => {
+      const { provedor, idiomas } = redeDePlanos();
+      expect(await provedor.culturas('org')).toEqual([
+        { nome: 'SOJA_DE_LA', rotulo: 'Soja', ativa: true },
+        { nome: 'ENERGY_CANE', rotulo: 'Energy cane', ativa: false },
+        { nome: 'CORN_WET', rotulo: 'Milho', ativa: false },
+      ]);
+      expect(idiomas.every((i) => i === 'pt-BR')).toBe(true);
+
+      const fechado = redeDePlanos([], [], { cropTypes: null });
+      expect(await fechado.provedor.culturas('org')).toBeNull();
+      expect(await fechado.provedor.culturas('org')).toBeNull();
+      expect(fechado.registros.filter((l) => l.includes('culturas (Crop Types)'))).toHaveLength(1);
+    });
+
+    it('a cultura escolhida da lista vai pelo nome técnico dela, não pela tabela do Talhio', async () => {
+      const { provedor, envios } = redeDePlanos();
+      await provedor.enviarPlano('org', { ...plano, culturaDeere: 'SOJA_DE_LA' }, ERID);
+      expect(envios[0].operations[0].operationInputs).toEqual([{ operationProduct: { inputUri: `${BASE}/cropTypes/SOJA_DE_LA`, inputType: 'CROP', varietySelectionMode: 'NONE' } }]);
+      // Cultura que a tabela do Talhio não conhece também vai, se veio da lista.
+      await provedor.enviarPlano('org', { ...plano, cultura: 'Feijão', culturaDeere: 'DRY_BEANS' }, ERID);
+      expect(envios[1].operations[0].operationInputs[0].operationProduct.inputUri).toBe(`${BASE}/cropTypes/DRY_BEANS`);
     });
 
     it('lê a situação do plano; plano apagado lá volta nulo', async () => {

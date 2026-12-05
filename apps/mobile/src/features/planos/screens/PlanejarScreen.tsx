@@ -14,12 +14,13 @@ import { hectares, siglaTalhao } from '@/shared/lib/format';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { Campo, Grupo } from '../components/Campo';
+import { CampoDeCultura } from '../components/CampoDeCultura';
 import { MaquinasDoPlano } from '../components/MaquinasDoPlano';
 import { PlanoSalvo } from '../components/PlanoSalvo';
 import { SeletorDeOperacao } from '../components/SeletorDeOperacao';
 import { useCriarPlano } from '../hooks/useCriarPlano';
 import { useFormularioDoPlano } from '../hooks/useFormularioDoPlano';
-import { CULTURAS, nomeDaOperacao, PRODUTO, proximosDias } from '../textos';
+import { nomeDaOperacao, PRODUTO, proximosDias } from '../textos';
 
 const DIAS = proximosDias();
 
@@ -101,9 +102,7 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
               </Pressable>
 
               {pedeCultura ? (
-                <Grupo rotulo={plantio ? 'Cultura *' : 'Cultura'} erro={form.falta('cultura') ? 'Escolha a cultura' : null}>
-                  <Opcoes opcoes={CULTURAS.map((c) => ({ valor: c, rotulo: c }))} valor={form.cultura ?? undefined} aoEscolher={form.setCultura} />
-                </Grupo>
+                <CampoDeCultura valor={form.cultura} aoEscolher={form.setCultura} obrigatoria={plantio} erro={form.falta('cultura') ? 'Escolha a cultura' : null} />
               ) : null}
 
               {plantio ? (

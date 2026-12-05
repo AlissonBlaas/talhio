@@ -21,6 +21,8 @@ export const NovoPlanoSchema = z
     talhaoIds: z.array(z.string().min(1).max(100)).min(1, 'Escolha o talhão').max(20),
     operacao: OperacaoSchema,
     cultura: texto(40),
+    /** Nome técnico da cultura no cadastro da John Deere (de `GET /planos/culturas`). Sem ele, vale o nome escrito. */
+    culturaDeere: texto(60),
     variedade: texto(60),
     sementesPorHa: numero(2_000_000),
     espacamentoCm: numero(500),
@@ -45,6 +47,7 @@ export const PlanoSchema = z.object({
   talhoes: z.array(z.object({ id: z.string(), nome: z.string() })),
   operacao: OperacaoSchema,
   cultura: z.string().nullable(),
+  culturaDeere: z.string().nullable().optional(),
   variedade: z.string().nullable(),
   sementesPorHa: z.number().nullable(),
   espacamentoCm: z.number().nullable(),

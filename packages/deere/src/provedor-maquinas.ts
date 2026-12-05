@@ -10,7 +10,7 @@ import type {
   UsoDoDiaExterno,
   ResultadoSincronizacao,
   ResumoFazendaExterno,
-  TalhaoExterno, PlanoEnviado, SituacaoDoPlano } from './tipos';
+  TalhaoExterno, PlanoEnviado, SituacaoDoPlano, CulturaExterna } from './tipos';
 
 /**
  * Porta única para qualquer fonte de dados de máquinas.
@@ -113,4 +113,6 @@ export interface ProvedorMaquinas {
   apagarPlano?(orgId: string, talhaoId: string, planoId: string): Promise<void>;
   /** Em que pé está um plano já enviado. Nulo = o fornecedor não o encontrou mais (apagado lá). */
   situacaoDoPlano?(orgId: string, talhaoId: string, planoId: string): Promise<SituacaoDoPlano | null>;
+  /** As culturas que um plano pode levar, do cadastro do fornecedor. Nulo = sem acesso ao cadastro. */
+  culturas?(orgId: string): Promise<CulturaExterna[] | null>;
 }

@@ -121,11 +121,11 @@ export class ClienteDeere {
   }
 
   /** Todos os itens de uma lista, seguindo as páginas. */
-  async listar<T>(orgId: string, caminho: string, aceita?: string): Promise<T[]> {
+  async listar<T>(orgId: string, caminho: string, aceita?: string, cabecalhos?: Record<string, string>): Promise<T[]> {
     const itens: T[] = [];
     let proxima: string | null = caminho.startsWith('http') ? caminho : `${this.cfg.baseUrl}${caminho}`;
     for (let i = 0; proxima && i < PAGINAS_MAX; i++) {
-      const pagina: Pagina<T | T[]> = await this.pedir<Pagina<T | T[]>>(orgId, proxima, undefined, false, aceita);
+      const pagina: Pagina<T | T[]> = await this.pedir<Pagina<T | T[]>>(orgId, proxima, undefined, false, aceita, cabecalhos);
       // Algumas APIs devolvem `values` como lista, outras como um objeto só.
       const valores = pagina.values === undefined ? [] : Array.isArray(pagina.values) ? pagina.values : [pagina.values];
       itens.push(...(valores as T[]));

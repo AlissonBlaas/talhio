@@ -1,4 +1,4 @@
-import { centroDoPoligono, NovoPlanoSchema, ordemComMenosDeslocamento, type Maquina, type NovoPlano, type Operacao, type Talhao } from '@talhio/shared';
+import { centroDoPoligono, NovoPlanoSchema, ordemComMenosDeslocamento, type Cultura, type Maquina, type NovoPlano, type Operacao, type Talhao } from '@talhio/shared';
 import { useState } from 'react';
 
 import { conexaoDe, lerNumero, MAQUINA_DA_OPERACAO, proximosDias } from '../textos';
@@ -12,7 +12,8 @@ const VAZIO: Textos = { variedade: '', sementesPorHa: '', espacamentoCm: '', pro
  */
 export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talhoes: Talhao[] = []) {
   const [operacao, setOperacao] = useState<Operacao>('plantio');
-  const [cultura, setCultura] = useState<string | null>(null);
+  /** A cultura escolhida da lista: o nome mostrado e, se veio do cadastro da John Deere, o nome técnico de lá. */
+  const [cultura, setCultura] = useState<Cultura | null>(null);
   const [textos, setTextos] = useState<Textos>(VAZIO);
   const [dataInicio, setDataInicio] = useState(() => proximosDias(1)[0]!.valor);
   const [outrosTalhoes, setOutrosTalhoes] = useState<string[]>([]);
@@ -33,7 +34,8 @@ export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talh
   const dados: NovoPlano = {
     talhaoIds: rota ? rota.ordem.map((p) => p.talhao.id) : [talhaoId, ...outrosTalhoes],
     operacao,
-    cultura,
+    cultura: cultura?.rotulo ?? null,
+    culturaDeere: cultura?.nome ?? null,
     variedade: textos.variedade.trim() || null,
     sementesPorHa: lerNumero(textos.sementesPorHa),
     espacamentoCm: lerNumero(textos.espacamentoCm),
@@ -54,7 +56,7 @@ export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talh
       // Outra operação, outras máquinas: voltam as sugeridas.
       setEscolhidas(null);
     },
-    cultura,
+    cultura: cultura?.rotulo ?? null,
     setCultura,
     textos,
     escrever: (campo: keyof Textos, valor: string) => setTextos((atual) => ({ ...atual, [campo]: valor })),

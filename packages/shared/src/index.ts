@@ -10,6 +10,8 @@ export * from './relatorio';
 export * from './assistente';
 export * from './escala';
 export * from './planos';
+export * from './culturas';
+export * from './busca';
 export * from './deere';
 export * from './aovivo';
 export * from './whatsapp';

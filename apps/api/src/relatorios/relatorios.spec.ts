@@ -455,7 +455,7 @@ describe('a cobertura dos talhões no relatório', () => {
 
     // Planejado contra realizado. Plano de plantio no talhão com a 7R desde o dia 8; plano mais novo (dia 9) com a 8R.
     const planos = modulo.get(PlanosRepository);
-    const base = { cultura: null, variedade: null, sementesPorHa: null, espacamentoCm: null, produto: null, doseProduto: null, recado: null };
+    const base = { cultura: null, culturaDeere: null, variedade: null, sementesPorHa: null, espacamentoCm: null, produto: null, doseProduto: null, recado: null };
     const velho = await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'adubacao', dataInicio: '2026-11-08', maquinaIds: ['m-7r330'] });
     const novo = await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'pulverizacao', dataInicio: '2026-11-09', maquinaIds: ['m-8r410'] });
     await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'colheita', dataInicio: '2026-11-20', maquinaIds: ['m-7r330'] }); // ainda não começou: fora

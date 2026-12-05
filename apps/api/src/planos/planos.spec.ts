@@ -36,6 +36,26 @@ describe('PlanosService', () => {
   const plantio = (extra: object = {}) =>
     NovoPlanoSchema.parse({ talhaoIds: [talhaoIds[0]], operacao: 'plantio', cultura: 'Soja', variedade: 'Híbrido de teste', sementesPorHa: 65000, dataInicio: '2026-11-10', maquinaIds: ['m-8r410'], ...extra });
 
+  it('culturas: sem cadastro do fornecedor vale a lista padrão; com ele, a lista de lá; erro nunca derruba', async () => {
+    expect(await service.culturas(ORG)).toEqual({ origem: 'padrao', culturas: [{ nome: null, rotulo: 'Soja', ativa: false }, { nome: null, rotulo: 'Milho', ativa: false }, { nome: null, rotulo: 'Trigo', ativa: false }, { nome: null, rotulo: 'Feijão', ativa: false }, { nome: null, rotulo: 'Arroz', ativa: false }] });
+    const provedor = modulo.get<{ culturas?: (org: string) => Promise<unknown> }>(PROVEDOR_MAQUINAS);
+    provedor.culturas = async () => [{ nome: 'CORN_WET', rotulo: 'Milho', ativa: true }];
+    expect(await service.culturas(ORG)).toEqual({ origem: 'fornecedor', culturas: [{ nome: 'CORN_WET', rotulo: 'Milho', ativa: true }] });
+    provedor.culturas = async () => {
+      throw new Error('fora do ar');
+    };
+    expect((await service.culturas(ORG)).origem).toBe('padrao');
+    delete provedor.culturas;
+  });
+
+  it('o plano guarda o nome técnico da cultura escolhida; plano de app antigo fica sem ele', async () => {
+    const novo = await service.criar(ORG, plantio({ culturaDeere: 'SOYBEANS_DE_LA' }), AGORA);
+    expect(novo).toMatchObject({ cultura: 'Soja', culturaDeere: 'SOYBEANS_DE_LA' });
+    const antigo = await service.criar(ORG, plantio(), AGORA);
+    expect(antigo.culturaDeere).toBeNull();
+    for (const p of [novo, antigo]) await modulo.get(PlanosRepository).apagar(ORG, p.id);
+  });
+
   it('plantio exige cultura, variedade e taxa; as outras operações não', () => {
     const base = { talhaoIds: ['t'], dataInicio: '2026-11-10', maquinaIds: ['m'] };
     const semDados = NovoPlanoSchema.safeParse({ ...base, operacao: 'plantio' });

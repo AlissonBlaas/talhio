@@ -77,6 +77,10 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
 
   // ---- Opcionais: sem o método na fonte da fazenda, vazio ou nulo ----
 
+  async culturas(orgId: string) {
+    return (await this.de(orgId).culturas?.(orgId)) ?? null;
+  }
+
   async usoDeHoje(orgId: string, maquinaId: string) {
     const p = this.de(orgId);
     return p.usoDeHoje ? p.usoDeHoje(orgId, maquinaId) : null;

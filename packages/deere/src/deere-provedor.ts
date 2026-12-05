@@ -51,6 +51,7 @@ import type {
   TalhaoExterno,
   UsoDoDiaExterno,
   PlanoEnviado,
+  CulturaExterna,
   SituacaoDoPlano,
 } from './tipos';
 
@@ -948,8 +949,9 @@ const PRODUTO_DA_OPERACAO = {
 } as const;
 
 /**
- * Nome da cultura no cadastro da John Deere (`/cropTypes/{nome}`). Só entram as que temos segurança do nome; cultura
- * fora daqui segue só por extenso nas instruções. Conferir com `GET /cropTypes` quando a John Deere liberar a rota.
+ * Nome da cultura no cadastro da John Deere (`/cropTypes/{nome}`) para plano SEM `culturaDeere` (app antigo ou lista
+ * padrão). `CORN_WET` está na documentação; `SOYBEANS` foi RECUSADO pela John Deere em 05/12 ("CROP_TYPE not found")
+ * e fica só até a lista de `culturas()` abrir e mostrar o nome certo. Cultura fora daqui segue por extenso.
  */
 const CULTURA_NA_DEERE: Record<string, string> = { soja: 'SOYBEANS', milho: 'CORN_WET' };
 
@@ -2786,6 +2788,45 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
+   * As culturas do cadastro da John Deere (Crop Types API, escopo `ag1`): a lista geral (`GET /cropTypes`, 216 em
+   * 12/2026) com o nome em português (`Accept-Language`) e, marcadas como ativas, as da organização da fazenda
+   * (`GET /organizations/{org}/cropTypes`). O `nome` (ex.: `CORN_WET`) é o que vai no plano. Guardada por um dia; as
+   * ativas, por 10 min. Sem a API liberada para o aplicativo a John Deere responde 403: devolve nulo (por 5 min, para
+   * não insistir) e quem chama usa a lista padrão. Só leitura.
+   */
+  async culturas(orgId: string): Promise<CulturaExterna[] | null> {
+    type Tipo = { name?: string; translatedName?: string };
+    const idioma = { 'Accept-Language': 'pt-BR' };
+    let todas: Tipo[];
+    try {
+      todas = await this.guardado(`culturas/${orgId}`, 24 * 60 * 60_000, () => this.cliente.listar<Tipo>(orgId, '/cropTypes?itemLimit=100', undefined, idioma));
+    } catch (erro) {
+      const agora = Date.now();
+      if ((this.culturasFalharam.get(orgId) ?? 0) < agora - 5 * 60_000) {
+        this.culturasFalharam.set(orgId, agora);
+        this.config.registrar?.(`culturas (Crop Types): a lista não abriu (${erro instanceof DeereErro ? `HTTP ${erro.status} ${erro.detalhe ?? ''}`.trim() : erro instanceof Error ? erro.name : 'erro'}); o plano usa a lista padrão do Talhio`);
+      }
+      return null;
+    }
+    const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
+    const ativas = await this.guardado(`culturas-ativas/${orgId}/${org}`, 10 * 60_000, () => this.cliente.listar<Tipo>(orgId, `/organizations/${org}/cropTypes?itemLimit=100`, undefined, idioma)).catch(() => [] as Tipo[]);
+    const emUso = new Set(ativas.map((c) => c.name).filter(Boolean));
+    const vistas = new Set<string>();
+    const lista: CulturaExterna[] = [];
+    for (const c of todas) {
+      const nome = c.name?.trim();
+      if (!nome || vistas.has(nome)) continue;
+      vistas.add(nome);
+      // Sem tradução, o nome técnico vira texto legível: "CORN_WET" -> "Corn wet".
+      const legivel = nome.replace(/_/g, ' ').toLowerCase().replace(/^./, (l) => l.toUpperCase());
+      lista.push({ nome, rotulo: c.translatedName?.trim() || legivel, ativa: emUso.has(nome) });
+    }
+    return lista.sort((a, b) => Number(b.ativa) - Number(a.ativa) || a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+  }
+  /** Quando a lista de culturas falhou pela última vez, por fazenda (para o log não repetir a cada pedido). */
+  private readonly culturasFalharam = new Map<string, number>();
+
+  /**
    * Cria o plano no Work Planner do Operations Center (Work Plans API, `POST /organizations/{org}/workPlans`, escopo
    * `work2`). De lá a fazenda o transfere ao monitor Geração 4 ou G5, e o operador confirma ao chegar no talhão.
    * Vai o talhão, o tipo de operação, o ano, as máquinas, a linha de guia (se houver UMA com o mesmo nome no talhão) e
@@ -2830,7 +2871,8 @@ export class DeereProvedor implements ProvedorMaquinas {
       return achado.uri;
     };
 
-    const cultura = plano.operacao === 'plantio' || plano.operacao === 'colheita' ? CULTURA_NA_DEERE[plano.cultura.trim().toLowerCase()] : undefined;
+    // A cultura escolhida da lista da John Deere vai pelo nome técnico de lá; sem ele (app antigo, lista padrão), a tabela do Talhio.
+    const cultura = plano.operacao === 'plantio' || plano.operacao === 'colheita' ? plano.culturaDeere?.trim() || CULTURA_NA_DEERE[plano.cultura.trim().toLowerCase()] : undefined;
     const insumos: unknown[] = [];
     /** O que a primeira tentativa leva como dado, em palavras, para dizer o que ficou de fora se a John Deere recusar. */
     const levados: string[] = cultura ? ['cultura'] : [];
@@ -2862,7 +2904,7 @@ export class DeereProvedor implements ProvedorMaquinas {
         levados.push(plano.doseProduto && plano.doseProduto > 0 ? 'produto e dose' : 'produto');
       } else semPar.push(`produto "${plano.produto.trim()}"`);
     }
-    if (cultura) insumos.push({ operationProduct: { inputUri: `${base}/cropTypes/${cultura}`, inputType: 'CROP', varietySelectionMode: 'NONE' } });
+    if (cultura) insumos.push({ operationProduct: { inputUri: `${base}/cropTypes/${encodeURIComponent(cultura)}`, inputType: 'CROP', varietySelectionMode: 'NONE' } });
 
     // Operador de cada máquina, pelo nome que está na escala: só entra o que existe no cadastro de operadores.
     const operadorDe = new Map<string, string>();
