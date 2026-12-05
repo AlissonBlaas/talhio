@@ -1051,6 +1051,17 @@ Backend (`apps/api/src`)
   importado fica só no Talhio e pode ser editado, "Mais opções" no painel do talhão). Testes passam; NÃO rodado com o
   modelo de verdade: o ganho do cache e o tamanho real dos DADOS da Mangueira só aparecem no log de produção.
 
+- Site mais direto (04/12 à noite, o Alisson: "deixar explícito que fazemos a leitura da telemetria e criamos os
+  talhões e, com esses dados, geramos hectares, relatórios, escala, podendo enviar ao trator, e entregar pronto no
+  WhatsApp, no grupo da empresa"). A frase da abertura do produto virou "Suas máquinas trabalham. O Talhio lê, calcula
+  e entrega pronto no WhatsApp." e a faixa verde deixou de ser a lista de nove recursos: `recursos` (`conteudo.ts`)
+  agora são os CINCO PASSOS do dado, numerados porque são uma ordem de verdade (ler a telemetria, criar os talhões,
+  calcular o trabalho, escala + serviço ao trator, entregar no WhatsApp). O que saiu da lista continua nas seções de
+  baixo (IA, registros de campo, computador) ou dentro do texto dos passos (mapa, avisos, precisão). Menu: "Recursos"
+  virou "Como funciona". Título e descrição da página (SEO) dizem o mesmo. ATENÇÃO: o site que está no ar foi gerado
+  SEM o contato (aparece "[SEU WHATSAPP OU E-MAIL DE CONTATO]" e o botão diz "Quero testar"): o build precisa de
+  `VITE_CONTATO_WHATSAPP` (só números, com 55 e DDD). NÃO publicado por quem escreveu.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

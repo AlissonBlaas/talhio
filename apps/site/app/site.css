@@ -653,6 +653,18 @@ h1 {
   width: 64px;
 }
 
+/* São passos em ordem (ler, criar, calcular, organizar, entregar): o número vem antes do nome. */
+.recursos {
+  counter-reset: passo;
+}
+
+.recursos h3::before {
+  counter-increment: passo;
+  content: counter(passo);
+  margin-right: 0.55em;
+  color: var(--milho);
+}
+
 .recursos h3 {
   color: #fff;
   font-size: clamp(1.2rem, 1.7vw, 1.5rem);

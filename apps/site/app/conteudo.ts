@@ -1,16 +1,16 @@
 /** Todo o texto da página. O que está aqui também alimenta os dados estruturados (SEO). */
 
-/** O que o aplicativo faz hoje. É o centro da página. */
+/**
+ * O caminho do dado, na ordem em que acontece: é o centro da página (pedido do Alisson em 04/12: deixar explícito que
+ * lemos a telemetria e criamos os talhões e, com isso, entregamos tudo pronto no WhatsApp). São passos de verdade, por
+ * isso vão numerados. O que cada passo cita tem de existir no aplicativo.
+ */
 export const recursos = [
-  { icone: "mapa", titulo: "Monitoramento em tempo real", texto: "Cada máquina no mapa de satélite, com o estado dela: trabalhando, parada ou sem sinal. O caminho que ela fez no dia fica desenhado, e o mapa mostra onde você está." },
-  { icone: "talhao", titulo: "O que já foi feito, no mapa", texto: "Cada talhão ganha a cor da operação e a porcentagem já coberta, pelo caminho que as máquinas fizeram de verdade." },
-  { icone: "assistente", titulo: "IA que conhece a sua fazenda", texto: "Pergunte por texto ou por voz. Ela responde com os números das suas máquinas e talhões, ensina a usar o aplicativo e, se você pedir, manda o relatório para o grupo." },
-  { icone: "talhao", titulo: "Talhões com precisão", texto: "Desenhe no mapa com o canto encaixando no talhão vizinho, a medida de cada lado e a coordenada de cada canto. Ou importe do monitor, de um KML, de um Shapefile ou do CAD." },
-  { icone: "relatorio", titulo: "Relatórios automáticos", texto: "Hectares, horas de máquina, diesel e tempo parado do dia, da semana, do mês ou do período que você escolher, por máquina, por operador e por turno. Com o preço do diesel, sai o custo por hectare." },
-  { icone: "plano", titulo: "Envio dos relatórios", texto: "O relatório sai em PDF, com a marca e o nome da fazenda, e vai para o grupo da equipe no WhatsApp com um toque. O resumo da semana chega sozinho toda segunda-feira." },
-  { icone: "escala", titulo: "Escala no WhatsApp", texto: "Defina quem opera cada máquina em cada turno. A escala e as trocas de operador chegam no grupo, sem ninguém digitar." },
-  { icone: "atencao", titulo: "Registros de campo", texto: "Viu planta daninha, praga, doença ou fitotoxidade? Anote com foto, no lugar onde você está. A equipe vê o ponto no mapa e a IA lembra depois." },
-  { icone: "atencao", titulo: "Avisos no celular", texto: "Máquina parada, sem sinal, combustível baixo, falha e manutenção chegando. Cada pessoa escolhe quais avisos quer receber." },
+  { titulo: "Lemos a telemetria das máquinas", texto: "Posição, horas de motor e diesel de cada máquina John Deere, direto da conta da fazenda. Você vê tudo no mapa e recebe aviso quando uma máquina para ou fica sem sinal." },
+  { titulo: "Criamos os talhões", texto: "Importamos do monitor, de um KML, de um Shapefile ou do CAD. Ou você desenha no mapa, com o canto encaixando no talhão vizinho e a medida de cada lado." },
+  { titulo: "Calculamos o trabalho", texto: "Cruzando o caminho de cada máquina com os talhões, saem os hectares, as horas, o diesel e o tempo parado: por máquina, por operador, por turno e por talhão." },
+  { titulo: "Montamos a escala e mandamos o serviço ao trator", texto: "Você define quem opera cada máquina. O talhão, a linha e o plano vão para o monitor, e o operador só se preocupa em trabalhar." },
+  { titulo: "Entregamos pronto no WhatsApp", texto: "O relatório em PDF e a escala chegam no grupo da empresa. O resumo da semana vai sozinho, toda segunda-feira." },
 ] as const;
 
 /** A promessa central: o que o agrônomo planeja chega ao monitor da máquina. */

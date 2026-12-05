@@ -103,7 +103,7 @@ export default function Home() {
             Talhio
           </a>
           <nav aria-label="Seções da página">
-            <a href="#recursos">Recursos</a>
+            <a href="#recursos">Como funciona</a>
             <a href="#relatorios">Relatórios</a>
             <a href="#monitor">No monitor</a>
             <a href="#computador">No computador</a>
@@ -157,9 +157,9 @@ export default function Home() {
 
         <section id="produto" className="produto">
           <div className="largura produto-grade">
-            <h2 className="gigante produto-titulo">Do planejamento ao relatório, tudo em um só lugar.</h2>
+            <h2 className="gigante produto-titulo">Suas máquinas trabalham. O Talhio lê, calcula e entrega pronto no WhatsApp.</h2>
             <div className="produto-texto">
-              <p>Organize as operações da fazenda, acompanhe a execução em tempo real e receba relatórios prontos, feitos com os dados das suas máquinas.</p>
+              <p>Lemos a telemetria das máquinas John Deere e criamos os talhões. Com esses dados, hectares, relatórios e escala chegam no grupo da fazenda.</p>
             </div>
             <div className="produto-cena">
               <svg className="produto-arcos" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMax slice" fill="none" strokeLinecap="round" aria-hidden="true">
@@ -175,16 +175,16 @@ export default function Home() {
         <section id="recursos" className="recursos-faixa">
           <div className="largura recursos-grade">
             <div className="recursos-titulo">
-              <h2 className="gigante">Menos rádio e planilha. Mais tempo na lavoura.</h2>
+              <h2 className="gigante">Da máquina ao grupo da fazenda, sem ninguém digitar.</h2>
             </div>
-            <ul className="recursos">
+            <ol className="recursos">
               {recursos.map((recurso) => (
                 <li key={recurso.titulo}>
                   <h3>{recurso.titulo}</h3>
                   <p>{recurso.texto}</p>
                 </li>
               ))}
-            </ul>
+            </ol>
           </div>
         </section>
 
@@ -380,7 +380,7 @@ export default function Home() {
             Talhio
           </a>
           <nav aria-label="Seções da página">
-            <a href="#recursos">Recursos</a>
+            <a href="#recursos">Como funciona</a>
             <a href="#relatorios">Relatórios</a>
             <a href="#computador">No computador</a>
             <a href="#john-deere">John Deere</a>
