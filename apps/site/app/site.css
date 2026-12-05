@@ -1195,11 +1195,13 @@ h1 {
   font-size: clamp(1rem, 1.25vw, 1.15rem);
 }
 
-.pendente {
-  padding: 8px 16px;
-  border: 2px dashed var(--mata);
-  border-radius: 12px;
+/* O endereço de e-mail escrito, abaixo do botão: dá para copiar em qualquer aparelho. */
+.contato-email a {
+  color: inherit;
   font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Rodapé: uma barra verde, simples ---------- */
@@ -1238,6 +1240,13 @@ h1 {
 .rodape nav a:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
+}
+
+.rodape-email a {
+  color: #fff;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .rodape-legal {

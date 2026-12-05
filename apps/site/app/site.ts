@@ -14,14 +14,13 @@ export const site = {
   /** Endereço do painel no navegador (apps/web). Nulo = o site não mostra "Entrar" nem o botão do painel. */
   painel: semBarra(env.VITE_URL_DO_PAINEL),
   whatsapp: soNumeros(env.VITE_CONTATO_WHATSAPP),
-  email: env.VITE_CONTATO_EMAIL?.trim() || null,
+  /** O e-mail de contato tem valor padrão: a seção de contato nunca vai ao ar vazia. */
+  email: env.VITE_CONTATO_EMAIL?.trim() || "suporte@talhio.com.br",
 };
 
 const MENSAGEM = "Olá! Quero conhecer o Talhio.";
 
-/** Para onde vai o botão de contato: WhatsApp, e-mail ou, sem nenhum dos dois, a seção de contato. */
+/** Para onde vai o botão de contato: o WhatsApp, se houver; senão, o e-mail. */
 export const contato = site.whatsapp
   ? { href: `https://wa.me/${site.whatsapp}?text=${encodeURIComponent(MENSAGEM)}`, rotulo: "Falar no WhatsApp", externo: true }
-  : site.email
-    ? { href: `mailto:${site.email}?subject=${encodeURIComponent("Quero conhecer o Talhio")}`, rotulo: "Enviar e-mail", externo: false }
-    : { href: "#contato", rotulo: "Quero testar", externo: false };
+  : { href: `mailto:${site.email}?subject=${encodeURIComponent("Quero conhecer o Talhio")}`, rotulo: "Enviar e-mail", externo: false };

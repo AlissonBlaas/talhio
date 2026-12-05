@@ -360,14 +360,13 @@ export default function Home() {
             <div className="contato-caixa">
               <h2 className="gigante">Pronto para evoluir a gestão da sua fazenda?</h2>
               <p>Veja na prática como o Talhio funciona na sua operação. Conte quantas máquinas John Deere você tem e a gente combina uma demonstração.</p>
-              {contato.href === "#contato" ? (
-                // Enquanto o contato não estiver no .env, o espaço fica marcado para não ir ao ar sem ele.
-                <p className="pendente">[SEU WHATSAPP OU E-MAIL DE CONTATO]</p>
-              ) : (
-                <a className="botao botao-escuro botao-grande" href={contato.href} {...destino}>
-                  {contato.rotulo}
-                </a>
-              )}
+              <a className="botao botao-escuro botao-grande" href={contato.href} {...destino}>
+                {contato.rotulo}
+              </a>
+              {/* O endereço fica escrito: quem não tem programa de e-mail no aparelho copia daqui. */}
+              <p className="contato-email">
+                <a href={`mailto:${site.email}`}>{site.email}</a>
+              </p>
             </div>
           </div>
         </section>
@@ -390,6 +389,9 @@ export default function Home() {
           </nav>
         </div>
         <div className="largura rodape-legal">
+          <p className="rodape-email">
+            <a href={`mailto:${site.email}`}>{site.email}</a>
+          </p>
           <p>
             © {new Date().getFullYear()} Talhio. John Deere, Operations Center e JDLink são marcas da Deere &amp; Company. O Talhio é um produto independente, sem vínculo com a Deere &amp; Company.
           </p>
