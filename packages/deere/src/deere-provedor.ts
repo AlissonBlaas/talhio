@@ -2767,13 +2767,17 @@ export class DeereProvedor implements ProvedorMaquinas {
     let itens: CadastroDeere[];
     try {
       itens = await this.guardado(`cadastro/${orgId}/${org}/${lista}`, 2 * 60_000, () => this.cliente.listar<CadastroDeere>(orgId, `/organizations/${org}/${lista}`));
-    } catch {
+    } catch (erro) {
+      this.config.registrar?.(`cadastro ${lista} da organização ${org}: não abriu (${erro instanceof DeereErro ? `HTTP ${erro.status} ${erro.detalhe ?? ''}`.trim() : erro instanceof Error ? erro.name : 'erro'})`);
       return { uri: null, falhou: true };
     }
     const procurado = nomeSimples(nome);
     const comNome = itens.filter((i) => i.archived !== true).map((i) => ({ item: i, nome: nomeSimples(i.name ?? [i.firstName, i.lastName].filter(Boolean).join(' ')) }));
     const iguais = comNome.filter((i) => i.nome === procurado);
     const achados = iguais.length > 0 ? iguais : comNome.filter((i) => i.nome.startsWith(`${procurado} `));
+    // Para conferir o envio do plano pelo log. Nomes de produto aparecem (até 12); de operador, só a contagem.
+    const nomes = lista === 'operators' ? '' : `; lá tem: ${comNome.slice(0, 12).map((i) => `"${i.item.name ?? ''}"`).join(', ') || 'nada'}${comNome.length > 12 ? ` e mais ${comNome.length - 12}` : ''}`;
+    this.config.registrar?.(`cadastro ${lista} da organização ${org}: ${comNome.length} item(ns) em uso; ${lista === 'operators' ? 'o operador da escala' : `"${nome.trim()}"`} -> ${achados.length === 1 ? 'um par' : achados.length === 0 ? 'sem par' : `${achados.length} pares (nome repetido)`}${achados.length === 1 ? '' : nomes}`);
     if (achados.length !== 1) return { uri: null, falhou: false };
     const item = achados[0]!.item;
     const proprio = item.links?.find((l) => l.rel === 'self')?.uri;
@@ -2911,8 +2915,12 @@ export class DeereProvedor implements ProvedorMaquinas {
     ];
     for (const [i, tentativa] of tentativas.entries()) {
       const resultado = { id: chave, comMaquinas: tentativa.comExtras && maquinas.length > 0, comLinha: tentativa.comExtras && linha !== null, comInsumos: tentativa.comInsumos && (insumos.length > 0 || temOperador), aviso: tentativa.aviso };
+      const enviado = corpo(tentativa.comInsumos, tentativa.comExtras);
+      const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comExtras ? fora : null].filter(Boolean).join(' + ') || 'só talhão e operação';
+      const etapa = `plano ${chave}, talhão ${plano.talhaoId}: tentativa ${i + 1} de ${tentativas.length} (${levava})`;
       try {
-        await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, corpo(tentativa.comInsumos, tentativa.comExtras));
+        await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, enviado);
+        this.config.registrar?.(`${etapa} ACEITA pela John Deere`);
         return resultado;
       } catch (erro) {
         // O mesmo erid já está na organização: o plano foi criado num envio anterior (não sabemos com o quê).
@@ -2920,8 +2928,9 @@ export class DeereProvedor implements ProvedorMaquinas {
         const ultima = i === tentativas.length - 1;
         // O motivo de CADA recusa fica no log (o da última sobe com o erro): é o que diz qual dado a John Deere não aceitou.
         if (erro instanceof DeereErro) {
-          const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comExtras ? fora : null].filter(Boolean).join(' + ') || 'só talhão e operação';
-          this.config.registrar?.(`plano ${chave}, talhão ${plano.talhaoId}: tentativa ${i + 1} de ${tentativas.length} (${levava}) recusada, HTTP ${erro.status} ${erro.detalhe ?? ''}`.trim());
+          // Sem instruções nem ordem de serviço (texto da fazenda): só o que a John Deere valida.
+          const dados = JSON.stringify({ workType: enviado.workType.instanceDomainId, year: enviado.year, operationInputs: enviado.operations[0]!.operationInputs, workPlanAssignments: enviado.workPlanAssignments, guidanceSettings: 'guidanceSettings' in enviado }).slice(0, 900);
+          this.config.registrar?.(`${etapa} RECUSADA, HTTP ${erro.status} ${erro.detalhe ?? '(sem motivo no corpo)'} | enviado: ${dados}`);
         }
         if (ultima || !(erro instanceof DeereErro) || (erro.status !== 400 && erro.status !== 403)) throw erro;
         // 403 é permissão ou licença de transferência da máquina: tirar variedade e taxa não resolve, vai direto ao mais simples.

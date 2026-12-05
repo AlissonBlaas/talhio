@@ -667,7 +667,8 @@ describe('DeereProvedor: escrita', () => {
       expect(umaVez.envios[1].workPlanAssignments).toHaveLength(1);
       expect(umaVez.envios[1]).toHaveProperty('guidanceSettings');
       // O motivo de cada recusa fica no log, não só o da última.
-      expect(umaVez.registros.some((l) => l.includes('tentativa 1 de 3 (cultura, taxa de sementes + a máquina e a linha de guia) recusada, HTTP 400') && l.includes('invalid equipment'))).toBe(true);
+      expect(umaVez.registros.some((l) => l.includes('tentativa 1 de 3 (cultura, taxa de sementes + a máquina e a linha de guia) RECUSADA, HTTP 400') && l.includes('invalid equipment') && l.includes('"varietySelectionMode":"EMBED_ALL"'))).toBe(true);
+      expect(umaVez.registros.some((l) => l.includes('tentativa 2 de 3 (cultura + a máquina e a linha de guia) ACEITA'))).toBe(true);
 
       const tresVezes = redeDePlanos([400, 400]);
       const r3 = await tresVezes.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
