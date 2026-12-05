@@ -655,23 +655,34 @@ describe('DeereProvedor: escrita', () => {
       expect(recusado.envios[1].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55` }]);
     });
 
-    it('400 com cultura e taxa: tenta sem elas, mantendo máquina e linha, e avisa; 400 de novo: só talhão e operação', async () => {
+    it('400 com cultura e taxa: tenta sem a taxa, mantendo cultura, máquina e linha, e avisa; 400 de novo: só talhão, operação e cultura', async () => {
       const umaVez = redeDePlanos([400]);
       const r = await umaVez.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
       expect(r).toMatchObject({ id: ERID, comMaquinas: true, comLinha: true, comInsumos: false });
-      expect(r.aviso).toBe('A John Deere não aceitou como dado do plano: cultura, taxa de sementes. Ficou tudo por extenso nas instruções.');
+      expect(r.aviso).toBe('A John Deere não aceitou como dado do plano: taxa de sementes. Ficou tudo por extenso nas instruções.');
       expect(umaVez.envios).toHaveLength(2);
-      expect(umaVez.envios[1].operations[0].operationInputs).toEqual([]);
+      // Plantio sem exatamente uma cultura é sempre recusado ("Crop inputs should be 1"): ela fica em toda tentativa.
+      const cultura = [{ operationProduct: { inputUri: `${BASE}/cropTypes/SOYBEANS`, inputType: 'CROP', varietySelectionMode: 'NONE' } }];
+      expect(umaVez.envios[1].operations[0].operationInputs).toEqual(cultura);
       expect(umaVez.envios[1].workPlanAssignments).toHaveLength(1);
       expect(umaVez.envios[1]).toHaveProperty('guidanceSettings');
+      // O motivo de cada recusa fica no log, não só o da última.
+      expect(umaVez.registros.some((l) => l.includes('tentativa 1 de 3 (cultura, taxa de sementes + a máquina e a linha de guia) recusada, HTTP 400') && l.includes('invalid equipment'))).toBe(true);
 
-      const duasVezes = redeDePlanos([400, 400]);
+      const tresVezes = redeDePlanos([400, 400]);
+      const r3 = await tresVezes.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
+      expect(r3).toMatchObject({ comMaquinas: false, comLinha: false, comInsumos: false });
+      expect(tresVezes.envios[2].operations[0].operationInputs).toEqual(cultura);
+      expect(tresVezes.envios[2].workPlanAssignments).toEqual([]);
+
+      // Só a cultura como dado: não há o que tirar antes da máquina e da linha.
+      const duasVezes = redeDePlanos([400]);
       const r2 = await duasVezes.provedor.enviarPlano('org', plano, ERID);
       expect(r2).toMatchObject({ comMaquinas: false, comLinha: false, comInsumos: false });
-      expect(r2.aviso).toContain('não aceitou como dado do plano: cultura.');
+      expect(duasVezes.envios).toHaveLength(2);
+      expect(duasVezes.envios[1].operations[0].operationInputs).toEqual(cultura);
       expect(r2.aviso).toContain('a máquina e a linha de guia');
-      expect(duasVezes.envios).toHaveLength(3);
-      expect(duasVezes.envios[2].workPlanAssignments).toEqual([]);
+      expect(duasVezes.envios[1].workPlanAssignments).toEqual([]);
     });
 
     it('recusado com máquina e linha (400 sem dado de cultura, ou 403): tenta de novo só com talhão e operação e diz o que ficou de fora', async () => {
@@ -683,7 +694,8 @@ describe('DeereProvedor: escrita', () => {
         expect(r.aviso).toContain('a máquina e a linha de guia');
         expect(envios).toHaveLength(2);
         expect(envios[1].workPlanAssignments).toEqual([]);
-        expect(envios[1].operations[0].operationInputs).toEqual([]);
+        // A cultura, quando há, fica (plantio sem ela é sempre recusado); "Feijão" não tem nome conhecido na John Deere.
+        expect(envios[1].operations[0].operationInputs).toEqual(status === 400 ? [] : [{ operationProduct: { inputUri: `${BASE}/cropTypes/SOYBEANS`, inputType: 'CROP', varietySelectionMode: 'NONE' } }]);
         expect(envios[1]).not.toHaveProperty('guidanceSettings');
         expect(envios[1].erid).toBe(ERID);
         // O motivo que a John Deere mandou no 400 fica no log.
@@ -692,7 +704,7 @@ describe('DeereProvedor: escrita', () => {
     });
 
     it('recusado também sem nada: o erro sobe; 409 (mesmo erid) conta como já enviado', async () => {
-      const recusado = redeDePlanos([400, 400, 400]);
+      const recusado = redeDePlanos([400, 400]);
       await expect(recusado.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ status: 400 });
       const semAcesso = redeDePlanos([403, 403]);
       await expect(semAcesso.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ codigo: 'DEERE_SEM_ACESSO' });

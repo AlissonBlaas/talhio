@@ -2792,8 +2792,9 @@ export class DeereProvedor implements ProvedorMaquinas {
    * em "escolher depois" (`EMBED_ALL`). O que não tem par segue por extenso e o aviso diz qual foi.
    * `chave` é o `erid` (GUID): repetir devolve 409 e conta como já enviado.
    * Recusa em etapas, para o plano chegar o mais completo possível: 400 com esses dados tenta sem eles (mantendo
-   * máquinas e linha); recusado de novo (ou 403: licença de transferência, id que ela não aceita), tenta só com
-   * talhão e operação. O aviso diz o que ficou de fora.
+   * a cultura, as máquinas e a linha); recusado de novo (ou 403: licença de transferência, id que ela não aceita),
+   * tenta só com talhão, operação e cultura. A cultura nunca sai: plantio sem ela é sempre recusado. O aviso diz o
+   * que ficou de fora e o motivo de cada recusa vai para o log.
    */
   async enviarPlano(orgId: string, plano: PlanoExterno, chave: string): Promise<PlanoEnviado> {
     const org = encodeURIComponent(await this.organizacaoDoTalhao(orgId, plano.talhaoId));
@@ -2877,12 +2878,14 @@ export class DeereProvedor implements ProvedorMaquinas {
         ? `Sem par no cadastro da John Deere desta fazenda (não existe lá ou o nome se repete): ${semPar.join(', ')}. ${semPar.length > 1 ? 'Foram' : 'Foi'} só por extenso nas instruções.`
         : null;
 
+    // A cultura fica em TODA tentativa: plantio sem exatamente uma cultura é recusado ("Crop inputs should be 1").
+    const soCultura = cultura ? [insumos[insumos.length - 1]] : [];
     const corpo = (comInsumos: boolean, comExtras: boolean) => ({
       erid: chave,
       location: { fieldUri: campo },
       workType: tipo,
       year: plano.ano ?? new Date().getFullYear(),
-      operations: [{ operationType: tipo, operationInputs: comInsumos ? insumos : [] }],
+      operations: [{ operationType: tipo, operationInputs: comInsumos ? insumos : soCultura }],
       workPlanAssignments: comExtras ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}) })) : [],
       ...(comExtras && linha
         ? { guidanceSettings: { preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: linha }, includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: linha }] } }
@@ -2890,23 +2893,24 @@ export class DeereProvedor implements ProvedorMaquinas {
       workOrder: (plano.ordemDeServico ?? '').slice(0, 255),
       instructions: (plano.instrucoes ?? '').slice(0, 255),
     });
-    // "Dados" = o que a primeira tentativa leva a mais que a segunda: cultura, variedade, produto, taxa e operador.
-    const temInsumos = insumos.length > 0 || temOperador;
+    // "Dados" = o que a primeira tentativa leva a mais que a segunda: variedade, produto, taxa e operador (a cultura fica).
+    const temInsumos = insumos.length > soCultura.length || temOperador;
     const temExtras = maquinas.length > 0 || linha !== null;
     const semMaquina = plano.maquinaIds.length > maquinas.length ? 'Uma das máquinas não foi encontrada no cadastro de equipamentos da John Deere e ficou fora do plano.' : null;
-    const semInsumos = `A John Deere não aceitou como dado do plano: ${levados.join(', ')}. Ficou tudo por extenso nas instruções.`;
+    const tirados = levados.filter((dado) => dado !== 'cultura');
+    const semInsumos = `A John Deere não aceitou como dado do plano: ${tirados.join(', ')}. Ficou tudo por extenso nas instruções.`;
     const fora = [maquinas.length > 0 ? 'a máquina' : null, linha ? 'a linha de guia' : null].filter(Boolean).join(' e ');
     const semExtras = `A John Deere não aceitou ${fora} neste plano. Ele foi criado só com o talhão e a operação: complete no Work Planner do Operations Center.`;
     const juntar = (...avisos: (string | null)[]) => avisos.filter(Boolean).join(' ') || null;
 
     // Do mais completo ao mais simples. Cada tentativa só existe se tira alguma coisa da anterior.
     const tentativas = [
-      { comInsumos: temInsumos, comExtras: temExtras, aviso: juntar(semCadastro, semMaquina) },
+      { comInsumos: true, comExtras: temExtras, aviso: juntar(semCadastro, semMaquina) },
       ...(temInsumos ? [{ comInsumos: false, comExtras: temExtras, aviso: juntar(semInsumos, semCadastro, semMaquina) }] : []),
       ...(temExtras ? [{ comInsumos: false, comExtras: false, aviso: juntar(temInsumos ? semInsumos : null, semCadastro, semExtras) }] : []),
     ];
     for (const [i, tentativa] of tentativas.entries()) {
-      const resultado = { id: chave, comMaquinas: tentativa.comExtras && maquinas.length > 0, comLinha: tentativa.comExtras && linha !== null, comInsumos: tentativa.comInsumos, aviso: tentativa.aviso };
+      const resultado = { id: chave, comMaquinas: tentativa.comExtras && maquinas.length > 0, comLinha: tentativa.comExtras && linha !== null, comInsumos: tentativa.comInsumos && (insumos.length > 0 || temOperador), aviso: tentativa.aviso };
       try {
         await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, corpo(tentativa.comInsumos, tentativa.comExtras));
         return resultado;
@@ -2914,8 +2918,13 @@ export class DeereProvedor implements ProvedorMaquinas {
         // O mesmo erid já está na organização: o plano foi criado num envio anterior (não sabemos com o quê).
         if (erro instanceof DeereErro && erro.status === 409) return { ...resultado, aviso: i === 0 ? null : resultado.aviso };
         const ultima = i === tentativas.length - 1;
+        // O motivo de CADA recusa fica no log (o da última sobe com o erro): é o que diz qual dado a John Deere não aceitou.
+        if (erro instanceof DeereErro) {
+          const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comExtras ? fora : null].filter(Boolean).join(' + ') || 'só talhão e operação';
+          this.config.registrar?.(`plano ${chave}, talhão ${plano.talhaoId}: tentativa ${i + 1} de ${tentativas.length} (${levava}) recusada, HTTP ${erro.status} ${erro.detalhe ?? ''}`.trim());
+        }
         if (ultima || !(erro instanceof DeereErro) || (erro.status !== 400 && erro.status !== 403)) throw erro;
-        // 403 é permissão ou licença de transferência da máquina: tirar cultura e taxa não resolve, vai direto ao mais simples.
+        // 403 é permissão ou licença de transferência da máquina: tirar variedade e taxa não resolve, vai direto ao mais simples.
         if (erro.status === 403 && temInsumos && temExtras && i === 0) tentativas.splice(1, 1);
       }
     }
