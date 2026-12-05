@@ -13,6 +13,8 @@ type Props = {
   rotulo: string;
   /** O texto do item escolhido; nulo = nada escolhido. */
   valor: string | null;
+  /** A chave do item escolhido, quando dois itens podem ter o mesmo texto (dois talhões com o mesmo nome). */
+  escolhida?: string | null;
   opcoes: OpcaoDeBusca[];
   /** Nulo = a pessoa limpou a escolha. */
   aoEscolher: (opcao: OpcaoDeBusca | null) => void;
@@ -32,8 +34,9 @@ const LIMITE = 60;
  * Campo de escolha com busca: na tela é uma linha só, com o que foi escolhido; tocar abre uma folha com o campo de
  * busca e a lista, que filtra enquanto a pessoa digita (sem acento, sem caixa; quem começa pelo texto vem primeiro).
  * Só aceita item da lista: não existe texto livre. A lista inteira fica no aparelho, então filtrar não chama o servidor.
+ * Usado no plano (cultura) e na escala (talhão, quando a fazenda tem muitos).
  */
-export const Autocompletar = memo(function Autocompletar({ rotulo, valor, opcoes, aoEscolher, estado = 'pronto', aoTentarDeNovo, erro, textos }: Props) {
+export const Autocompletar = memo(function Autocompletar({ rotulo, valor, escolhida, opcoes, aoEscolher, estado = 'pronto', aoTentarDeNovo, erro, textos }: Props) {
   const [aberto, setAberto] = useState(false);
   const escolher = useCallback(
     (opcao: OpcaoDeBusca | null) => {
@@ -60,23 +63,23 @@ export const Autocompletar = memo(function Autocompletar({ rotulo, valor, opcoes
       </Pressable>
       {erro ? <Text style={styles.erro}>{erro}</Text> : null}
       <Modal visible={aberto} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAberto(false)}>
-        {aberto ? <Folha valor={valor} opcoes={opcoes} estado={estado} aoTentarDeNovo={aoTentarDeNovo} textos={textos} aoEscolher={escolher} aoFechar={() => setAberto(false)} /> : null}
+        {aberto ? <Folha valor={valor} escolhida={escolhida} opcoes={opcoes} estado={estado} aoTentarDeNovo={aoTentarDeNovo} textos={textos} aoEscolher={escolher} aoFechar={() => setAberto(false)} /> : null}
       </Modal>
     </View>
   );
 });
 
-type DaFolha = Pick<Props, 'valor' | 'opcoes' | 'aoEscolher' | 'aoTentarDeNovo' | 'textos'> & { estado: NonNullable<Props['estado']>; aoFechar: () => void };
+type DaFolha = Pick<Props, 'valor' | 'escolhida' | 'opcoes' | 'aoEscolher' | 'aoTentarDeNovo' | 'textos'> & { estado: NonNullable<Props['estado']>; aoFechar: () => void };
 
 /** A folha aberta: só existe enquanto está na tela, então a busca recomeça vazia a cada abertura. */
-function Folha({ valor, opcoes, estado, aoTentarDeNovo, textos, aoEscolher, aoFechar }: DaFolha) {
+function Folha({ valor, escolhida, opcoes, estado, aoTentarDeNovo, textos, aoEscolher, aoFechar }: DaFolha) {
   const margens = useSafeAreaInsets();
   const [busca, setBusca] = useState('');
   // Digitar não espera a lista: o filtro roda com o texto "atrasado" e o teclado continua solto.
   const procurado = useDeferredValue(busca);
   const visiveis = useMemo(() => filtrarPorTexto(opcoes, procurado, (o) => [o.rotulo, ...(o.outrosNomes ?? [])], LIMITE), [opcoes, procurado]);
   const haMais = !procurado.trim() && opcoes.length > visiveis.length;
-  const desenhar = useCallback(({ item }: { item: OpcaoDeBusca }) => <Item opcao={item} escolhido={item.rotulo === valor} aoTocar={aoEscolher} />, [valor, aoEscolher]);
+  const desenhar = useCallback(({ item }: { item: OpcaoDeBusca }) => <Item opcao={item} escolhido={escolhida !== undefined ? item.chave === escolhida : item.rotulo === valor} aoTocar={aoEscolher} />, [valor, escolhida, aoEscolher]);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.folha, { paddingBottom: Math.max(margens.bottom, 16) }]}>

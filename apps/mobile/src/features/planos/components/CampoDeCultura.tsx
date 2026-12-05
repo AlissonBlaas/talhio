@@ -1,8 +1,9 @@
 import type { Cultura } from '@talhio/shared';
 import { useCallback, useMemo } from 'react';
 
+import { Autocompletar, type OpcaoDeBusca } from '@/shared/components/Autocompletar';
+
 import { useCulturas } from '../hooks/useCulturas';
-import { Autocompletar, type OpcaoDeBusca } from './Autocompletar';
 
 type Props = {
   /** O nome mostrado da cultura escolhida; nulo = nenhuma. */

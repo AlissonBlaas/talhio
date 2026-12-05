@@ -1,10 +1,13 @@
 import type { DefinirEscala, EscalaItem, Talhao, Turno } from '@talhio/shared';
+import { useMemo } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MapaDoTalhao } from '@/features/talhoes';
+import { Autocompletar, type OpcaoDeBusca } from '@/shared/components/Autocompletar';
 import { Icone } from '@/shared/components/Icone';
 import { Opcoes } from '@/shared/components/Opcoes';
+import { hectares } from '@/shared/lib/format';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { useFormularioDaEscala } from '../hooks/useFormularioDaEscala';
@@ -24,11 +27,17 @@ type Props = {
   aoFechar: () => void;
 };
 
+/** Até quantos talhões a escolha é um botão por talhão; acima disso vira uma linha que abre a lista com busca. */
+const TALHOES_EM_BOTOES = 6;
+const TEXTOS_DO_TALHAO = { titulo: 'Talhão', buscar: 'Buscar talhão', escolher: 'Sem talhão' };
+
 /** Folha para escolher quem vai em uma máquina, o que faz, onde e em que turno. */
 export function EditorDaEscala({ item, operadores, talhoes, outrosTurnos, salvando, erro, aoSalvar, aoTirar, aoFechar }: Props) {
   const { bottom } = useSafeAreaInsets();
   const form = useFormularioDaEscala(item);
   const talhao = talhoes.find((t) => t.id === form.talhaoId) ?? null;
+  // O MESMO objeto enquanto a lista não muda: a folha de busca não refaz o filtro à toa.
+  const opcoesDeTalhao = useMemo<OpcaoDeBusca[]>(() => talhoes.map((t) => ({ chave: t.id, rotulo: t.nome, outrosNomes: t.grupo ? [t.grupo] : undefined, detalhe: hectares(t.areaHa) })), [talhoes]);
   // "Dia todo" e turno separado não convivem na mesma máquina: quem salva precisa saber o que sai.
   const avisoDoTurno =
     form.turno === 'dia-todo' && outrosTurnos.some((t) => t !== 'dia-todo')
@@ -92,12 +101,19 @@ export function EditorDaEscala({ item, operadores, talhoes, outrosTurnos, salvan
         </View>
 
         <View style={styles.campo}>
-          <Text style={styles.rotulo}>Talhão</Text>
-          <Opcoes<string | null>
-            opcoes={[{ valor: null, rotulo: 'Sem talhão' }, ...talhoes.map((t) => ({ valor: t.id, rotulo: t.nome }))]}
-            valor={form.talhaoId}
-            aoEscolher={form.setTalhaoId}
-          />
+          {talhoes.length > TALHOES_EM_BOTOES ? (
+            // Fazenda com muitos talhões: uma linha que abre a lista com busca, em vez de um botão por talhão.
+            <Autocompletar rotulo="Talhão" valor={talhao?.nome ?? null} escolhida={form.talhaoId} opcoes={opcoesDeTalhao} aoEscolher={(opcao) => form.setTalhaoId(opcao?.chave ?? null)} textos={TEXTOS_DO_TALHAO} />
+          ) : (
+            <>
+              <Text style={styles.rotulo}>Talhão</Text>
+              <Opcoes<string | null>
+                opcoes={[{ valor: null, rotulo: 'Sem talhão' }, ...talhoes.map((t) => ({ valor: t.id, rotulo: t.nome }))]}
+                valor={form.talhaoId}
+                aoEscolher={form.setTalhaoId}
+              />
+            </>
+          )}
           {/* O mapa mostra o talhão escolhido logo acima e troca junto com a escolha. */}
           {talhao ? <MapaDoTalhao talhao={talhao} /> : null}
         </View>
