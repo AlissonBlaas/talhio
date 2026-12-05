@@ -1755,3 +1755,29 @@ input[type="date"] {
 .filtros-do-mapa > .pilha {
   padding-top: 6px;
 }
+
+/* Aviso da versão do monitor (Início): o botão "Entendi" fica à direita e desce em tela estreita. */
+.aviso-do-monitor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.aviso-do-monitor > svg {
+  flex: none;
+}
+.aviso-do-monitor > span {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.aviso-do-monitor__fechar {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

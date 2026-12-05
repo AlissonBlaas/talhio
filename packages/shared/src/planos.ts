@@ -93,3 +93,14 @@ export const PedidoDeApagarPlanoSchema = z.object({ naDeere: z.enum(['0', '1']).
  */
 export const PlanoApagadoSchema = z.object({ naDeere: z.enum(['apagado', 'parcial', 'mantido', 'nao-tinha']) });
 export type PlanoApagado = z.infer<typeof PlanoApagadoSchema>;
+
+/**
+ * Aviso da John Deere no Work Planner (visto em 05/12/2026): a partir de 01/02/2027 só monitor com software 25.4 ou
+ * mais novo recebe plano à distância. Vale para o plano enviado pelo Talhio, que segue pelo mesmo caminho. O Talhio
+ * não lê a versão do monitor, então o aviso é geral; depois da data o texto muda.
+ */
+export function avisoDoMonitor(hoje = new Date()): string {
+  return hoje < new Date(2027, 1, 1)
+    ? 'A partir de 1º de fevereiro de 2027, o monitor da máquina precisa do software 25.4 ou mais novo para receber planos à distância. Confira a versão dos monitores com a concessionária antes dessa data.'
+    : 'O monitor da máquina precisa do software 25.4 ou mais novo para receber planos à distância. Se o plano não chegar ao trator, confira a versão do monitor com a concessionária.';
+}

@@ -14,6 +14,7 @@ import { hectares, hoje, litros } from "~/shared/lib/formato";
 import { useSouAdmin } from "~/shared/lib/sessao";
 import { duracaoDesde, horasMinutos } from "~/shared/lib/tempo";
 
+import { AvisoDoMonitor } from "../components/AvisoDoMonitor";
 import { usePainel } from "../hooks/usePainel";
 
 const dataDeHoje = () => {
@@ -52,6 +53,7 @@ export function InicioScreen() {
           </span>
         </Link>
       ) : null}
+      <AvisoDoMonitor />
       <div className="colunas">
         <div className="pilha">
           <Link to="/mapa" className="quadro-do-mapa" aria-label="Abrir o mapa da fazenda">

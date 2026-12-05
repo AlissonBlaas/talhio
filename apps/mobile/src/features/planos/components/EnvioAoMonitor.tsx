@@ -1,6 +1,7 @@
-import type { Plano } from '@talhio/shared';
+import { avisoDoMonitor, type Plano } from '@talhio/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { useEnviarPlano } from '../hooks/useEnviarPlano';
@@ -38,6 +39,10 @@ export function EnvioAoMonitor({ plano }: { plano: Plano }) {
       ) : (
         <Text style={styles.nota}>Variedade, produto e operador vão como dado do plano quando o nome escrito aqui é igual ao do cadastro da fazenda na John Deere; o que não tiver par lá vai escrito nas instruções, e o aviso diz qual foi.</Text>
       )}
+      <View accessible accessibilityRole="alert" style={styles.alerta}>
+        <Icone nome="atencao" cor={cores.alerta} tamanho={20} espessura={2.2} />
+        <Text style={styles.alertaTexto}>{avisoDoMonitor()}</Text>
+      </View>
       {envio.erro ? (
         <Text accessibilityRole="alert" style={styles.aviso}>
           {envio.erro.message}
@@ -64,6 +69,8 @@ const styles = StyleSheet.create({
   estadoAtencao: { color: cores.alerta, backgroundColor: cores.alertaFundo },
   aviso: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 17, color: cores.textoSobreEscuro },
   nota: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 17, color: cores.textoSobreEscuro, opacity: 0.8 },
+  alerta: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 16, backgroundColor: cores.alertaFundo },
+  alertaTexto: { flex: 1, fontFamily: fontes.medio, fontSize: 13, lineHeight: 18, color: cores.alerta },
   botao: { minHeight: 48, borderRadius: 24, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, marginTop: 4 },
   desligado: { opacity: 0.5 },
   botaoTexto: { fontFamily: fontes.rotulo, fontSize: 16, color: cores.sobreMilho },
