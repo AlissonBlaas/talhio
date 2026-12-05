@@ -9,7 +9,7 @@ export const recursos = [
   { titulo: "Lemos a telemetria das máquinas", texto: "Posição, horas de motor e diesel de cada máquina John Deere, direto da conta da fazenda. Você vê tudo no mapa e recebe aviso quando uma máquina para ou fica sem sinal." },
   { titulo: "Criamos os talhões", texto: "Importamos do monitor, de um KML, de um Shapefile ou do CAD. Ou você desenha no mapa, com o canto encaixando no talhão vizinho e a medida de cada lado." },
   { titulo: "Calculamos o trabalho", texto: "Cruzando o caminho de cada máquina com os talhões, saem os hectares, as horas, o diesel e o tempo parado: por máquina, por operador, por turno e por talhão." },
-  { titulo: "Montamos a escala e mandamos o serviço ao trator", texto: "Você define quem opera cada máquina. O talhão, a linha e o plano vão para o monitor, e o operador só se preocupa em trabalhar." },
+  { titulo: "Montamos a escala e enviamos o plano ao trator", texto: "Você define quem opera cada máquina. O talhão, a linha e o plano chegam no monitor. O operador não precisa fazer curso: é só trabalhar." },
   { titulo: "Entregamos pronto no WhatsApp", texto: "O relatório em PDF e a escala chegam no grupo da empresa. O resumo da semana vai sozinho, toda segunda-feira." },
 ] as const;
 

@@ -159,7 +159,7 @@ export default function Home() {
           <div className="largura produto-grade">
             <h2 className="gigante produto-titulo">Suas máquinas trabalham. O Talhio lê, calcula e entrega pronto no WhatsApp.</h2>
             <div className="produto-texto">
-              <p>Lemos a telemetria das máquinas John Deere e criamos os talhões. Com esses dados, hectares, relatórios e escala chegam no grupo da fazenda, e o serviço vai para o monitor do trator: o operador só se preocupa em trabalhar.</p>
+              <p>Lemos a telemetria das máquinas John Deere e criamos os talhões. Com esses dados, hectares, relatórios e escala chegam no grupo da fazenda, e o plano vai para o trator: o operador não precisa fazer curso, só trabalhar.</p>
             </div>
             <div className="produto-cena">
               <svg className="produto-arcos" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMax slice" fill="none" strokeLinecap="round" aria-hidden="true">
