@@ -110,7 +110,7 @@ describe('A. chamadas à John Deere', () => {
     expect(releituras).toHaveLength(4);
   });
 
-  it('máquina sem sinal há mais de 30 min: a posição é conferida a cada 60 s, não a cada 12 s', async () => {
+  it('máquina sem sinal há mais de 30 min: a posição é conferida a cada 5 min; a que dá sinal, a cada 2 min', async () => {
     let agora = Date.now();
     const visto = { m1: agora - 2 * SEM_SINAL_MS, m2: agora - 60_000 };
     const ponto = (m: string) => [{ eventTimestamp: new Date(visto[m as 'm1' | 'm2']).toISOString(), point: { lat: -31, lon: -52 }, speed: { valueAsDouble: 0, unit: 'km1hr-1' } }];
@@ -123,27 +123,21 @@ describe('A. chamadas à John Deere', () => {
     await ler();
     const [m1, m2] = [quantas('/machines/m1/breadcrumbs?lastKnown'), quantas('/machines/m2/breadcrumbs?lastKnown')];
     expect([m1, m2]).toEqual([1, 1]);
-    // 13 s depois: a máquina com sinal recente (parada) é relida; a que não dá sinal, ainda não.
-    agora += 13_000;
-    await ler(); // dispara a leitura nova da m2 (e já conhece a idade do sinal da m1)
-    agora += 13_000;
-    await ler();
-    agora += 13_000;
-    await ler();
-    expect(quantas('/machines/m2/breadcrumbs?lastKnown')).toBeGreaterThanOrEqual(m2 + 3);
-    expect(quantas('/machines/m1/breadcrumbs?lastKnown')).toBeLessThanOrEqual(m1 + 1);
-    const m1Antes = quantas('/machines/m1/breadcrumbs?lastKnown');
-    // Passado 1 min, a máquina sem sinal é conferida de novo.
-    agora += 61_000;
-    await ler();
-    expect(quantas('/machines/m1/breadcrumbs?lastKnown')).toBe(m1Antes + 1);
-    // Voltou a dar sinal: a leitura seguinte já vem no ritmo normal (12 s).
+    // Três voltas de 2 min: a máquina com sinal recente (parada) é relida em todas; a que não dá sinal, uma vez só (5 min).
+    for (let i = 0; i < 3; i++) {
+      agora += 121_000;
+      visto.m2 = agora - 60_000;
+      await ler();
+    }
+    expect(quantas('/machines/m2/breadcrumbs?lastKnown')).toBe(m2 + 3);
+    expect(quantas('/machines/m1/breadcrumbs?lastKnown')).toBe(m1 + 1);
+    // Voltou a dar sinal: passa ao ritmo de 2 min.
     visto.m1 = agora;
-    agora += 61_000;
+    agora += 301_000;
     await ler();
     visto.m1 = agora;
     const comSinal = quantas('/machines/m1/breadcrumbs?lastKnown');
-    agora += 13_000;
+    agora += 121_000;
     await ler();
     expect(quantas('/machines/m1/breadcrumbs?lastKnown')).toBe(comSinal + 1);
   });

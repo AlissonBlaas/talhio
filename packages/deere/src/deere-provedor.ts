@@ -807,12 +807,12 @@ const SIMULTANEAS = 5;
  */
 export const OPERACOES_VALEM_MS = 12 * 60_000;
 /**
- * De quanto em quanto tempo a posição da máquina ANDANDO é conferida na John Deere: 2 s (1.800 consultas por hora
- * por máquina em serviço, só enquanto há alguém com o app aberto). Chegou a ser 5 s em 01/12/2026, mas no mapa o
- * trator andava em passos de 6 s e o dono achou lento demais. O canal ao vivo olha a cada 2 s e só lê o que está
- * guardado aqui: quem decide quando a John Deere é consultada é este prazo.
+ * De quanto em quanto tempo a posição da máquina é conferida na John Deere com alguém olhando: 2 min, andando ou
+ * parada. Já foi 2 s (e 5 s em 01/12/2026), mas a John Deere só entrega posição nova a cada 30 s (medido em
+ * 05/12/2026: 14 de cada 15 consultas voltavam o mesmo ponto) e o aplicativo está em sandbox, com teto de 150 mil
+ * chamadas por mês: o dono escolheu 2 min. O canal ao vivo olha a cada 2 s e só lê o que está guardado aqui.
  */
-export const POSICAO_ANDANDO_MS = 2_000;
+export const POSICAO_ANDANDO_MS = 2 * 60_000;
 /** Depois de uma escrita do Talhio na conta, a releitura do mapa espera isto (cada escrita nova adia de novo)... */
 export const RELER_MAPA_DEPOIS_MS = 8_000;
 /** ...mas sai no máximo isto depois da primeira escrita da sequência. */
@@ -824,7 +824,11 @@ export const REFAZER_DEPOIS_MS = 45_000;
 /** Quanto um pedido do app espera pela PRIMEIRA leitura de uma máquina (posição, estado, horímetro) antes de seguir sem ela. */
 export const PRIMEIRA_LEITURA_MS = 2_000;
 /** Posição da máquina parada com rastro recente (parou agora, manobra, espera). */
-export const POSICAO_PARADA_MS = 12_000;
+export const POSICAO_PARADA_MS = 2 * 60_000;
+/** Caminho de hoje (rastro por período) de máquina na tela: 2 min, como a posição (eram 20 s). Nada se perde: cada leitura traz tudo desde a anterior. */
+export const RASTRO_NA_TELA_MS = 2 * 60_000;
+/** Motor ligado ou desligado (estado do aparelho) de máquina na tela: 2 min (eram 30 s). */
+export const ESTADO_NA_TELA_MS = 2 * 60_000;
 /**
  * Por quanto tempo vale um "alguém está olhando esta fazenda" (`alguemOlhando`): o canal ao vivo avisa a cada 2 s e a
  * web a cada pedido (15 a 60 s). Passado isso sem aviso, a fazenda volta ao ritmo de quem não tem plateia.
@@ -1521,7 +1525,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     const semRastro = idade !== null && idade > SEM_RASTRO_MS;
     const andando = this.andandoAgora(this.ultimosRastros.get(chave));
     if (!this.naTela(orgId, maquinaId)) return andando || !semRastro ? SEM_PLATEIA.posicaoMs : SEM_PLATEIA.posicaoParadaMs;
-    return andando ? POSICAO_ANDANDO_MS : semSinal ? 60_000 : semRastro ? 30_000 : POSICAO_PARADA_MS;
+    return andando ? POSICAO_ANDANDO_MS : semSinal ? SEM_PLATEIA.posicaoParadaMs : POSICAO_PARADA_MS;
   }
 
   /** A hora do último RASTRO (breadcrumb) que a John Deere devolveu de cada máquina; 0 = ela não tem rastro nenhum. */
@@ -1581,12 +1585,8 @@ export class DeereProvedor implements ProvedorMaquinas {
         // A leitura falhou: vale a posição que já se tinha (antes, a máquina sumia do mapa até a leitura seguinte).
         return this.ultimosRastros.get(chave);
       });
-    // De quanto em quanto tempo a posição é conferida (`prazoDaPosicao`), com alguém olhando a máquina:
-    // - andando AGORA (a última posição tem menos de 5 min e velocidade): a cada 2 s (`POSICAO_ANDANDO_MS`);
-    // - parada, com rastro de menos de 5 min (parou agora, manobra, espera): a cada 12 s;
-    // - sem rastro novo há mais de 5 min (não está trabalhando): a cada 30 s. São DUAS consultas por vez (o rastro e
-    //   a posição do modem), e era aqui que iam 50 de cada a cada 10 min por máquina parada no pátio;
-    // - sem rastro há mais de 30 min (desligada no galpão): a cada 60 s.
+    // De quanto em quanto tempo a posição é conferida (`prazoDaPosicao`), com alguém olhando a máquina: a cada 2 min
+    // (`POSICAO_ANDANDO_MS`, `POSICAO_PARADA_MS`); sem rastro há mais de 30 min (desligada no galpão): a cada 5 min.
     // Sem ninguém olhando (`SEM_PLATEIA`): a cada 2 min a que trabalha, a cada 5 min as outras.
     // "Andando" é sempre de ponto RECENTE. Olhando só a velocidade, a máquina cujo último rastro (de uma hora atrás, de
     // dias atrás) ficou gravado com 0,5 km/h ou mais era lida no ritmo de máquina andando para sempre, com as duas consultas.
@@ -1694,7 +1694,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /**
    * Caminho que a máquina fez hoje (Breadcrumbs por período), como o rastro verde do Operations Center.
-   * Nunca faz a tela esperar: devolve o que já está em memória e busca só o pedaço novo por trás (a cada 20 s).
+   * Nunca faz a tela esperar: devolve o que já está em memória e busca só o pedaço novo por trás (a cada 2 min).
    */
   async rastroDeHoje(orgId: string, maquinaId: string): Promise<[number, number][][]> {
     const dia = hojeNaFazenda();
@@ -1704,14 +1704,13 @@ export class DeereProvedor implements ProvedorMaquinas {
       c = { dia, pontos: [], lidoAte: Date.parse(`${dia}T00:00:00-03:00`), conferidoEm: 0, buscando: false };
       this.caminhos.set(chave, c);
     }
-    // O pedaço novo do caminho é lido a cada 20 s com a máquina em serviço. Sem rastro novo há mais de 5 min (ela não
-    // está gravando caminho): a cada 1 min; sem sinal há mais de 30 min: a cada 5 min. Voltou a trabalhar, a posição
-    // (`ultimoRastro`) mostra na leitura seguinte e o ritmo de 20 s volta.
+    // O pedaço novo do caminho é lido a cada 2 min com a máquina na tela (`RASTRO_NA_TELA_MS`); sem sinal há mais de
+    // 30 min: a cada 5 min.
     const idade = this.idadeDoSinal(chave);
     const semSinal = idade !== null && idade > SEM_SINAL_MS;
     const semRastro = idade !== null && idade > SEM_RASTRO_MS;
     // Sem ninguém olhando a máquina, o caminho é lido mais devagar (nada se perde: cada leitura traz tudo desde a anterior).
-    const intervalo = this.naTela(orgId, maquinaId) ? (semSinal ? 5 * 60_000 : semRastro ? 60_000 : 20_000) : semSinal ? SEM_PLATEIA.rastroSemSinalMs : semRastro ? SEM_PLATEIA.rastroParadaMs : SEM_PLATEIA.rastroMs;
+    const intervalo = this.naTela(orgId, maquinaId) ? (semSinal ? 5 * 60_000 : RASTRO_NA_TELA_MS) : semSinal ? SEM_PLATEIA.rastroSemSinalMs : semRastro ? SEM_PLATEIA.rastroParadaMs : SEM_PLATEIA.rastroMs;
     if (!c.buscando && Date.now() - c.conferidoEm > intervalo && !this.semAcesso(orgId, maquinaId) && !this.emRecuo(`rastro/${chave}`)) {
       const atual = c;
       atual.buscando = true;
@@ -2324,7 +2323,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       this.ultimoRastro(orgId, maquinaId),
       // Só os relatórios das últimas 6 h e só UMA página: sem data, a Deere devolve 2 meses, de 10 em 10.
       // Motor ligado ou desligado: a cada 30 s; máquina sem sinal há mais de 30 min (ou que nunca deu sinal), a cada 5 min.
-      ate(this.guardado(`estado/${orgId}/${maquinaId}`, !this.naTela(orgId, maquinaId) ? SEM_PLATEIA.estadoMs : (this.idadeDoSinal(`${orgId}/${maquinaId}`) ?? 0) > SEM_SINAL_MS ? 5 * 60_000 : 30_000, () =>
+      ate(this.guardado(`estado/${orgId}/${maquinaId}`, !this.naTela(orgId, maquinaId) ? SEM_PLATEIA.estadoMs : (this.idadeDoSinal(`${orgId}/${maquinaId}`) ?? 0) > SEM_SINAL_MS ? 5 * 60_000 : ESTADO_NA_TELA_MS, () =>
         this.paginaDaMaquina<EstadoDoAparelhoDeere>('estado do aparelho', orgId, maquinaId, `/machines/${id}/deviceStateReports?startDate=${new Date(Math.floor(Date.now() / 60_000) * 60_000 - 6 * 3_600_000).toISOString()}&itemLimit=100`),
       ), PRIMEIRA_LEITURA_MS, [] as EstadoDoAparelhoDeere[]),
     ]);

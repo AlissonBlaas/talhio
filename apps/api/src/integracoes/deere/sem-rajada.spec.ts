@@ -124,8 +124,8 @@ describe('2. as operações de campo não vencem nem são relidas em rajada', ()
     expect(await Promise.race([cliente.listar('org', '/depois'), assentar(500).then(() => 'travou')])).toEqual([]);
   });
 
-  it('a posição da máquina andando é conferida a cada 2 s', () => {
-    expect(POSICAO_ANDANDO_MS).toBe(2_000);
+  it('a posição da máquina andando é conferida a cada 2 min', () => {
+    expect(POSICAO_ANDANDO_MS).toBe(2 * 60_000);
   });
 });
 

@@ -56,11 +56,11 @@ describe('2. ao vivo só com plateia', () => {
   }
   const perto = (valor: number, esperado: number, folga = 2) => expect(Math.abs(valor - esperado)).toBeLessThanOrEqual(folga);
 
-  it('com alguém olhando a fazenda: máquina andando no ritmo ao vivo (como era)', async () => {
+  it('com alguém olhando a fazenda: máquina andando lida a cada 2 min (posição, rastro e estado)', async () => {
     const n = await dezMinutos((p) => p.alguemOlhando('org'));
-    expect(n.posicao).toBeGreaterThanOrEqual(280);
-    perto(n.rastro, 30);
-    perto(n.estado, 20);
+    perto(n.posicao, 5, 1);
+    perto(n.rastro, 5, 1);
+    perto(n.estado, 5, 1);
     perto(n.horimetro, 2, 1);
   });
 
@@ -76,26 +76,24 @@ describe('2. ao vivo só com plateia', () => {
     const fora = await dezMinutos((p) => p.alguemOlhando('org', ['m2']));
     perto(fora.posicao, 5, 1);
     const naTela = await dezMinutos((p) => p.alguemOlhando('org', ['m1']));
-    expect(naTela.posicao).toBeGreaterThanOrEqual(280);
+    perto(naTela.posicao, 5, 1);
     // Dois apps: um mostra só a m2, o outro não disse o que mostra (todas): vale "todas".
     const doisApps = await dezMinutos((p) => {
       p.alguemOlhando('org', ['m2']);
       p.alguemOlhando('org');
     });
-    expect(doisApps.posicao).toBeGreaterThanOrEqual(280);
+    perto(doisApps.posicao, 5, 1);
     // Presença em outra fazenda não conta.
     const outraFazenda = await dezMinutos((p) => p.alguemOlhando('outra'));
     perto(outraFazenda.posicao, 5, 1);
   });
 
-  it('quem abre o app pega o ritmo ao vivo na hora; 90 s depois de sair, a fazenda volta ao ritmo de fundo', async () => {
+  it('abrir o app não aumenta as leituras de posição (2 min com ou sem plateia); a presença vale 90 s', async () => {
     // Olhando só entre os minutos 4 e 6.
     const n = await dezMinutos((p, s) => {
       if (s >= 240 && s < 360) p.alguemOlhando('org');
     });
-    // 2 min ao vivo + 90 s de validade: ~105 leituras (uma a cada 2 s); o resto do tempo, uma a cada 2 min.
-    expect(n.posicao).toBeGreaterThanOrEqual(95);
-    expect(n.posicao).toBeLessThanOrEqual(115);
+    perto(n.posicao, 5, 1);
     expect(PRESENCA_VALE_MS).toBe(90_000);
   });
 
