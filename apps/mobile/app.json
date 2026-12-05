@@ -60,7 +60,7 @@
         {
           "cameraPermission": "O Talhio usa a câmera para você fotografar o que viu na lavoura e juntar ao registro de campo.",
           "photosPermission": "O Talhio abre suas fotos para você escolher a que vai junto com o registro de campo.",
-          "microphonePermission": false
+          "microphonePermission": "O Talhio usa o microfone para você perguntar ao assistente por voz."
         }
       ],
       [
