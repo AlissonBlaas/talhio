@@ -455,7 +455,7 @@ describe('a cobertura dos talhões no relatório', () => {
 
     // Planejado contra realizado. Plano de plantio no talhão com a 7R desde o dia 8; plano mais novo (dia 9) com a 8R.
     const planos = modulo.get(PlanosRepository);
-    const base = { cultura: null, culturaDeere: null, variedade: null, sementesPorHa: null, espacamentoCm: null, produto: null, doseProduto: null, recado: null };
+    const base = { cultura: null, culturaDeere: null, profundidadeCm: null, variedade: null, sementesPorHa: null, espacamentoCm: null, produto: null, doseProduto: null, recado: null };
     const velho = await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'adubacao', dataInicio: '2026-11-08', maquinaIds: ['m-7r330'] });
     const novo = await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'pulverizacao', dataInicio: '2026-11-09', maquinaIds: ['m-8r410'] });
     await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'colheita', dataInicio: '2026-11-20', maquinaIds: ['m-7r330'] }); // ainda não começou: fora
@@ -474,6 +474,17 @@ describe('a cobertura dos talhões no relatório', () => {
     // Antes de qualquer passada do plano: feito nulo, não zero.
     const [semPassada] = (await service.montar('org-demo', 'dia', '2026-11-08', AGORA, ['m-8r410'])).andamentoDosPlanos;
     expect(semPassada).toBeUndefined(); // no dia 8 o plano da 8R ainda não tinha começado
+
+    // Preparo do solo (operação nova): vem em campos à parte, para app antigo (lista fechada de operações) não quebrar.
+    const preparo = await planos.salvar('org-demo', { ...base, talhaoIds: [talhao.id], operacao: 'preparo', profundidadeCm: 20, dataInicio: '2026-11-09', maquinaIds: ['m-8r410'] });
+    // Só a 8R: pedido diferente dos anteriores (o serviço junta pedidos iguais por 10 s).
+    const comPreparo = RelatorioSchema.parse(await service.montar('org-demo', 'dia', '2026-11-09', new Date('2026-11-09T15:00:00.000Z'), ['m-8r410']));
+    expect(comPreparo.andamentoDoPreparo).toMatchObject([{ planoId: preparo.id, operacao: 'preparo', feitoPct: 13 }]);
+    expect(comPreparo.andamentoDosPlanos.every((p) => (p.operacao as string) !== 'preparo')).toBe(true);
+    expect(comPreparo.porOperacao.filter((o) => o.tipo === 'preparo')).toMatchObject([{ operacao: null, tipo: 'preparo' }]);
+    expect(comPreparo.porOperacao.filter((o) => o.operacao !== null).every((o) => o.tipo === o.operacao)).toBe(true);
+    expect(comPreparo.resumo).toContain('preparo do solo');
+    await planos.apagar('org-demo', preparo.id);
 
     const so = await service.montar('org-demo', 'semana', '2026-11-09', AGORA, ['m-8r410']);
     expect(so.coberturaDosTalhoes).toMatchObject([{ cobertaPct: 13, repassadaHa: 0, diasDeMaquina: 1 }]);

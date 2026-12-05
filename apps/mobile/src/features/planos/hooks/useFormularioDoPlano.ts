@@ -1,17 +1,17 @@
-import { centroDoPoligono, NovoPlanoSchema, ordemComMenosDeslocamento, type Cultura, type Maquina, type NovoPlano, type Operacao, type Talhao } from '@talhio/shared';
+import { centroDoPoligono, NovoPlanoSchema, ordemComMenosDeslocamento, type Cultura, type Maquina, type NovoPlano, type OperacaoDoPlano, type Talhao } from '@talhio/shared';
 import { useState } from 'react';
 
 import { conexaoDe, lerNumero, MAQUINA_DA_OPERACAO, proximosDias } from '../textos';
 
-type Textos = { variedade: string; sementesPorHa: string; espacamentoCm: string; produto: string; doseProduto: string; recado: string };
-const VAZIO: Textos = { variedade: '', sementesPorHa: '', espacamentoCm: '', produto: '', doseProduto: '', recado: '' };
+type Textos = { variedade: string; sementesPorHa: string; espacamentoCm: string; produto: string; doseProduto: string; profundidadeCm: string; recado: string };
+const VAZIO: Textos = { variedade: '', sementesPorHa: '', espacamentoCm: '', produto: '', doseProduto: '', profundidadeCm: '', recado: '' };
 
 /**
  * Tudo que o formulário do plano decide: quais máquinas servem para a operação, quais já vêm
  * marcadas, o que falta preencher e os dados prontos para salvar.
  */
 export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talhoes: Talhao[] = []) {
-  const [operacao, setOperacao] = useState<Operacao>('plantio');
+  const [operacao, setOperacao] = useState<OperacaoDoPlano>('plantio');
   /** A cultura escolhida da lista: o nome mostrado e, se veio do cadastro da John Deere, o nome técnico de lá. */
   const [cultura, setCultura] = useState<Cultura | null>(null);
   const [textos, setTextos] = useState<Textos>(VAZIO);
@@ -41,6 +41,8 @@ export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talh
     espacamentoCm: lerNumero(textos.espacamentoCm),
     produto: textos.produto.trim() || null,
     doseProduto: lerNumero(textos.doseProduto),
+    // Só o preparo do solo tem profundidade; o que ficou digitado de outra operação não vai.
+    profundidadeCm: operacao === 'preparo' ? lerNumero(textos.profundidadeCm) : null,
     dataInicio,
     recado: textos.recado.trim() || null,
     maquinaIds: marcadas,
@@ -51,7 +53,7 @@ export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talh
 
   return {
     operacao,
-    trocarOperacao: (nova: Operacao) => {
+    trocarOperacao: (nova: OperacaoDoPlano) => {
       setOperacao(nova);
       // Outra operação, outras máquinas: voltam as sugeridas.
       setEscolhidas(null);

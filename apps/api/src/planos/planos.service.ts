@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DeereErro, type ProvedorMaquinas } from '@talhio/deere';
-import { CULTURAS_PADRAO, ORDEM_DOS_TURNOS, type Culturas, type Maquina, type Operacao, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
+import { CULTURAS_PADRAO, NOME_DA_OPERACAO_DO_PLANO as NOME_DA_OPERACAO, ORDEM_DOS_TURNOS, type Culturas, type Maquina, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -10,7 +10,6 @@ import { diaLocal } from '../shared/dia.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { PlanosRepository, type DadosDoPlano, type EnvioGravado, type PlanoGravado } from './planos.repository.js';
 
-const NOME_DA_OPERACAO: Record<Operacao, string> = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' };
 
 /** "Plantio de soja", "Pulverização"... É o que aparece na escala como tarefa. */
 export function tarefaDoPlano(plano: Pick<DadosDoPlano, 'operacao' | 'cultura'>): string {
@@ -25,7 +24,7 @@ const numero = (valor: number) => valor.toLocaleString('pt-BR', { maximumFractio
  * no dia em que o plano começa e o recado de quem planejou.
  */
 export function instrucoesDoPlano(
-  plano: Pick<DadosDoPlano, 'operacao' | 'cultura' | 'variedade' | 'sementesPorHa' | 'espacamentoCm' | 'produto' | 'doseProduto' | 'recado'>,
+  plano: Pick<DadosDoPlano, 'operacao' | 'cultura' | 'variedade' | 'sementesPorHa' | 'espacamentoCm' | 'produto' | 'doseProduto' | 'recado'> & { profundidadeCm?: number | null },
   operadores: string | null = null,
 ): string {
   const partes = [
@@ -33,6 +32,7 @@ export function instrucoesDoPlano(
     plano.variedade ? `Variedade ${plano.variedade}` : null,
     plano.sementesPorHa ? `${numero(plano.sementesPorHa)} sementes/ha` : null,
     plano.espacamentoCm ? `Espaçamento ${numero(plano.espacamentoCm)} cm` : null,
+    plano.profundidadeCm ? `Profundidade ${numero(plano.profundidadeCm)} cm` : null,
     plano.produto ? `${plano.produto}${plano.doseProduto ? ` ${numero(plano.doseProduto)} ${plano.operacao === 'pulverizacao' ? 'L/ha' : 'kg/ha'}` : ''}` : null,
     operadores,
     plano.recado,
@@ -90,8 +90,10 @@ export class PlanosService {
     return doFornecedor && doFornecedor.length > 0 ? { origem: 'fornecedor', culturas: doFornecedor } : { origem: 'padrao', culturas: CULTURAS_PADRAO };
   }
 
-  async listar(orgId: string): Promise<Plano[]> {
-    const [gravados, maquinas, talhoes] = await Promise.all([this.planos.listar(orgId), this.maquinas.listar(orgId), this.talhoes.listar(orgId)]);
+  /** `comPreparo`: falso para app antigo, que valida a operação com a lista fechada e quebraria com um plano de preparo. */
+  async listar(orgId: string, comPreparo = true): Promise<Plano[]> {
+    const [todos, maquinas, talhoes] = await Promise.all([this.planos.listar(orgId), this.maquinas.listar(orgId), this.talhoes.listar(orgId)]);
+    const gravados = comPreparo ? todos : todos.filter((p) => p.operacao !== 'preparo');
     const envios = await this.planos.envios(orgId, gravados.map((p) => p.id));
     return gravados.map((p) => this.montar(p, maquinas, talhoes, envios.filter((e) => e.planoId === p.id)));
   }
@@ -157,6 +159,7 @@ export class PlanosService {
             ...(gravado.sementesPorHa ? { sementesPorHa: gravado.sementesPorHa } : {}),
             ...(gravado.produto ? { produto: gravado.produto } : {}),
             ...(gravado.doseProduto ? { doseProduto: gravado.doseProduto } : {}),
+            ...(gravado.profundidadeCm ? { profundidadeCm: gravado.profundidadeCm } : {}),
             operadores: operadorDaMaquina,
             ano: Number(gravado.dataInicio.slice(0, 4)),
             instrucoes: instrucoesDoPlano(gravado, operadores),
@@ -266,6 +269,7 @@ export class PlanosService {
       espacamentoCm: p.espacamentoCm,
       produto: p.produto,
       doseProduto: p.doseProduto,
+      profundidadeCm: p.profundidadeCm,
       dataInicio: p.dataInicio,
       recado: p.recado,
       maquinas: p.maquinaIds.flatMap((id) => maquinas.filter((m) => m.id === id).map((m) => ({ id, nome: m.nome, envio }))),

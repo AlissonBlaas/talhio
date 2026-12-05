@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional, Logger } from '@nestjs/common';
 import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, somarCoberturas, temArea, unirCoberturas, type AtividadeDiariaExterna, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type TalhaoExterno } from '@talhio/deere';
-import { DIAS_MAXIMOS_DO_INTERVALO, type Operacao, type Periodo, type Relatorio } from '@talhio/shared';
+import { DIAS_MAXIMOS_DO_INTERVALO, type OperacaoDoPlano, type Periodo, type Relatorio } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
 import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repository.js';
@@ -149,9 +149,9 @@ export class RelatoriosService {
     const ocioso = ociosoDe(ociosoAtual);
 
     // Hectares por operação: a área de cada máquina em cada dia vai para a operação do plano que valia naquele dia.
-    const areaPorOperacao = new Map<Operacao | null, number>();
+    const areaPorOperacao = new Map<OperacaoDoPlano | null, number>();
     // Diesel dos mesmos dias de máquina. `completo` cai quando algum dia com área ficou sem leitura: aí o L/ha não sai.
-    const dieselPorOperacao = new Map<Operacao | null, { litros: number; completo: boolean }>();
+    const dieselPorOperacao = new Map<OperacaoDoPlano | null, { litros: number; completo: boolean }>();
     if (planos.length > 0) {
       for (const { maquina, dias } of porMaquina) {
         dias.forEach((atividade, i) => {
@@ -167,15 +167,17 @@ export class RelatoriosService {
       }
     }
     const porOperacao = [...areaPorOperacao]
-      .map(([operacao, areaHa]) => {
-        const diesel = dieselPorOperacao.get(operacao);
+      .map(([tipo, areaHa]) => {
+        const diesel = dieselPorOperacao.get(tipo);
+        // App antigo valida `operacao` com a lista fechada: o preparo do solo vai só em `tipo`.
+        const operacao = tipo === 'preparo' ? null : tipo;
         const litros = diesel?.completo && diesel.litros > 0 ? Math.round(diesel.litros) : null;
         const consumoLPorHa = litros !== null && areaHa > 0 ? arredondar(diesel!.litros / areaHa) : null;
-        return { operacao, areaHa: arredondar(areaHa), litros, consumoLPorHa, custoPorHectare: emReais(consumoLPorHa, preco) };
+        return { operacao, tipo, areaHa: arredondar(areaHa), litros, consumoLPorHa, custoPorHectare: emReais(consumoLPorHa, preco) };
       })
       .filter((o) => o.areaHa > 0)
       // Operações com plano primeiro (da maior para a menor); "sem plano" por último.
-      .sort((a, b) => Number(a.operacao === null) - Number(b.operacao === null) || b.areaHa - a.areaHa);
+      .sort((a, b) => Number(a.tipo === null) - Number(b.tipo === null) || b.areaHa - a.areaHa);
 
     // Por operador: cada dia de máquina com trabalho vai para quem estava escalado nela, se foi uma pessoa só no dia.
     const deQuem = new Map<string, Set<string>>();
@@ -230,6 +232,7 @@ export class RelatoriosService {
     // Cobertura dos talhões (união do chão coberto no período) e planejado contra realizado, só das máquinas do relatório.
     let coberturaDosTalhoes: Relatorio['coberturaDosTalhoes'] = [];
     let andamentoDosPlanos: Relatorio['andamentoDosPlanos'] = [];
+    let andamentoDoPreparo: Relatorio['andamentoDoPreparo'] = [];
     // Para o desenho dos talhões trabalhados: a cobertura do período (só das máquinas do relatório) e os contornos.
     let coberturasDoPeriodo: (MapaDeCobertura & { maquinaId: string; dia: string })[] = [];
     let talhoesDoProvedor: TalhaoExterno[] | null = null;
@@ -272,7 +275,7 @@ export class RelatoriosService {
           const plano = planosRecentes.find((p) => p.dataInicio <= c.dia && p.maquinaIds.includes(c.maquinaId) && p.talhaoIds.includes(c.talhaoId));
           if (plano) doPlano.set(plano.id, [...(doPlano.get(plano.id) ?? []), c]);
         }
-        andamentoDosPlanos = planosRecentes
+        const andamento = planosRecentes
           .map((p) => {
             const comArea = p.talhaoIds.filter((id) => (areaDe.get(id) ?? 0) > 0);
             const planejada = comArea.reduce((s, id) => s + areaDe.get(id)!, 0);
@@ -301,6 +304,9 @@ export class RelatoriosService {
             };
           })
           .filter((p) => p.planejadaHa > 0);
+        // O preparo do solo vai em campo à parte: app antigo valida a operação de `andamentoDosPlanos` com a lista fechada.
+        andamentoDosPlanos = andamento.flatMap((p) => (p.operacao === 'preparo' ? [] : [{ ...p, operacao: p.operacao }]));
+        andamentoDoPreparo = andamento.flatMap((p) => (p.operacao === 'preparo' ? [{ ...p, operacao: p.operacao }] : []));
       }
     })();
     // Erro aqui não pode ficar solto enquanto os turnos são lidos: é tratado quando a leitura é esperada, mais abaixo.
@@ -444,6 +450,7 @@ export class RelatoriosService {
       coberturaDosTalhoes,
       talhoesTrabalhados,
       andamentoDosPlanos,
+      andamentoDoPreparo,
       foraDosOperadores,
       // Só os tratores operantes: com atividade no período ou trabalhando agora. Parado na garagem não entra.
       porMaquina: porMaquina

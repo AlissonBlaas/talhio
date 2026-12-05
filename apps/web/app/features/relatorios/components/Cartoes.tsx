@@ -12,7 +12,9 @@ import { DesenhoDoTalhao } from "./DesenhoDoTalhao";
  */
 type Props = { relatorio: Relatorio };
 const pct = (valor: number | null) => (valor === null ? "—" : `${Math.round(valor)}%`);
-const OPERACAO = { plantio: "Plantio", pulverizacao: "Pulverização", adubacao: "Adubação", colheita: "Colheita" } as const;
+const OPERACAO = { plantio: "Plantio", pulverizacao: "Pulverização", adubacao: "Adubação", colheita: "Colheita", preparo: "Preparo do solo" } as const;
+/** A operação de verdade da linha: `tipo` quando existe (o preparo do solo vem só nele). */
+const tipoDe = (o: Relatorio["porOperacao"][number]) => o.tipo ?? o.operacao;
 const TURNO = { manha: "Manhã", tarde: "Tarde", noite: "Noite" } as const;
 
 /** Mostra os primeiros itens e um "Ver todos". */
@@ -109,15 +111,15 @@ export function CartaoPorDia({ relatorio }: Props) {
 }
 
 export function CartaoOperacoes({ relatorio }: Props) {
-  const comPlano = relatorio.porOperacao.filter((o) => o.operacao !== null);
+  const comPlano = relatorio.porOperacao.filter((o) => tipoDe(o) !== null);
   if (comPlano.length === 0) return null;
   return (
     <div className="cartao">
       <h2>Por operação, pelos planos</h2>
       <Tabela cabecalho={["Operação", "Área", "Diesel", "L/ha", "R$/ha"]}>
         {relatorio.porOperacao.map((o) => (
-          <tr key={o.operacao ?? "sem"}>
-            <td className="tabela__nome">{o.operacao ? OPERACAO[o.operacao as keyof typeof OPERACAO] ?? o.operacao : "Sem plano"}</td>
+          <tr key={tipoDe(o) ?? "sem"}>
+            <td className="tabela__nome">{tipoDe(o) ? OPERACAO[tipoDe(o) as keyof typeof OPERACAO] ?? tipoDe(o) : "Sem plano"}</td>
             <td className="tabela__numero">{hectares(o.areaHa)}</td>
             <td className="tabela__numero">{litros(o.litros)}</td>
             <td className="tabela__numero">{decimal(o.consumoLPorHa)}</td>
@@ -182,12 +184,14 @@ export function CartaoTurnos({ relatorio }: Props) {
 }
 
 export function CartaoPlanos({ relatorio }: Props) {
-  if (relatorio.andamentoDosPlanos.length === 0) return null;
+  // Os planos de preparo do solo vêm em campo à parte (app antigo valida a operação com a lista fechada).
+  const planos = [...relatorio.andamentoDosPlanos, ...(relatorio.andamentoDoPreparo ?? [])].sort((a, b) => b.dataInicio.localeCompare(a.dataInicio));
+  if (planos.length === 0) return null;
   return (
     <div className="cartao">
       <h2>Planejado e realizado</h2>
       <ul className="turnos">
-        {relatorio.andamentoDosPlanos.map((p) => (
+        {planos.map((p) => (
           <li key={p.planoId}>
             <div>
               <strong>

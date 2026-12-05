@@ -62,7 +62,7 @@ export interface TalhaoExterno {
 export interface PlanoExterno {
   talhaoId: string;
   maquinaIds: string[];
-  operacao: 'plantio' | 'pulverizacao' | 'adubacao' | 'colheita';
+  operacao: 'plantio' | 'pulverizacao' | 'adubacao' | 'colheita' | 'preparo';
   cultura: string;
   /** Nome técnico da cultura no cadastro do fornecedor, quando foi escolhida da lista de lá; vence o nome escrito. */
   culturaDeere?: string | null;
@@ -71,6 +71,8 @@ export interface PlanoExterno {
   /** Nome do defensivo ou fertilizante, como foi escrito no plano, e a dose (L/ha na pulverização, kg/ha na adubação). */
   produto?: string;
   doseProduto?: number;
+  /** Preparo do solo: profundidade de trabalho, em cm. */
+  profundidadeCm?: number;
   /** Operador de cada máquina (id da máquina -> nome), como está gravado na escala do dia em que o plano começa. */
   operadores?: Record<string, string>;
   /** Ano do plano no Work Planner (o do dia em que começa). Sem ele, o ano de hoje. */
@@ -134,7 +136,8 @@ export interface AtividadeDiariaExterna {
 export interface ResumoFazendaExterno {
   nome: string;
   /** Operação em andamento por talhão. */
-  operacoesPorTalhao: Record<string, PlanoExterno['operacao']>;
+  /** A operação em curso no talhão: só as quatro que o mapa e o painel conhecem (preparo do solo é só de plano). */
+  operacoesPorTalhao: Record<string, Exclude<PlanoExterno['operacao'], 'preparo'>>;
   /** Quanto da operação já foi feito em cada talhão, de 0 a 100. No provedor real, vem da área trabalhada das operações de campo. */
   percentualPorTalhao: Record<string, number>;
   operacaoAtual: { nome: string; percentual: number } | null;

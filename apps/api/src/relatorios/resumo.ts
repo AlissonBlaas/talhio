@@ -39,7 +39,9 @@ function comparar(valor: number, anterior: number, referencia: string): string |
 
 /** Área pequena leva uma casa decimal. */
 const casas = (v: number) => (v < 10 ? 1 : 0);
-const NOME_DA_OPERACAO = { plantio: 'plantio', pulverizacao: 'pulverização', adubacao: 'adubação', colheita: 'colheita' } as const;
+const NOME_DA_OPERACAO = { plantio: 'plantio', pulverizacao: 'pulverização', adubacao: 'adubação', colheita: 'colheita', preparo: 'preparo do solo' } as const;
+/** A operação de verdade da linha: `tipo` quando existe (preparo do solo vem só nele). */
+const tipoDe = (o: NonNullable<Dados['porOperacao']>[number]) => o.tipo ?? o.operacao;
 const juntar = (partes: string[]) => (partes.length <= 1 ? (partes[0] ?? '') : `${partes.slice(0, -1).join(', ')} e ${partes.at(-1)}`);
 
 /** Marcha lenta só vira frase quando leva pelo menos esta fatia do diesel (e uma quantidade que se note). */
@@ -112,10 +114,10 @@ export function escreverResumo(dados: Dados): string {
   }
 
   // Só fala de operação quando algum plano cobre parte da área; "sem plano" sozinho não diz nada.
-  const comPlano = (dados.porOperacao ?? []).filter((o) => o.operacao !== null);
+  const comPlano = (dados.porOperacao ?? []).filter((o) => tipoDe(o) !== null);
   if (comPlano.length > 0) {
-    const partes = comPlano.map((o) => `${numero(o.areaHa, casas(o.areaHa))} ha de ${NOME_DA_OPERACAO[o.operacao!]}`);
-    const semPlano = (dados.porOperacao ?? []).find((o) => o.operacao === null);
+    const partes = comPlano.map((o) => `${numero(o.areaHa, casas(o.areaHa))} ha de ${NOME_DA_OPERACAO[tipoDe(o)!]}`);
+    const semPlano = (dados.porOperacao ?? []).find((o) => tipoDe(o) === null);
     frases.push(`Pelos planos: ${juntar(partes)}${semPlano ? `; ${numero(semPlano.areaHa, casas(semPlano.areaHa))} ha de máquinas sem plano` : ''}.`);
   }
 

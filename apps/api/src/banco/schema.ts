@@ -250,7 +250,7 @@ export const planos = pgTable(
     /** Talhões e máquinas podem vir do provedor, por isso são listas de ids e não chaves estrangeiras. */
     talhaoIds: jsonb('talhao_ids').$type<string[]>().notNull(),
     maquinaIds: jsonb('maquina_ids').$type<string[]>().notNull(),
-    operacao: text('operacao', { enum: ['plantio', 'pulverizacao', 'adubacao', 'colheita'] }).notNull(),
+    operacao: text('operacao', { enum: ['plantio', 'pulverizacao', 'adubacao', 'colheita', 'preparo'] }).notNull(),
     cultura: text('cultura'),
     /** Nome técnico da cultura no cadastro da John Deere, quando foi escolhida da lista de lá. */
     culturaDeere: text('cultura_deere'),
@@ -259,6 +259,8 @@ export const planos = pgTable(
     espacamentoCm: doublePrecision('espacamento_cm'),
     produto: text('produto'),
     doseProduto: doublePrecision('dose_produto'),
+    /** Preparo do solo: profundidade de trabalho, em cm. */
+    profundidadeCm: doublePrecision('profundidade_cm'),
     /** AAAA-MM-DD no fuso da fazenda. */
     dataInicio: text('data_inicio').notNull(),
     recado: text('recado'),

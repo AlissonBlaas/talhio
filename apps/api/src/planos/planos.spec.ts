@@ -56,6 +56,17 @@ describe('PlanosService', () => {
     for (const p of [novo, antigo]) await modulo.get(PlanosRepository).apagar(ORG, p.id);
   });
 
+  it('preparo do solo: não pede cultura, guarda a profundidade, vira tarefa na escala e só aparece na lista para quem pede', async () => {
+    const dados = NovoPlanoSchema.parse({ talhaoIds: [talhaoIds[0]], operacao: 'preparo', profundidadeCm: 20, dataInicio: '2026-11-12', maquinaIds: ['m-8r410'] });
+    const plano = await service.criar(ORG, dados, AGORA);
+    expect(plano).toMatchObject({ operacao: 'preparo', profundidadeCm: 20, cultura: null });
+    expect(instrucoesDoPlano({ ...dados })).toBe('Preparo do solo. Profundidade 20 cm');
+    // App antigo (sem `comPreparo`) valida a operação com a lista fechada: não recebe o plano de preparo.
+    expect((await service.listar(ORG, false)).some((p) => p.id === plano.id)).toBe(false);
+    expect((await service.listar(ORG, true)).some((p) => p.id === plano.id)).toBe(true);
+    await modulo.get(PlanosRepository).apagar(ORG, plano.id);
+  });
+
   it('plantio exige cultura, variedade e taxa; as outras operações não', () => {
     const base = { talhaoIds: ['t'], dataInicio: '2026-11-10', maquinaIds: ['m'] };
     const semDados = NovoPlanoSchema.safeParse({ ...base, operacao: 'plantio' });

@@ -929,7 +929,7 @@ async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R
  * As formas das respostas seguem a documentação e ainda não foram conferidas no sandbox.
  */
 /** Tipo de trabalho do Work Planner para cada operação do Talhio (adubação e pulverização são "Application"). */
-const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest' } as const;
+const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest', preparo: 'dtiTillage' } as const;
 /** Item do cadastro da fazenda na John Deere: variedade, defensivo, fertilizante, mistura ou operador. */
 interface CadastroDeere {
   id?: string | number;
@@ -2885,6 +2885,11 @@ export class DeereProvedor implements ProvedorMaquinas {
       else if (taxa) insumos.push({ operationProduct: { inputUri: null, inputType: 'VARIETY', varietySelectionMode: 'EMBED_ALL' }, ...taxa });
       if (variedade) levados.push('variedade');
       if (taxa) levados.push('taxa de sementes');
+    }
+    // Preparo do solo: não leva cultura nem produto; a profundidade, se informada, vai como dado (como no exemplo da documentação).
+    if (plano.operacao === 'preparo' && plano.profundidadeCm && plano.profundidadeCm > 0) {
+      insumos.push({ operationPrescription: { fixedRate: { valueAsDouble: plano.profundidadeCm, unit: 'cm', vrDomainId: 'vrTillageDepthTarget' } } });
+      levados.push('profundidade');
     }
     const produto = plano.operacao === 'pulverizacao' || plano.operacao === 'adubacao' ? PRODUTO_DA_OPERACAO[plano.operacao] : null;
     if (produto && plano.produto?.trim()) {

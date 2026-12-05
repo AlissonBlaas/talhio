@@ -5,7 +5,7 @@ import { apiClient } from '@/shared/lib/apiClient';
 export const planosApi = {
   /** As culturas que o plano pode levar (cadastro da John Deere, ou a lista curta do Talhio). */
   culturas: async (): Promise<Culturas> => CulturasSchema.parse(await apiClient.get('/planos/culturas')),
-  listar: async (): Promise<Plano[]> => ListaPlanosSchema.parse(await apiClient.get('/planos')),
+  listar: async (): Promise<Plano[]> => ListaPlanosSchema.parse(await apiClient.get('/planos?comPreparo=1')),
   buscar: async (id: string): Promise<Plano> => PlanoSchema.parse(await apiClient.get(`/planos/${encodeURIComponent(id)}`)),
   /** Manda o plano para a John Deere (Work Planner). Repetir não cria plano em dobro. */
   enviar: async (id: string): Promise<Plano> => PlanoSchema.parse(await apiClient.post(`/planos/${encodeURIComponent(id)}/envio`, {})),

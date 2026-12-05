@@ -8,9 +8,9 @@ import { duracaoDesde, horaDoDia } from '@/shared/lib/format';
 
 export type Evento = { quando: string; texto: string; agora: boolean };
 
-const VERBO = { plantio: 'plantado', pulverizacao: 'pulverizado', adubacao: 'adubado', colheita: 'colhido' } as const;
-const FAZENDO = { plantio: 'Plantando', pulverizacao: 'Pulverizando', adubacao: 'Adubando', colheita: 'Colhendo' } as const;
-const NOME = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' } as const;
+const VERBO = { plantio: 'plantado', pulverizacao: 'pulverizado', adubacao: 'adubado', colheita: 'colhido', preparo: 'preparado' } as const;
+const FAZENDO = { plantio: 'Plantando', pulverizacao: 'Pulverizando', adubacao: 'Adubando', colheita: 'Colhendo', preparo: 'Preparando o solo' } as const;
+const NOME = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita', preparo: 'Preparo do solo' } as const;
 
 const velocidade = (maquina: Maquina) => (maquina.velocidadeKmH === null ? null : `${maquina.velocidadeKmH.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km/h`);
 

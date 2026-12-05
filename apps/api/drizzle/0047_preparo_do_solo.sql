@@ -1,0 +1,1 @@
+ALTER TABLE "planos" ADD COLUMN "profundidade_cm" double precision;

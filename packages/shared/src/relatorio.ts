@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { OperacaoDoPlanoSchema } from './planos';
 import { OperacaoSchema } from './talhoes';
 
 /**
@@ -31,6 +32,25 @@ const ComparadoSchema = z.object({ valor: z.number(), anterior: z.number() });
 
 /** Dia de referência de um relatório: AAAA-MM-DD. Sem ele, vale hoje. */
 export const DiaSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a data no formato AAAA-MM-DD.');
+
+/** Os campos de um plano em "planejado e realizado", sem a operação. */
+const CAMPOS_DO_ANDAMENTO = {
+  planoId: z.string(),
+  cultura: z.string().nullable(),
+  talhoes: z.array(z.string()),
+  dataInicio: z.string(),
+  planejadaHa: z.number(),
+  feitaHa: z.number().nullable(),
+  feitoPct: z.number().nullable(),
+  faltamHa: z.number().nullable(),
+  diasTrabalhados: z.number().int().nonnegative(),
+  /** Primeiro e último dia com passada das máquinas do plano nos talhões dele. */
+  primeiroDia: z.string().nullable(),
+  ultimoDia: z.string().nullable(),
+  /** Hectares novos por dia trabalhado, em média. */
+  ritmoDiarioHa: z.number().nullable(),
+  previsaoDeTermino: z.string().nullable(),
+};
 
 export const RelatorioSchema = z.object({
   periodo: PeriodoSchema,
@@ -132,6 +152,11 @@ export const RelatorioSchema = z.object({
     .array(
       z.object({
         operacao: OperacaoSchema.nullable(),
+        /**
+         * A operação de verdade do plano. Existe porque `operacao` é lista fechada em app antigo: operação nova
+         * (preparo do solo) vem com `operacao` nula e o valor aqui. Ausente em API antiga: vale `operacao`.
+         */
+        tipo: OperacaoDoPlanoSchema.nullable().optional(),
         areaHa: z.number().nonnegative(),
         /** Diesel das máquinas nos dias dessa operação. Nulo se algum desses dias ficou sem leitura de combustível. */
         litros: z.number().nullable().default(null),
@@ -242,28 +267,9 @@ export const RelatorioSchema = z.object({
    * (não começou, ou falta a largura do implemento): não é zero. `previsaoDeTermino` só existe no período que inclui
    * hoje: é a conta do que falta dividido pelo ritmo médio dos dias trabalhados, supondo trabalho todo dia.
    */
-  andamentoDosPlanos: z
-    .array(
-      z.object({
-        planoId: z.string(),
-        operacao: z.enum(['plantio', 'pulverizacao', 'adubacao', 'colheita']),
-        cultura: z.string().nullable(),
-        talhoes: z.array(z.string()),
-        dataInicio: z.string(),
-        planejadaHa: z.number(),
-        feitaHa: z.number().nullable(),
-        feitoPct: z.number().nullable(),
-        faltamHa: z.number().nullable(),
-        diasTrabalhados: z.number().int().nonnegative(),
-        /** Primeiro e último dia com passada das máquinas do plano nos talhões dele. */
-        primeiroDia: z.string().nullable(),
-        ultimoDia: z.string().nullable(),
-        /** Hectares novos por dia trabalhado, em média. */
-        ritmoDiarioHa: z.number().nullable(),
-        previsaoDeTermino: z.string().nullable(),
-      }),
-    )
-    .default([]),
+  andamentoDosPlanos: z.array(z.object({ ...CAMPOS_DO_ANDAMENTO, operacao: z.enum(['plantio', 'pulverizacao', 'adubacao', 'colheita']) })).default([]),
+  /** O mesmo, para os planos de preparo do solo: campo à parte porque app antigo valida a operação com a lista fechada. */
+  andamentoDoPreparo: z.array(z.object({ ...CAMPOS_DO_ANDAMENTO, operacao: z.literal('preparo') })).default([]),
   /** Dias de máquina com trabalho que ficaram fora de `porOperador`: sem ninguém escalado, ou com mais de um operador no dia. */
   foraDosOperadores: z.object({ diasSemEscala: z.number().int().nonnegative(), diasDivididos: z.number().int().nonnegative() }).default({ diasSemEscala: 0, diasDivididos: 0 }),
 });

@@ -1,7 +1,7 @@
 import type { Relatorio } from '@talhio/shared';
 
 type Destaque = Relatorio['destaques'][number];
-type Dados = Pick<Relatorio, 'indicadores' | 'porMaquina' | 'porTurno' | 'coberturaDosTalhoes' | 'andamentoDosPlanos'>;
+type Dados = Pick<Relatorio, 'indicadores' | 'porMaquina' | 'porTurno' | 'coberturaDosTalhoes' | 'andamentoDosPlanos'> & Partial<Pick<Relatorio, 'andamentoDoPreparo'>>;
 
 /** No máximo este tanto de destaques por relatório: mais que isso ninguém lê. */
 const MAXIMO = 3;
@@ -19,7 +19,7 @@ const VARIACAO_PCT = 15;
 const numero = (valor: number, casas = 0) => valor.toLocaleString('pt-BR', { maximumFractionDigits: casas });
 const reais = (valor: number) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const dataCurta = (dia: string) => new Date(`${dia}T12:00:00Z`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const OPERACAO = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' } as const;
+const OPERACAO = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita', preparo: 'Preparo do solo' } as const;
 const TURNO = { manha: 'de manhã', tarde: 'à tarde', noite: 'à noite' } as const;
 
 /**
@@ -62,7 +62,7 @@ export function escolherDestaques(r: Dados): Destaque[] {
     lista.push({ tipo: 'consumo', tom: doConsumo > 0 ? 'atencao' : 'bom', texto: `Consumo: ${numero(consumoLPorHa.valor!, 1)} L por hectare, ${Math.abs(doConsumo)}% a ${doConsumo > 0 ? 'mais' : 'menos'} que no período anterior (${numero(consumoLPorHa.anterior!, 1)}).` });
   }
 
-  const plano = [...r.andamentoDosPlanos].filter((p) => p.previsaoDeTermino !== null && p.feitoPct !== null && p.faltamHa !== null).sort((a, b) => b.faltamHa! - a.faltamHa!)[0];
+  const plano = [...r.andamentoDosPlanos, ...(r.andamentoDoPreparo ?? [])].filter((p) => p.previsaoDeTermino !== null && p.feitoPct !== null && p.faltamHa !== null).sort((a, b) => b.faltamHa! - a.faltamHa!)[0];
   if (plano) {
     lista.push({ tipo: 'plano', tom: 'info', texto: `${OPERACAO[plano.operacao]} em ${plano.talhoes.join(', ')}: ${numero(plano.feitoPct!)}% feito, faltam ${numero(plano.faltamHa!, 1)} ha. Nesse ritmo, trabalhando todo dia, termina em ${dataCurta(plano.previsaoDeTermino!)}.` });
   }

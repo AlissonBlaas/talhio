@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import type { Relatorio } from '@talhio/shared';
+import { NOME_DA_OPERACAO_DO_PLANO, type Relatorio } from '@talhio/shared';
 import PDFDocument from 'pdfkit';
 import { FUSO } from '../shared/dia.js';
 
@@ -458,10 +458,11 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   }
 
   // Planejado contra realizado, por plano.
-  if (r.andamentoDosPlanos.length > 0) {
+  const planosDoRelatorio = [...r.andamentoDosPlanos, ...(r.andamentoDoPreparo ?? [])].sort((a, b) => b.dataInicio.localeCompare(a.dataInicio));
+  if (planosDoRelatorio.length > 0) {
     y += 4;
     titulo('Planejado e realizado');
-    const OPERACAO = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' } as const;
+    const OPERACAO = NOME_DA_OPERACAO_DO_PLANO;
     const diaCurto = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
     const colP = [
       { nome: 'Plano', x: 0, w: 190, alinha: 'left' as const },
@@ -471,11 +472,11 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
       { nome: 'ha/dia', x: 380, w: 50, alinha: 'right' as const },
       { nome: 'Previsão', x: 430, w: largura - 430, alinha: 'right' as const },
     ];
-    cabe(24 + r.andamentoDosPlanos.length * 18 + 40);
+    cabe(24 + planosDoRelatorio.length * 18 + 40);
     doc.roundedRect(M, y, largura, 20, 10).fill(COR.mata);
     colP.forEach((c) => doc.font('rotulo').fontSize(9).fillColor(COR.algodao).text(c.nome, M + c.x + (c.alinha === 'left' ? 12 : 0), y + 6, { width: c.w - (c.alinha === 'left' ? 12 : 10), align: c.alinha, lineBreak: false }));
     y += 24;
-    r.andamentoDosPlanos.forEach((p, i) => {
+    planosDoRelatorio.forEach((p, i) => {
       if (i % 2 === 0) doc.roundedRect(M, y - 2, largura, 18, 9).fill(COR.papel);
       [
         `${OPERACAO[p.operacao]} · ${p.talhoes.join(', ')}`,
@@ -587,13 +588,13 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   }
 
   // Hectares por operação, a partir dos planos salvos.
-  const nomeDaOperacao = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' } as const;
+  const nomeDaOperacao = NOME_DA_OPERACAO_DO_PLANO;
   if (r.porOperacao.length > 0) {
     titulo('Hectares por operação');
     const maiorOp = Math.max(1, ...r.porOperacao.map((o) => o.areaHa));
     r.porOperacao.forEach((o) => {
       cabe(22);
-      doc.font('semi').fontSize(10).fillColor(COR.tinta).text(o.operacao ? nomeDaOperacao[o.operacao] : 'Máquinas sem plano', M, y + 2, { width: colunaNome - 8, lineBreak: false });
+      doc.font('semi').fontSize(10).fillColor(COR.tinta).text((o.tipo ?? o.operacao) ? nomeDaOperacao[(o.tipo ?? o.operacao)!] : 'Máquinas sem plano', M, y + 2, { width: colunaNome - 8, lineBreak: false });
       doc.roundedRect(M + colunaNome, y + 1, trilho, 11, 5.5).fill(COR.giz);
       if (o.areaHa > 0) doc.roundedRect(M + colunaNome, y + 1, Math.max(11, (o.areaHa / maiorOp) * trilho), 11, 5.5).fill(o.operacao ? COR.folha : COR.giz);
       doc.font('semi').fontSize(10).fillColor(COR.tinta).text(ha(o.areaHa), M + colunaNome + trilho + 10, y + 2, { width: colunaValor, align: 'right', lineBreak: false });

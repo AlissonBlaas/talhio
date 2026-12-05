@@ -1,11 +1,10 @@
-import type { Relatorio } from '@talhio/shared';
+import { NOME_DA_OPERACAO_DO_PLANO as OPERACAO, type Relatorio } from '@talhio/shared';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BarraAnimada, Surgir } from '@/shared/components/animacoes';
 import { hectares } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
 
-const OPERACAO = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita' } as const;
 const dia = (data: string) => new Date(`${data}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '');
 
 /**
@@ -13,7 +12,8 @@ const dia = (data: string) => new Date(`${data}T12:00:00`).toLocaleDateString('p
  * de término quando o servidor a calcula. Sem plano no período, não desenha.
  */
 export function CartaoPlanos({ relatorio }: { relatorio: Relatorio }) {
-  const planos = relatorio.andamentoDosPlanos;
+  // Os planos de preparo do solo vêm em campo à parte (app antigo valida a operação com a lista fechada).
+  const planos = [...relatorio.andamentoDosPlanos, ...(relatorio.andamentoDoPreparo ?? [])].sort((a, b) => b.dataInicio.localeCompare(a.dataInicio));
   if (planos.length === 0) return null;
   return (
     <Surgir ordem={10} style={styles.cartao}>

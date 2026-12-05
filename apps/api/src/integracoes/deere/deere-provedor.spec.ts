@@ -738,6 +738,22 @@ describe('DeereProvedor: escrita', () => {
       expect(fechado.registros.filter((l) => l.includes('culturas (Crop Types)'))).toHaveLength(1);
     });
 
+    it('preparo do solo: vai como dtiTillage, sem cultura, com a profundidade em cm; recusado, tenta sem a profundidade', async () => {
+      const { provedor, envios } = redeDePlanos();
+      const preparo = { ...plano, operacao: 'preparo' as const, cultura: '', profundidadeCm: 20 };
+      expect(await provedor.enviarPlano('org', preparo, ERID)).toMatchObject({ comMaquinas: true, comInsumos: true, aviso: null });
+      expect(envios[0].workType).toEqual({ representationDomainId: 'dtOperationClass', instanceDomainId: 'dtiTillage' });
+      expect(envios[0].operations[0]).toEqual({ operationType: envios[0].workType, operationInputs: [{ operationPrescription: { fixedRate: { valueAsDouble: 20, unit: 'cm', vrDomainId: 'vrTillageDepthTarget' } } }] });
+      await provedor.enviarPlano('org', { ...preparo, profundidadeCm: undefined }, ERID);
+      expect(envios[1].operations[0].operationInputs).toEqual([]);
+
+      const recusado = redeDePlanos([400]);
+      const r = await recusado.provedor.enviarPlano('org', preparo, ERID);
+      expect(r.aviso).toBe('A John Deere não aceitou como dado do plano: profundidade. Ficou tudo por extenso nas instruções.');
+      expect(recusado.envios[1].operations[0].operationInputs).toEqual([]);
+      expect(recusado.envios[1].workPlanAssignments).toHaveLength(1);
+    });
+
     it('a cultura escolhida da lista vai pelo nome técnico dela, não pela tabela do Talhio', async () => {
       const { provedor, envios } = redeDePlanos();
       await provedor.enviarPlano('org', { ...plano, culturaDeere: 'SOJA_DE_LA' }, ERID);

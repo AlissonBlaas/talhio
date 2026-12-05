@@ -115,6 +115,10 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
                 </>
               ) : null}
 
+              {form.operacao === 'preparo' ? (
+                <Campo rotulo="Profundidade de trabalho" sufixo="cm" value={form.textos.profundidadeCm} onChangeText={(v) => form.escrever('profundidadeCm', v)} placeholder="20" keyboardType="decimal-pad" maxLength={5} />
+              ) : null}
+
               {produto ? (
                 <View style={styles.dupla}>
                   <Campo rotulo={produto.rotulo} value={form.textos.produto} onChangeText={(v) => form.escrever('produto', v)} placeholder={produto.exemplo} maxLength={60} autoCapitalize="none" />

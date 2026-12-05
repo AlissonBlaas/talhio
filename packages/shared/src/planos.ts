@@ -14,12 +14,23 @@ const numero = (max: number) => z.number().positive().max(max).nullable().defaul
 export const EnvioDoPlanoSchema = z.enum(['aguardando-liberacao', 'na-fila', 'recebido']);
 export type EnvioDoPlano = z.infer<typeof EnvioDoPlanoSchema>;
 
+/**
+ * As operações de um PLANO: as quatro de sempre mais o preparo do solo (05/12/2026; no Work Planner da John Deere,
+ * "Preparo do Solo", `dtiTillage`). É uma lista À PARTE de `OperacaoSchema` de propósito: talhões, mapa e painel
+ * continuam com as quatro, e app antigo valida a operação com a lista fechada antiga. Por isso plano de preparo só é
+ * entregue a quem pede (`GET /planos?comPreparo=1`) e, no relatório, aparece em campos novos e opcionais
+ * (`porOperacao[].tipo`, `andamentoDoPreparo`). NÃO acrescentar valor a `OperacaoSchema`.
+ */
+export const OperacaoDoPlanoSchema = z.enum([...OperacaoSchema.options, 'preparo']);
+export type OperacaoDoPlano = z.infer<typeof OperacaoDoPlanoSchema>;
+export const NOME_DA_OPERACAO_DO_PLANO: Record<OperacaoDoPlano, string> = { plantio: 'Plantio', pulverizacao: 'Pulverização', adubacao: 'Adubação', colheita: 'Colheita', preparo: 'Preparo do solo' };
+
 /** Plano de trabalho: o que fazer, em quais talhões, com quais máquinas e a partir de quando. */
 export const NovoPlanoSchema = z
   .object({
     /** O primeiro é o talhão principal; os demais recebem o mesmo plano. */
     talhaoIds: z.array(z.string().min(1).max(100)).min(1, 'Escolha o talhão').max(20),
-    operacao: OperacaoSchema,
+    operacao: OperacaoDoPlanoSchema,
     cultura: texto(40),
     /** Nome técnico da cultura no cadastro da John Deere (de `GET /planos/culturas`). Sem ele, vale o nome escrito. */
     culturaDeere: texto(60),
@@ -30,6 +41,8 @@ export const NovoPlanoSchema = z
     produto: texto(60),
     /** kg/ha (adubo) ou L/ha (pulverização). */
     doseProduto: numero(100_000),
+    /** Profundidade de trabalho do preparo do solo, em cm. Opcional. */
+    profundidadeCm: numero(100),
     dataInicio: DiaSchema,
     recado: texto(300),
     maquinaIds: z.array(z.string().min(1).max(100)).min(1, 'Escolha pelo menos uma máquina').max(30),
@@ -45,7 +58,7 @@ export type NovoPlano = z.input<typeof NovoPlanoSchema>;
 export const PlanoSchema = z.object({
   id: z.string().min(1),
   talhoes: z.array(z.object({ id: z.string(), nome: z.string() })),
-  operacao: OperacaoSchema,
+  operacao: OperacaoDoPlanoSchema,
   cultura: z.string().nullable(),
   culturaDeere: z.string().nullable().optional(),
   variedade: z.string().nullable(),
@@ -53,6 +66,7 @@ export const PlanoSchema = z.object({
   espacamentoCm: z.number().nullable(),
   produto: z.string().nullable(),
   doseProduto: z.number().nullable(),
+  profundidadeCm: z.number().nullable().optional(),
   dataInicio: DiaSchema,
   recado: z.string().nullable(),
   maquinas: z.array(z.object({ id: z.string(), nome: z.string(), envio: EnvioDoPlanoSchema })),

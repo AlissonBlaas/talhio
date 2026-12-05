@@ -10,9 +10,10 @@ export class PlanosController {
   constructor(@Inject(PlanosService) private readonly planos: PlanosService) {}
 
   /** Os planos mais recentes da fazenda. */
+  /** `?comPreparo=1`: quem conhece o preparo do solo pede; sem isso (app antigo) esses planos ficam de fora. */
   @Get()
-  listar(@OrgAtual() orgId: string): Promise<Plano[]> {
-    return this.planos.listar(orgId);
+  listar(@OrgAtual() orgId: string, @Query('comPreparo') comPreparo?: string): Promise<Plano[]> {
+    return this.planos.listar(orgId, comPreparo === '1');
   }
 
   /** Antes de `:id`, para o nome não ser lido como id de plano. */

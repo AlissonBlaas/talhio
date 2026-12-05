@@ -1,26 +1,29 @@
-import { emojiDaMaquina, emojiDaOperacao, type Maquina, type Operacao, type Plano, type TipoMaquina, type Turno } from '@talhio/shared';
+import { emojiDaMaquina, emojiDaOperacao, NOME_DA_OPERACAO_DO_PLANO, type Maquina, type OperacaoDoPlano, type Plano, type TipoMaquina, type Turno } from '@talhio/shared';
 
 import { rotuloDoTurno } from '@/features/escala';
 
 import { horaDoDia, siglaTalhao } from '@/shared/lib/format';
 
-export const OPERACOES: { valor: Operacao; rotulo: string; nome: string }[] = [
-  { valor: 'plantio', rotulo: 'Plantio', nome: 'Plantio' },
-  { valor: 'pulverizacao', rotulo: 'Pulverizar', nome: 'Pulverização' },
-  { valor: 'adubacao', rotulo: 'Adubar', nome: 'Adubação' },
-  { valor: 'colheita', rotulo: 'Colher', nome: 'Colheita' },
+/** Na ordem da safra: preparar o solo, plantar, tratar, colher. `rotulo` é o texto curto do seletor. */
+export const OPERACOES: { valor: OperacaoDoPlano; rotulo: string }[] = [
+  { valor: 'preparo', rotulo: 'Preparo' },
+  { valor: 'plantio', rotulo: 'Plantio' },
+  { valor: 'pulverizacao', rotulo: 'Pulverizar' },
+  { valor: 'adubacao', rotulo: 'Adubar' },
+  { valor: 'colheita', rotulo: 'Colher' },
 ];
-export const nomeDaOperacao = (operacao: Operacao) => OPERACOES.find((o) => o.valor === operacao)!.nome;
+export const nomeDaOperacao = (operacao: OperacaoDoPlano) => NOME_DA_OPERACAO_DO_PLANO[operacao];
 
 /** Que tipo de máquina faz cada operação. */
-export const MAQUINA_DA_OPERACAO: Record<Operacao, TipoMaquina> = { plantio: 'trator', adubacao: 'trator', pulverizacao: 'pulverizador', colheita: 'colheitadeira' };
+export const MAQUINA_DA_OPERACAO: Record<OperacaoDoPlano, TipoMaquina> = { preparo: 'trator', plantio: 'trator', adubacao: 'trator', pulverizacao: 'pulverizador', colheita: 'colheitadeira' };
 
-/** O produto e a unidade da dose mudam com a operação. Colheita não tem produto. */
-export const PRODUTO: Record<Operacao, { rotulo: string; exemplo: string; unidade: string } | null> = {
+/** O produto e a unidade da dose mudam com a operação. Colheita e preparo do solo não têm produto. */
+export const PRODUTO: Record<OperacaoDoPlano, { rotulo: string; exemplo: string; unidade: string } | null> = {
   plantio: { rotulo: 'Adubo', exemplo: 'Ex.: 08-28-16', unidade: 'kg/ha' },
   adubacao: { rotulo: 'Adubo', exemplo: 'Ex.: ureia', unidade: 'kg/ha' },
   pulverizacao: { rotulo: 'Produto', exemplo: 'Ex.: nome do defensivo', unidade: 'L/ha' },
   colheita: null,
+  preparo: null,
 };
 
 /** "65.000" ou "2,5" (como se digita no Brasil) -> número. Vazio ou inválido -> nulo. */
@@ -65,6 +68,7 @@ export function resumoDoPlano(plano: Plano): string {
   const partes = [`${nomeDaOperacao(plano.operacao)}${plano.cultura ? ` de ${plano.cultura.toLowerCase()}` : ''}`];
   if (plano.variedade) partes.push(plano.variedade);
   if (plano.sementesPorHa) partes.push(`${plano.sementesPorHa.toLocaleString('pt-BR')} sementes/ha`);
+  if (plano.profundidadeCm) partes.push(`${plano.profundidadeCm.toLocaleString('pt-BR')} cm de profundidade`);
   if (plano.produto) partes.push(plano.doseProduto ? `${plano.produto} ${plano.doseProduto.toLocaleString('pt-BR')} ${PRODUTO[plano.operacao]?.unidade ?? ''}`.trim() : plano.produto);
   return partes.join(' · ');
 }

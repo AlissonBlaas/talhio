@@ -1081,6 +1081,22 @@ Backend (`apps/api/src`)
   conferido). A organização 599909 tinha 0 variedades, 0 planos e 1 operador em 05/12. NÃO testado: a lista real
   (403), o nome em português (`Accept-Language: pt-BR`) e a tela num aparelho.
 
+- Preparo do solo e aviso do monitor (05/12). (1) O plano ganhou a operação `preparo` (no Work Planner, "Preparo do Solo",
+  `dtiTillage`): não leva cultura nem produto; `profundidadeCm` (opcional, coluna `planos.profundidade_cm`, migração
+  0047) vai como `fixedRate` em `cm` / `vrTillageDepthTarget`. É `OperacaoDoPlanoSchema` (`packages/shared/planos.ts`),
+  À PARTE de `OperacaoSchema`: talhões, mapa e painel seguem com as quatro, e app antigo valida a operação com a lista
+  fechada. Por isso: `GET /v1/planos` só entrega plano de preparo com `?comPreparo=1`; no relatório ele vem em
+  `porOperacao[].tipo` (com `operacao` nula) e em `andamentoDoPreparo` (campo novo, mesmos campos de
+  `andamentoDosPlanos`); PDF, resumo, destaques e os cartões do app e da web juntam os dois. NUNCA acrescentar valor a
+  `OperacaoSchema`. No mapa, a passada do trator continua pintada como plantio (a operação do mapa vem do tipo da
+  máquina, não do plano). No app, o seletor do plano tem cinco opções, na ordem da safra, e o campo "Profundidade de
+  trabalho". (2) `avisoDoMonitor()` (`packages/shared/planos.ts`): a John Deere avisa no Work Planner que a partir de
+  01/02/2027 só monitor com software 25.4 ou mais novo recebe plano à distância; o texto aparece no `EnvioAoMonitor` do
+  app e no Início da web (`AvisoDoMonitor`, só administrador, "Entendi" guarda no navegador). O Talhio não lê a versão
+  do monitor. (3) Visto na tela do Work Planner da Mangueira: "Envio Automático: Desabilitado" e botão "Enviar para
+  Equipamento" à parte; plano criado pela API fica em "Planejado" e só desce ao trator quando alguém envia. O preparo
+  NÃO foi testado contra a John Deere real nem visto num aparelho.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o
