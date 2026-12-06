@@ -43,7 +43,7 @@ function Escala({ plano }: { plano: Plano }) {
             {tarefaDoPlano(plano)} · {plano.talhoes.map((t) => t.nome).join(', ')}
           </Text>
           <Text style={styles.planoDetalhe}>
-            Começa {quandoComeca(plano.dataInicio)} · {plano.maquinas.map((m) => m.nome).join(' e ')}
+            {quandoComeca(plano.dataInicio)} · {plano.maquinas.map((m) => m.nome).join(' e ')}
           </Text>
           <EnvioAoMonitor plano={plano} />
         </View>

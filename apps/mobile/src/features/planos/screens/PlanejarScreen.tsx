@@ -1,4 +1,5 @@
 import type { Maquina, Talhao } from '@talhio/shared';
+import { useMemo } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,9 +8,12 @@ import { useLinhasDoTalhao } from '@/features/linhas';
 import { useMaquinas } from '@/features/maquinas';
 import { MapaDoTalhao, useTalhoes } from '@/features/talhoes';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
+import { AutocompletarVarios, type OpcaoDeBusca } from '@/shared/components/Autocompletar';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
+import { CampoDeData } from '@/shared/components/CampoDeData';
 import { Icone } from '@/shared/components/Icone';
 import { Opcoes } from '@/shared/components/Opcoes';
+import { diaIso, somarDias } from '@/shared/lib/calendario';
 import { hectares, siglaTalhao } from '@/shared/lib/format';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
@@ -20,9 +24,16 @@ import { PlanoSalvo } from '../components/PlanoSalvo';
 import { SeletorDeOperacao } from '../components/SeletorDeOperacao';
 import { useCriarPlano } from '../hooks/useCriarPlano';
 import { useFormularioDoPlano } from '../hooks/useFormularioDoPlano';
-import { nomeDaOperacao, PRODUTO, proximosDias } from '../textos';
+import { nomeDaOperacao, PRODUTO } from '../textos';
 
-const DIAS = proximosDias();
+/** Até quantos talhões a escolha é um botão por talhão; acima disso vira uma linha que abre a lista com busca. */
+const TALHOES_EM_BOTOES = 6;
+const TEXTOS_DOS_TALHOES = { titulo: 'Outros talhões do plano', buscar: 'Buscar talhão', escolher: 'Só neste talhão', varios: 'talhões' };
+/** O plano pode começar até 90 dias atrás (o que o relatório acompanha) e até um ano à frente. */
+const LIMITES_DA_DATA = (() => {
+  const hoje = diaIso(new Date());
+  return { hoje, minimo: somarDias(hoje, -90), maximo: somarDias(hoje, 365) };
+})();
 
 export function PlanejarScreen() {
   const { talhaoId } = useLocalSearchParams<{ talhaoId: string }>();
@@ -49,6 +60,8 @@ export function PlanejarScreen() {
 function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talhao[]; maquinas: Maquina[] }) {
   const { top, bottom } = useSafeAreaInsets();
   const form = useFormularioDoPlano(talhao.id, maquinas, [talhao, ...outros]);
+  // O MESMO objeto enquanto a lista não muda: a folha de busca não refaz o filtro à toa.
+  const opcoesDeTalhao = useMemo<OpcaoDeBusca[]>(() => outros.map((t) => ({ chave: t.id, rotulo: t.nome, outrosNomes: t.grupo ? [t.grupo] : undefined, detalhe: hectares(t.areaHa) })), [outros]);
   const linhas = useLinhasDoTalhao(talhao);
   const { criar, salvando, salvo, erro, recomecar } = useCriarPlano();
   const produto = PRODUTO[form.operacao];
@@ -126,9 +139,8 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
                 </View>
               ) : null}
 
-              <Grupo rotulo="Data de início *">
-                <Opcoes opcoes={DIAS} valor={form.dataInicio} aoEscolher={form.setDataInicio} />
-              </Grupo>
+              <CampoDeData rotulo="Data de início *" titulo="Quando o plano começa" valor={form.dataInicio} aoEscolher={form.setDataInicio} minimo={LIMITES_DA_DATA.minimo} maximo={LIMITES_DA_DATA.maximo} />
+              {form.dataInicio < LIMITES_DA_DATA.hoje ? <Text style={styles.dica}>Plano com início no passado: os dias já trabalhados desde essa data entram na conta do plano.</Text> : null}
 
               <Campo rotulo="Recado para o operador" variant="recado" value={form.textos.recado} onChangeText={(v) => form.escrever('recado', v)} placeholder="Ex.: começar pela cabeceira perto da estrada" maxLength={300} />
             </View>
@@ -156,7 +168,12 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
             {outros.length > 0 ? (
               <View style={styles.secao}>
                 <Text style={styles.tituloSecao}>Aplicar o mesmo plano também em</Text>
-                <Opcoes opcoes={outros.map((t) => ({ valor: t.id, rotulo: siglaTalhao(t.nome) }))} marcadas={form.outrosTalhoes} aoEscolher={form.alternarTalhao} />
+                {outros.length > TALHOES_EM_BOTOES ? (
+                  // Fazenda com muitos talhões: uma linha que abre a lista com busca, em vez de um botão por talhão.
+                  <AutocompletarVarios rotulo="" marcadas={form.outrosTalhoes} opcoes={opcoesDeTalhao} aoAlternar={form.alternarTalhao} textos={TEXTOS_DOS_TALHOES} />
+                ) : (
+                  <Opcoes opcoes={outros.map((t) => ({ valor: t.id, rotulo: siglaTalhao(t.nome) }))} marcadas={form.outrosTalhoes} aoEscolher={form.alternarTalhao} />
+                )}
                 {form.rota ? (
                   <Text style={styles.dica}>
                     Ordem com menos deslocamento: {form.rota.nomes.join(' → ')}. São {(form.rota.metros / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km em linha reta entre os centros dos talhões (não considera estrada nem porteira). O plano é salvo nessa ordem.

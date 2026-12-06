@@ -73,11 +73,10 @@ export function resumoDoPlano(plano: Plano): string {
   return partes.join(' · ');
 }
 
-/** "Começa em 12 de novembro · 2 talhões". */
+/** "Começa quinta-feira, 12 de novembro · 2 talhões". */
 export function quandoEOnde(plano: Plano): string {
-  const data = new Date(`${plano.dataInicio}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
   const n = plano.talhoes.length;
-  return `Começa em ${data} · ${n === 1 ? plano.talhoes[0]!.nome : `${n} talhões`}`;
+  return `${quandoComeca(plano.dataInicio)} · ${n === 1 ? plano.talhoes[0]!.nome : `${n} talhões`}`;
 }
 
 /** "Plantio de milho", "Pulverização"... É a tarefa que vai para a escala. */
@@ -85,12 +84,17 @@ export function tarefaDoPlano(plano: Pick<Plano, 'operacao' | 'cultura'>): strin
   return `${nomeDaOperacao(plano.operacao)}${plano.cultura ? ` de ${plano.cultura.toLowerCase()}` : ''}`;
 }
 
-/** "hoje", "amanhã" ou "quinta-feira, 12 de novembro". */
+/**
+ * "Começa hoje", "Começa amanhã", "Começa quinta-feira, 12 de novembro" ou, para data que já passou (o plano pode
+ * ser criado depois de o serviço começar), "Começou em 3 de novembro".
+ */
 export function quandoComeca(dataInicio: string, hoje = new Date()): string {
-  const [hojeDia, amanha] = proximosDias(2, hoje).map((d) => d.valor);
-  if (dataInicio === hojeDia) return 'hoje';
-  if (dataInicio === amanha) return 'amanhã';
-  return new Date(`${dataInicio}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const [hojeDia, amanha] = proximosDias(2, hoje).map((d) => d.valor) as [string, string];
+  if (dataInicio === hojeDia) return 'Começa hoje';
+  if (dataInicio === amanha) return 'Começa amanhã';
+  const data = new Date(`${dataInicio}T12:00:00`);
+  if (dataInicio < hojeDia) return `Começou em ${data.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}`;
+  return `Começa ${data.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}`;
 }
 
 /** A mensagem da escala do plano, pronta para o grupo da equipe no WhatsApp. */
@@ -102,5 +106,5 @@ export function mensagemDaEscala(plano: Plano, linhas: { maquinaNome: string; im
     return `👤 *${l.operador.trim() || '[OPERADOR]'}*: ${emojiDaMaquina(l.maquinaNome)} ${maquina}${turno}`;
   });
   const dados = resumoDoPlano(plano).split(' · ').slice(1).join(' · ');
-  return [`${emojiDaOperacao(plano.operacao)} *${tarefaDoPlano(plano)}*`, `📍 ${talhoes}`, `📅 Começa ${quandoComeca(plano.dataInicio)}`, ...(dados ? [dados] : []), '', ...equipe, ...(plano.recado ? ['', `💬 Recado: ${plano.recado}`] : [])].join('\n');
+  return [`${emojiDaOperacao(plano.operacao)} *${tarefaDoPlano(plano)}*`, `📍 ${talhoes}`, `📅 ${quandoComeca(plano.dataInicio)}`, ...(dados ? [dados] : []), '', ...equipe, ...(plano.recado ? ['', `💬 Recado: ${plano.recado}`] : [])].join('\n');
 }

@@ -146,20 +146,112 @@ function Folha({ valor, escolhida, opcoes, estado, aoTentarDeNovo, textos, aoEsc
   );
 }
 
-const Item = memo(function Item({ opcao, escolhido, aoTocar }: { opcao: OpcaoDeBusca; escolhido: boolean; aoTocar: (opcao: OpcaoDeBusca) => void }) {
+type PropsDeVarios = {
+  rotulo: string;
+  /** As chaves dos itens marcados. */
+  marcadas: string[];
+  opcoes: OpcaoDeBusca[];
+  /** Marca ou desmarca um item. */
+  aoAlternar: (chave: string) => void;
+  /** `escolher` aparece na linha quando nada está marcado; `varios` diz o que são os itens ("talhões"). */
+  textos: { titulo: string; buscar: string; escolher: string; varios: string };
+};
+
+/**
+ * O mesmo campo de busca, para marcar VÁRIOS itens: na tela é uma linha com o resumo do que está marcado; a folha
+ * tem a busca e a lista, cada toque marca ou desmarca e ela só fecha em "Concluir". Os marcados aparecem primeiro.
+ */
+export const AutocompletarVarios = memo(function AutocompletarVarios({ rotulo, marcadas, opcoes, aoAlternar, textos }: PropsDeVarios) {
+  const [aberto, setAberto] = useState(false);
+  const nomes = useMemo(() => opcoes.filter((o) => marcadas.includes(o.chave)).map((o) => o.rotulo), [opcoes, marcadas]);
+  const resumo = nomes.length === 0 ? null : nomes.length <= 2 ? nomes.join(', ') : `${nomes.length} ${textos.varios}: ${nomes.slice(0, 2).join(', ')} e mais ${nomes.length - 2}`;
   return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ checked: escolhido }} onPress={() => aoTocar(opcao)} style={styles.item}>
+    <View style={styles.campoSolto}>
+      {rotulo ? <Text style={styles.rotulo}>{rotulo}</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${rotulo || textos.titulo}: ${resumo ?? textos.escolher}. Toque para escolher`} onPress={() => setAberto(true)} style={styles.entrada}>
+        <Text style={[styles.valor, resumo ? null : styles.semValor]} numberOfLines={1}>
+          {resumo ?? textos.escolher}
+        </Text>
+        <View style={styles.seta}>
+          <Icone nome="voltar" cor={cores.textoSuave} tamanho={18} espessura={2.2} />
+        </View>
+      </Pressable>
+      <Modal visible={aberto} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAberto(false)}>
+        {aberto ? <FolhaDeVarios marcadas={marcadas} opcoes={opcoes} aoAlternar={aoAlternar} textos={textos} aoFechar={() => setAberto(false)} /> : null}
+      </Modal>
+    </View>
+  );
+});
+
+function FolhaDeVarios({ marcadas, opcoes, aoAlternar, textos, aoFechar }: Omit<PropsDeVarios, 'rotulo'> & { aoFechar: () => void }) {
+  const margens = useSafeAreaInsets();
+  const [busca, setBusca] = useState('');
+  const procurado = useDeferredValue(busca);
+  // A ordem é fixada ao abrir (os já marcados primeiro): marcar um item não o faz pular de lugar debaixo do dedo.
+  const [ordenadas] = useState(() => [...opcoes].sort((a, b) => Number(marcadas.includes(b.chave)) - Number(marcadas.includes(a.chave))));
+  const visiveis = useMemo(() => filtrarPorTexto(ordenadas, procurado, (o) => [o.rotulo, ...(o.outrosNomes ?? [])], LIMITE), [ordenadas, procurado]);
+  const haMais = !procurado.trim() && ordenadas.length > visiveis.length;
+  const alternar = useCallback((opcao: OpcaoDeBusca) => aoAlternar(opcao.chave), [aoAlternar]);
+  const desenhar = useCallback(({ item }: { item: OpcaoDeBusca }) => <Item opcao={item} escolhido={marcadas.includes(item.chave)} aoTocar={alternar} variosMarcaveis />, [marcadas, alternar]);
+
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.folha, { paddingBottom: Math.max(margens.bottom, 16) }]}>
+      <View style={styles.topo}>
+        <Text style={styles.titulo}>{textos.titulo}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Fechar" hitSlop={10} onPress={aoFechar} style={styles.fechar}>
+          <Icone nome="fechar" cor={cores.texto} tamanho={20} espessura={2.2} />
+        </Pressable>
+      </View>
+      <TextInput
+        value={busca}
+        onChangeText={setBusca}
+        placeholder={textos.buscar}
+        placeholderTextColor={cores.textoSuave}
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="search"
+        clearButtonMode="while-editing"
+        accessibilityLabel={textos.buscar}
+        style={styles.busca}
+      />
+      <FlatList
+        style={styles.lista}
+        data={visiveis}
+        extraData={marcadas}
+        keyExtractor={(o) => o.chave}
+        renderItem={desenhar}
+        getItemLayout={(_, indice) => ({ length: ALTURA_DO_ITEM, offset: ALTURA_DO_ITEM * indice, index: indice })}
+        initialNumToRender={14}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.itens}
+        ListEmptyComponent={<Text style={styles.vazio}>Nada com “{procurado.trim()}”. Confira como está escrito.</Text>}
+        ListFooterComponent={haMais ? <Text style={styles.vazio}>Digite para ver os outros {ordenadas.length - visiveis.length}.</Text> : undefined}
+      />
+      <Pressable accessibilityRole="button" onPress={aoFechar} style={styles.concluir}>
+        <Text style={styles.concluirTexto}>{marcadas.length > 0 ? `Concluir · ${marcadas.length} ${marcadas.length === 1 ? 'marcado' : 'marcados'}` : 'Concluir'}</Text>
+      </Pressable>
+    </KeyboardAvoidingView>
+  );
+}
+
+const Item = memo(function Item({ opcao, escolhido, aoTocar, variosMarcaveis = false }: { opcao: OpcaoDeBusca; escolhido: boolean; aoTocar: (opcao: OpcaoDeBusca) => void; variosMarcaveis?: boolean }) {
+  return (
+    <Pressable accessibilityRole={variosMarcaveis ? 'checkbox' : 'radio'} accessibilityState={{ checked: escolhido }} onPress={() => aoTocar(opcao)} style={styles.item}>
+      {variosMarcaveis ? <View style={[styles.caixa, escolhido && styles.caixaMarcada]}>{escolhido ? <Icone nome="confere" cor={cores.sobreMilho} tamanho={16} espessura={3} /> : null}</View> : null}
       <Text style={[styles.itemTexto, escolhido && styles.itemEscolhido]} numberOfLines={1}>
         {opcao.rotulo}
       </Text>
       {opcao.detalhe ? <Text style={styles.detalhe}>{opcao.detalhe}</Text> : null}
-      {escolhido ? <Icone nome="confere" cor={cores.mata} tamanho={20} espessura={2.6} /> : null}
+      {escolhido && !variosMarcaveis ? <Icone nome="confere" cor={cores.mata} tamanho={20} espessura={2.6} /> : null}
     </Pressable>
   );
 });
 
 const styles = StyleSheet.create({
   campo: { gap: 6, flex: 1 },
+  campoSolto: { gap: 6 },
   rotulo: { fontFamily: fontes.medio, fontSize: 13, lineHeight: 16, color: cores.textoMedio },
   entrada: { height: 48, borderRadius: 22, borderWidth: 1, borderColor: cores.campoBorda, backgroundColor: cores.campoFundo, paddingLeft: 12, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
   entradaErro: { borderColor: cores.erroBorda },
@@ -173,7 +265,12 @@ const styles = StyleSheet.create({
   titulo: { fontFamily: fontes.rotulo, fontSize: 20, lineHeight: 26, color: cores.texto },
   fechar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: cores.neutroFundo },
   busca: { height: 48, borderRadius: 24, borderWidth: 1, borderColor: cores.campoBorda, backgroundColor: cores.campoFundo, paddingHorizontal: 16, fontFamily: fontes.medio, fontSize: 16, color: cores.texto },
+  lista: { flex: 1 },
   itens: { paddingBottom: 12 },
+  caixa: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: cores.bordaForte, alignItems: 'center', justifyContent: 'center' },
+  caixaMarcada: { backgroundColor: cores.milho, borderColor: cores.milho },
+  concluir: { minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: cores.milho },
+  concluirTexto: { fontFamily: fontes.rotulo, fontSize: 17, color: cores.sobreMilho },
   item: { height: ALTURA_DO_ITEM, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: cores.divisor },
   itemTexto: { flex: 1, fontFamily: fontes.medio, fontSize: 16, color: cores.texto },
   itemEscolhido: { fontFamily: fontes.rotuloLeve, color: cores.mata },

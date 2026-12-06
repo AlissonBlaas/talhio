@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icone } from '@/shared/components/Icone';
+import { DIAS_DA_SEMANA, mudarMes, semanasDo } from '@/shared/lib/calendario';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { diasEntre, hojeIso, MAXIMO_DE_DIAS } from '../datas';
@@ -18,25 +19,7 @@ type Props = {
   textos?: { titulo: string; botao: string; maximoDeDias: number };
 };
 
-const DIAS_DA_SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
-const doisDigitos = (n: number) => String(n).padStart(2, '0');
 const dataCurta = (dia: string) => new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
-
-/** As semanas do mês (`AAAA-MM`): cada casa é um dia AAAA-MM-DD ou nulo (casa vazia antes do dia 1 e depois do último). */
-function semanasDo(mes: string): (string | null)[][] {
-  const [ano, m] = mes.split('-').map(Number) as [number, number];
-  const vazias = new Date(ano, m - 1, 1).getDay();
-  const ultimo = new Date(ano, m, 0).getDate();
-  const casas: (string | null)[] = [...Array<null>(vazias).fill(null), ...Array.from({ length: ultimo }, (_, i) => `${mes}-${doisDigitos(i + 1)}`)];
-  while (casas.length % 7 !== 0) casas.push(null);
-  return Array.from({ length: casas.length / 7 }, (_, i) => casas.slice(i * 7, i * 7 + 7));
-}
-
-function mudarMes(mes: string, passo: -1 | 1): string {
-  const [ano, m] = mes.split('-').map(Number) as [number, number];
-  const d = new Date(ano, m - 1 + passo, 1);
-  return `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}`;
-}
 
 /**
  * Calendário para escolher o primeiro e o último dia do relatório: o primeiro toque marca o começo, o segundo o fim
