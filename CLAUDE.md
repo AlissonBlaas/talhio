@@ -1133,6 +1133,12 @@ E2FN50GAC4A7IH --paths "/*"` (sem isso o CloudFront guarda a versão antiga por 
   `expo-speech-recognition` e o `infoPlist` pedindo. O plugin leva o mesmo texto do microfone; nunca voltar para `false`.
   Conferir com `npx expo config --type introspect`.
 
+- Ritmo das leituras na John Deere (05/12 à noite, decisão do Alisson, substitui os 2 min do mesmo dia): com alguém
+  olhando a máquina, posição (andando ou parada há pouco), caminho de hoje e estado do aparelho a cada 30 s (é o ritmo
+  em que a Deere entrega posição nova); sem rastro há mais de 5 min o caminho vai a 1 min; sem sinal há mais de 30 min,
+  posição a 60 s, caminho e estado a 5 min. Horas com a chave ligada (10 min) e horímetro (15 min) NÃO aceleram com
+  plateia. Estimativa para a Mangueira: cerca de 2 milhões de chamadas por mês (o sandbox permite 150 mil).
+
 ## Referências
 
 - O que a API da John Deere entrega, limites e links: [docs/JOHN-DEERE-API.md](./docs/JOHN-DEERE-API.md).

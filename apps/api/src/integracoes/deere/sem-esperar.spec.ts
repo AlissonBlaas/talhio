@@ -139,7 +139,7 @@ describe('1. o pedido do app não espera a John Deere', () => {
 describe('2. leitura que falha sempre para de insistir', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('rastro de hoje com 400: 20 s, 1 min, 5 min, 30 min... e volta ao normal quando dá certo', async () => {
+  it('rastro de hoje com 400: 30 s, 1 min, 5 min, 30 min... e volta ao normal quando dá certo', async () => {
     let agora = Date.now();
     let quebrada = true;
     const notas: string[] = [];
@@ -166,18 +166,18 @@ describe('2. leitura que falha sempre para de insistir', () => {
       }
       return lidas() - antes;
     };
-    // Na primeira hora: a 1ª, e depois com 20 s, 1 min, 5 min e 30 min de espera (antes: uma a cada 20 s = 180).
+    // Na primeira hora: a 1ª, e depois com 30 s, 1 min, 5 min e 30 min de espera (sem o recuo seriam 120).
     expect(await pedirPor(3600)).toBe(5);
     expect(notas.filter((n) => n.includes('rastro de hoje da máquina m1: falhou 4 vezes seguidas (HTTP 400)'))).toHaveLength(1);
     // Daí em diante, de 30 em 30 min.
     expect(await pedirPor(3600)).toBe(2);
     expect(notas.filter((n) => n.includes('falhou'))).toHaveLength(1);
-    // Voltou a responder: lê e retoma o ritmo normal (2 min).
+    // Voltou a responder: lê e retoma o ritmo de 30 s.
     quebrada = false;
     agora += RECUO_MS.at(-1)!;
     expect(await pedirPor(10)).toBe(1);
     expect(provedor.caminhoDeHoje('org', 'm1').length).toBeGreaterThan(0);
-    expect(await pedirPor(600)).toBeGreaterThanOrEqual(4);
+    expect(await pedirPor(120)).toBeGreaterThanOrEqual(3);
   });
 
   it('a última posição conhecida, se for de outro dia ou do futuro, não entra no caminho de hoje nem vira começo do período pedido', async () => {
@@ -317,46 +317,46 @@ describe('4. só o que é ao vivo é lido no ritmo de ao vivo', () => {
   }
   const perto = (valor: number, esperado: number, folga = 2) => expect(Math.abs(valor - esperado)).toBeLessThanOrEqual(folga);
 
-  it('máquina andando: posição, rastro e estado a cada 2 min (o canal pede de 2 em 2 s, mas quem decide é o prazo)', async () => {
+  it('máquina andando: posição, rastro e estado a cada 30 s', async () => {
     const n = await dezMinutos({ vistoHa: 0, kmh: 8 });
-    // 10 min / 2 min = 5 de cada (eram 300 de posição, 30 de rastro e 20 de estado).
-    perto(n.posicao, 5, 1);
+    // 600 s / 30 s: o canal pede de 2 em 2 s, mas quem decide quando ler é o prazo.
+    perto(n.posicao, 19);
     expect(n.modem).toBe(0);
-    perto(n.rastro, 5, 1);
-    perto(n.estado, 5, 1);
+    perto(n.rastro, 19);
+    perto(n.estado, 19);
   });
 
-  it('parada há pouco (rastro de menos de 5 min): posição a cada 2 min; o modem só entra quando o rastro passa de 5 min', async () => {
+  it('parada há pouco (rastro de menos de 5 min): posição a cada 30 s; o modem só entra quando o rastro passa de 5 min', async () => {
     const n = await dezMinutos({ vistoHa: 0, kmh: 0 });
-    perto(n.posicao, 5, 1);
-    expect(n.modem).toBeGreaterThanOrEqual(1);
-    expect(n.modem).toBeLessThanOrEqual(3);
+    // 10 min a 30 s; o modem, só nos 5 min sem rastro novo.
+    perto(n.posicao, 19);
+    perto(n.modem, 10, 2);
   });
 
-  it('sem rastro novo há mais de 5 min: posição, modem, rastro e estado a cada 2 min', async () => {
+  it('sem rastro novo há mais de 5 min: posição e modem a cada 30 s, rastro a cada 1 min', async () => {
     const n = await dezMinutos({ vistoHa: SEM_RASTRO_MS + 60_000, kmh: 0 });
-    perto(n.posicao, 5, 1);
-    perto(n.modem, 5, 1);
-    perto(n.rastro, 5, 1);
-    perto(n.estado, 5, 1);
+    perto(n.posicao, 20);
+    perto(n.modem, 20);
+    perto(n.rastro, 10);
+    perto(n.estado, 20);
   });
 
-  it('sem sinal há mais de 30 min: posição, rastro e estado a cada 5 min', async () => {
+  it('sem sinal há mais de 30 min: posição a cada 1 min, rastro e estado a cada 5 min', async () => {
     const n = await dezMinutos({ vistoHa: SEM_SINAL_MS + 60_000, kmh: 0 });
-    perto(n.posicao, 2, 1);
-    perto(n.modem, 2, 1);
+    perto(n.posicao, 10);
+    perto(n.modem, 10);
     perto(n.rastro, 2, 1);
     perto(n.estado, 2, 1);
   });
 
   it('máquina que nunca deu posição: tratada como sem sinal', async () => {
     const n = await dezMinutos(null);
-    perto(n.posicao, 2, 1);
+    perto(n.posicao, 10);
     perto(n.rastro, 2, 1);
     perto(n.estado, 2, 1);
   });
 
-  it('horas com a chave ligada: os 62 dias são lidos uma vez a cada 6 h; a cada 2 min, só os últimos dias, e o resultado é o mesmo', async () => {
+  it('horas com a chave ligada: os 62 dias são lidos uma vez a cada 6 h; a cada 10 min, só os últimos dias, e o resultado é o mesmo', async () => {
     let agora = Date.now();
     const dia = (n: number) => new Date(agora - 3 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
     const periodos = [
@@ -379,14 +379,14 @@ describe('4. só o que é ao vivo é lido no ritmo de ao vivo', () => {
     expect(leituras().sort((a, b) => a - b)).toEqual([expect.any(Number), expect.any(Number)]);
     expect(Math.max(...leituras())).toBeGreaterThanOrEqual(62);
     expect(Math.min(...leituras())).toBeLessThanOrEqual(3);
-    // Uma hora, de 2 em 2 min: 30 leituras curtas, nenhuma dos 62 dias.
-    for (let i = 0; i < 30; i++) {
-      agora += 2 * 60_000 + 1000;
+    // Uma hora, de 10 em 10 min: 6 leituras curtas, nenhuma dos 62 dias.
+    for (let i = 0; i < 6; i++) {
+      agora += 10 * 60_000 + 1000;
       await horas(1);
       await assentar(2);
     }
     expect(leituras().filter((d) => d >= 62)).toHaveLength(1);
-    expect(leituras().filter((d) => d <= 3).length).toBeGreaterThanOrEqual(29);
+    expect(leituras().filter((d) => d <= 3).length).toBeGreaterThanOrEqual(6);
     expect([await horas(10), await horas(2), await horas(1)]).toEqual([3, 2, 3.5]);
   });
 });
@@ -459,40 +459,40 @@ describe('5. o ritmo da posição olha a IDADE do ponto, não só a velocidade',
   }
   const perto = (valor: number, esperado: number, folga = 2) => expect(Math.abs(valor - esperado)).toBeLessThanOrEqual(folga);
 
-  it('último rastro de 64 min atrás gravado com 0,5 km/h (o caso da máquina 754125): ritmo de sem sinal, 2 + 2 por 10 min', async () => {
+  it('último rastro de 64 min atrás gravado com 0,5 km/h (o caso da máquina 754125): ritmo de sem sinal, 10 + 10 por 10 min', async () => {
     const n = await dezMinutos((_agora, t0) => ({ rastro: ponto(t0 - 64 * 60_000, 0.5) }));
     // Antes: lida a cada ~6 s para sempre (100 de cada), porque 0,5 km/h contava como "começou a andar".
-    perto(n.rastro, 2, 1);
-    perto(n.modem, 2, 1);
+    perto(n.rastro, 10);
+    perto(n.modem, 10);
   });
 
   it('o mesmo com o ponto mais novo vindo do modem (velho e com velocidade): também sem sinal', async () => {
     const n = await dezMinutos((_agora, t0) => ({ rastro: ponto(t0 - 3 * 86_400_000, 0.1), modem: ponto(t0 - 50 * 60_000, 3) }));
-    perto(n.rastro, 2, 1);
-    perto(n.modem, 2, 1);
+    perto(n.rastro, 10);
+    perto(n.modem, 10);
   });
 
-  it('parada no pátio com o modem dando sinal a cada 2 min (sem rastro há 40 min): não é "parou agora"; ritmo de sem sinal, 2 + 2, não 50 + 50', async () => {
+  it('parada no pátio com o modem dando sinal a cada 2 min (sem rastro há 40 min): não é "parou agora"; 10 + 10, não 50 + 50', async () => {
     const n = await dezMinutos((agora, t0) => ({ rastro: ponto(t0 - 40 * 60_000, 0), modem: ponto(Math.floor(agora / 120_000) * 120_000, 0) }));
-    perto(n.rastro, 2, 1);
-    perto(n.modem, 2, 1);
+    perto(n.rastro, 10);
+    perto(n.modem, 10);
   });
 
-  it('sem rastro há 10 min, com o modem dando sinal: 2 min, 5 + 5', async () => {
+  it('sem rastro há 10 min, com o modem dando sinal: o ritmo de quem não está trabalhando (30 s), 20 + 20', async () => {
     const n = await dezMinutos((agora, t0) => ({ rastro: ponto(t0 - 10 * 60_000, 0), modem: ponto(Math.floor(agora / 120_000) * 120_000, 0) }));
-    perto(n.rastro, 5, 1);
-    perto(n.modem, 5, 1);
+    perto(n.rastro, 20);
+    perto(n.modem, 20);
   });
 
-  it('andando de verdade (rastro de agora, com velocidade) a cada 2 min, e só com a consulta do rastro', async () => {
+  it('andando de verdade (rastro de agora, com velocidade) continua a cada 30 s, e só com a consulta do rastro', async () => {
     const n = await dezMinutos((agora) => ({ rastro: ponto(agora - 2_000, 8) }));
-    perto(n.rastro, 5, 1);
+    perto(n.rastro, 19);
     expect(n.modem).toBe(0);
   });
 
-  it('em deslocamento sem rastro (só o modem, de agora e com velocidade): acompanha a cada 2 min', async () => {
+  it('em deslocamento sem rastro (só o modem, de agora e com velocidade): acompanha a cada 30 s', async () => {
     const n = await dezMinutos((agora, t0) => ({ rastro: ponto(t0 - 40 * 60_000, 0), modem: ponto(agora - 2_000, 20) }));
-    perto(n.modem, 5, 1);
+    perto(n.modem, 19);
   });
 
   it('o resumo de 10 min diz quem mais foi lido (a máquina ou o talhão, com a rota)', () => {
