@@ -611,6 +611,8 @@ export const registrosDeCampo = pgTable(
     talhaoNome: text('talhao_nome'),
     /** A chave da foto no armazém de fotos (`<orgId>/<id>.jpg`); nulo = sem foto. A foto NÃO fica no banco. */
     fotoChave: text('foto_chave'),
+    /** Quantas fotos o registro tem. A primeira é `<orgId>/<id>.jpg`; a de índice n (n >= 1) é `<orgId>/<id>-<n>.jpg`. */
+    fotosQtd: integer('fotos_qtd').notNull().default(0),
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('registros_de_campo_org_quando').on(t.orgId, t.criadoEm)],

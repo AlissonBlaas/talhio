@@ -77,7 +77,7 @@ export function configurarApp(app: NestExpressApplication): Config {
   // Tamanho do corpo: pequeno por padrão; grande só na importação de arquivos (base64 dentro do JSON).
   app.use('/v1/importacoes', json({ limit: '30mb' }));
   // Registro de campo com foto (JPEG já reduzido pelo aplicativo, em base64).
-  app.use('/v1/registros', json({ limit: '5mb' }));
+  app.use('/v1/registros', json({ limit: '20mb' }));
   app.use(json({ limit: '100kb' }));
   app.use(urlencoded({ extended: false, limit: '10kb' }));
 

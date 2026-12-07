@@ -1,8 +1,12 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, StreamableFile } from '@nestjs/common';
-import { NovoRegistroSchema, type FotosDosRegistros, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Query, StreamableFile } from '@nestjs/common';
+import { z } from 'zod';
+import { FOTOS_MAXIMAS_POR_REGISTRO, NovoRegistroSchema, type FotosDosRegistros, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
 import { OrgAtual, PapelAtual, UsuarioAtual } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { RegistrosService } from './registros.service.js';
+
+/** `?n=` é o índice da foto (0 = a primeira; sem ele, a primeira). */
+const NumeroDaFotoSchema = z.coerce.number().int().min(0).max(FOTOS_MAXIMAS_POR_REGISTRO - 1).default(0);
 
 // Controller fino: recebe a requisição e delega. A regra mora no service.
 @Controller('registros')
@@ -24,8 +28,8 @@ export class RegistrosController {
   /** A foto de um registro da fazenda de quem pede. Não muda depois de gravada: o aparelho pode guardar. */
   @Get(':id/foto')
   @Header('Cache-Control', 'private, max-age=31536000, immutable')
-  async foto(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<StreamableFile> {
-    return new StreamableFile(await this.registros.foto(orgId, id), { type: 'image/jpeg' });
+  async foto(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Query('n', new ZodPipe(NumeroDaFotoSchema)) n: number): Promise<StreamableFile> {
+    return new StreamableFile(await this.registros.foto(orgId, id, n), { type: 'image/jpeg' });
   }
 
   /** Qualquer pessoa da fazenda registra o que viu (não é `@SoAdmin` de propósito). */
