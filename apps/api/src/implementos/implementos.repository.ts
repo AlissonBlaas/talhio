@@ -61,6 +61,16 @@ export class ImplementosRepository {
     await this.db.insert(implementos).values({ id: implemento.id, orgId, ...dados }).onConflictDoUpdate({ target: implementos.id, set: dados, setWhere: eq(implementos.orgId, orgId) });
   }
 
+  /** O id do implemento na John Deere: o gravado ou, nos trazidos de lá (`imp-deere-<id>`), o que está no próprio id. Nulo = só no Talhio. */
+  async externoId(orgId: string, id: string): Promise<string | null> {
+    const [linha] = await this.db.select({ externo: implementos.externoId }).from(implementos).where(and(eq(implementos.orgId, orgId), eq(implementos.id, id)));
+    return linha?.externo ?? (id.startsWith('imp-deere-') ? id.slice('imp-deere-'.length) : null);
+  }
+
+  async definirExterno(orgId: string, id: string, externoId: string): Promise<void> {
+    await this.db.update(implementos).set({ externoId }).where(and(eq(implementos.orgId, orgId), eq(implementos.id, id)));
+  }
+
   async apagar(orgId: string, id: string): Promise<void> {
     await this.db.delete(implementos).where(and(eq(implementos.orgId, orgId), eq(implementos.id, id)));
   }

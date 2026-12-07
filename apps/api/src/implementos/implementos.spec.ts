@@ -43,6 +43,32 @@ describe('ImplementosService', () => {
     expect(NovoImplementoSchema.safeParse({ nome: 'X', operacao: 'aração' }).success).toBe(false);
   });
 
+  it('cria também na John Deere: guarda o id de lá, usa no plano e não duplica ao trazer de novo', async () => {
+    const criados: string[] = [];
+    const provedor = new FakeProvedor();
+    (provedor as { criarImplemento?: (org: string, d: { nome: string }) => Promise<string | null> }).criarImplemento = async (_org, d) => (criados.push(d.nome), d.nome.startsWith('Sem') ? null : '777');
+    const modulo = await Test.createTestingModule({
+      providers: [ImplementosService, ImplementosRepository, LarguraImplementoRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    const servico = modulo.get(ImplementosService);
+    const repo = modulo.get(ImplementosRepository);
+    const [trator] = (await (provedor as ProvedorMaquinas).listarMaquinas(ORG)).map((m) => m.id);
+
+    const planta = await servico.criar(ORG, novo({ nome: 'Plantadeira nova', operacao: 'plantio' }));
+    expect(await repo.externoId(ORG, planta.id)).toBe('777');
+    // Sem criar na John Deere (recusa): o cadastro do Talhio segue, e o plano tenta de novo no envio.
+    const sem = await servico.criar(ORG, novo({ nome: 'Sem par', operacao: 'preparo' }));
+    expect(await repo.externoId(ORG, sem.id)).toBeNull();
+
+    await servico.colocarNaMaquina(ORG, trator!, planta.id, DIA('2026-12-07'));
+    expect(await servico.paraOPlano(ORG, [trator!])).toEqual({ [trator!]: { id: '777', nome: 'Plantadeira nova' } });
+    expect(criados).toEqual(['Plantadeira nova', 'Sem par']); // o que já está lá não é criado de novo
+
+    await servico.colocarNaMaquina(ORG, trator!, sem.id, DIA('2026-12-08'));
+    expect(await servico.paraOPlano(ORG, [trator!])).toEqual({ [trator!]: { id: null, nome: 'Sem par' } });
+    expect(criados).toEqual(['Plantadeira nova', 'Sem par', 'Sem par']); // tenta de novo no envio do plano
+  });
+
   it('pôr na máquina: a largura do cadastro vira a da máquina e a operação vale daquele dia em diante; o passado não muda', async () => {
     const [plantadeira, grade] = await service.listar(ORG);
     const [trator] = maquinaIds;

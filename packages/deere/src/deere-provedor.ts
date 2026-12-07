@@ -54,6 +54,7 @@ import type {
   CulturaExterna,
   InsumosExternos,
   ImplementoExterno,
+  NovoImplementoExterno,
   SituacaoDoPlano,
 } from './tipos';
 
@@ -935,6 +936,9 @@ async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R
  * As formas das respostas seguem a documentação e ainda não foram conferidas no sandbox.
  */
 /** Tipo de trabalho do Work Planner para cada operação do Talhio (adubação e pulverização são "Application"). */
+/** Campo do `workPlanAssignments` que leva os implementos da máquina (a documentação da John Deere mostra `implementUris`; confirmar no log da primeira recusa). */
+const CAMPO_DO_IMPLEMENTO = 'implementUris';
+
 const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest', preparo: 'dtiTillage' } as const;
 /** Item do cadastro da fazenda na John Deere: variedade, defensivo, fertilizante, mistura ou operador. */
 interface CadastroDeere {
@@ -2814,6 +2818,45 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
+   * Cria um implemento no cadastro de equipamentos da fazenda na John Deere (`POST /organizations/{org}/equipment`,
+   * tipo `Implement`). A Deere pede marca, tipo e modelo do cadastro de referência dela; enquanto o Talhio não lista
+   * esse cadastro, copia os três de um implemento da MESMA operação que a fazenda já tem lá (uma plantadeira nova
+   * sai com a marca/tipo/modelo de uma plantadeira que já existe, e o dono ajusta o modelo no Operations Center).
+   * Devolve o id de lá, ou nulo se não deu para criar (sem implemento parecido, sem permissão de escrita no
+   * Equipment `eq2`, recusa). O motivo vai para o log; quem chama segue com o cadastro só no Talhio.
+   */
+  async criarImplemento(orgId: string, dados: NovoImplementoExterno): Promise<string | null> {
+    const raiz = (this.config.equipamentosUrl ?? 'https://equipmentapi.deere.com/isg').replace(/\/$/, '');
+    const org = await this.config.obterOrganizacao(orgId);
+    const tipoDaOperacao = { plantio: /planter|seeder|drill/i, pulverizacao: /sprayer|boom/i, adubacao: /spreader|fertiliz/i, colheita: /platform|header|draper|corn ?head/i, preparo: /tillage|disk|disc|harrow|plow|plough|ripper|cultivator/i }[dados.operacao];
+    const id = (v: unknown): string | null => {
+      const x = (v as { id?: unknown } | null | undefined)?.id;
+      return typeof x === 'string' || typeof x === 'number' ? String(x) : null;
+    };
+    const nome = (v: unknown): string => String((v as { name?: unknown } | null | undefined)?.name ?? '');
+    try {
+      const existentes = await this.cliente.listar<Record<string, unknown>>(orgId, `${raiz}/equipment?organizationIds=${encodeURIComponent(org)}&categories=Implement&archived=false&itemLimit=100`, 'application/json');
+      const parecido = existentes.find((e) => tipoDaOperacao.test(`${nome(e.type)} ${nome(e.equipmentType)} ${nome(e.model)}`) && id(e.make) && id(e.type ?? e.equipmentType) && id(e.model));
+      if (!parecido) {
+        this.config.registrar?.(`implemento "${dados.nome}" (${dados.operacao}): não criado na John Deere, a fazenda não tem lá um implemento dessa operação para copiar marca, tipo e modelo`);
+        return null;
+      }
+      const criado = await this.cliente.criar(
+        orgId,
+        `/organizations/${encodeURIComponent(org)}/equipment`,
+        { type: 'Implement', name: dados.nome, equipmentMakeId: id(parecido.make), equipmentTypeId: id(parecido.type ?? parecido.equipmentType), equipmentModelId: id(parecido.model) },
+        { base: raiz },
+      );
+      this.config.registrar?.(`implemento "${dados.nome}" criado na John Deere${criado ? ` (${criado})` : ' (sem id na resposta)'}`);
+      this.guardados.delete(`implementos/${orgId}`);
+      return criado;
+    } catch (erro) {
+      this.config.registrar?.(`implemento "${dados.nome}": a John Deere recusou criar (${erro instanceof DeereErro ? `HTTP ${erro.status} ${erro.detalhe ?? ''}`.trim() : erro instanceof Error ? erro.message : 'erro'})`);
+      return null;
+    }
+  }
+
+  /**
    * Os nomes de variedades, defensivos/caldas e fertilizantes/misturas em uso no cadastro da fazenda na John Deere
    * (as mesmas listas em que `enviarPlano` procura o par pelo nome; guardadas 2 min). É para o plano ESCOLHER o nome
    * de lá em vez de digitar: nome igual ao do cadastro é o que vai como dado no plano. Lista que não abre (sem a API
@@ -2990,6 +3033,21 @@ export class DeereProvedor implements ProvedorMaquinas {
     }
     const temOperador = operadorDe.size > 0;
     if (temOperador) levados.push('operador');
+    // Implemento de cada máquina: só vai o que existe no cadastro de equipamentos da John Deere (tem id de lá).
+    // O nome do campo no `workPlanAssignments` é CAMPO_DO_IMPLEMENTO; se a John Deere recusar, a tentativa seguinte
+    // vai sem ele e o motivo (que traz o nome certo do campo) fica no log.
+    const implementoDe = new Map<string, string[]>();
+    const semImplemento: string[] = [];
+    for (const id of plano.maquinaIds) {
+      const implemento = plano.implementos?.[id];
+      const equipamento = this.equipamentoDe.get(`${orgId}/${id}`);
+      if (!implemento || !equipamento) continue;
+      if (implemento.id) implementoDe.set(`${raizDosEquipamentos}/equipment/${encodeURIComponent(equipamento)}`, [`${raizDosEquipamentos}/equipment/${encodeURIComponent(implemento.id)}`]);
+      else semImplemento.push(`"${implemento.nome}"`);
+    }
+    const temImplementos = implementoDe.size > 0;
+    if (temImplementos) levados.push('implemento');
+    const avisoImplemento = semImplemento.length > 0 ? `Não está na John Deere (e não foi possível criar): implemento ${semImplemento.join(', ')}. O operador escolhe no monitor.` : null;
     const semCadastro = cadastroFalhou
       ? 'Não foi possível ler o cadastro de produtos e operadores da John Deere: variedade, produto e operador foram só por extenso nas instruções.'
       : semPar.length > 0
@@ -2998,13 +3056,13 @@ export class DeereProvedor implements ProvedorMaquinas {
 
     // A cultura fica em TODA tentativa: plantio sem exatamente uma cultura é recusado ("Crop inputs should be 1").
     const soCultura = cultura ? [insumos[insumos.length - 1]] : [];
-    const corpo = (comInsumos: boolean, comMaquinas: boolean, comLinha: boolean) => ({
+    const corpo = (comInsumos: boolean, comMaquinas: boolean, comLinha: boolean, comImplementos = false) => ({
       erid: chave,
       location: { fieldUri: campo },
       workType: tipo,
       year: plano.ano ?? new Date().getFullYear(),
       operations: [{ operationType: tipo, operationInputs: comInsumos ? insumos : soCultura }],
-      workPlanAssignments: comMaquinas ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}) })) : [],
+      workPlanAssignments: comMaquinas ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}), ...(comImplementos && implementoDe.has(uri) ? { [CAMPO_DO_IMPLEMENTO]: implementoDe.get(uri) } : {}) })) : [],
       ...(comLinha && linha
         ? { guidanceSettings: { preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: linha }, includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: linha }] } }
         : {}),
@@ -3020,27 +3078,30 @@ export class DeereProvedor implements ProvedorMaquinas {
     const semInsumos = `A John Deere não aceitou como dado do plano: ${tirados.join(', ')}. Ficou tudo por extenso nas instruções.`;
     const recusou = (oQue: string) => `A John Deere não aceitou ${oQue} neste plano: complete no Work Planner do Operations Center.`;
     const juntar = (...avisos: (string | null)[]) => avisos.filter(Boolean).join(' ') || null;
-    const fixos = [semCadastro, semMaquina, semLinha];
+    const fixos = [semCadastro, semMaquina, semLinha, avisoImplemento];
+    const semImplementos = 'A John Deere não aceitou o implemento como dado do plano: o operador escolhe no monitor.';
 
     // Do mais completo ao mais simples. Cada tentativa só existe se tira alguma coisa da anterior. Máquina e linha de
     // guia saem uma de cada vez: a recusa de uma não tira a outra do plano, e o log mostra qual das duas não passou.
-    const tentativas = [
-      { comInsumos: true, comMaquinas: temMaquinas, comLinha: temLinha, aviso: juntar(...fixos) },
-      ...(temInsumos ? [{ comInsumos: false, comMaquinas: temMaquinas, comLinha: temLinha, aviso: juntar(semInsumos, ...fixos) }] : []),
+    const tentativas: { comInsumos: boolean; comMaquinas: boolean; comLinha: boolean; comImplementos: boolean; aviso: string | null }[] = [
+      { comInsumos: true, comMaquinas: temMaquinas, comLinha: temLinha, comImplementos: temMaquinas && temImplementos, aviso: juntar(...fixos) },
+      // Recusa do implemento sozinha não derruba variedade, produto, taxa e operador.
+      ...(temMaquinas && temImplementos ? [{ comInsumos: true, comMaquinas: true, comLinha: temLinha, comImplementos: false, aviso: juntar(semImplementos, ...fixos) }] : []),
+      ...(temInsumos ? [{ comInsumos: false, comMaquinas: temMaquinas, comLinha: temLinha, comImplementos: false, aviso: juntar(semInsumos, temImplementos ? semImplementos : null, ...fixos) }] : []),
       ...(temMaquinas && temLinha
         ? [
-            { comInsumos: false, comMaquinas: true, comLinha: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a linha de guia')) },
-            { comInsumos: false, comMaquinas: false, comLinha: true, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a máquina')) },
+            { comInsumos: false, comMaquinas: true, comLinha: false, comImplementos: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a linha de guia')) },
+            { comInsumos: false, comMaquinas: false, comLinha: true, comImplementos: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a máquina')) },
           ]
         : []),
       ...(temMaquinas || temLinha
-        ? [{ comInsumos: false, comMaquinas: false, comLinha: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, `${recusou([temMaquinas ? 'a máquina' : null, temLinha ? 'a linha de guia' : null].filter(Boolean).join(' e '))} Ele foi criado só com o talhão e a operação.`) }]
+        ? [{ comInsumos: false, comMaquinas: false, comLinha: false, comImplementos: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, `${recusou([temMaquinas ? 'a máquina' : null, temLinha ? 'a linha de guia' : null].filter(Boolean).join(' e '))} Ele foi criado só com o talhão e a operação.`) }]
         : []),
     ];
     for (const [i, tentativa] of tentativas.entries()) {
       const resultado = { id: chave, comMaquinas: tentativa.comMaquinas, comLinha: tentativa.comLinha, comInsumos: tentativa.comInsumos && (insumos.length > 0 || temOperador), aviso: tentativa.aviso };
-      const enviado = corpo(tentativa.comInsumos, tentativa.comMaquinas, tentativa.comLinha);
-      const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comMaquinas ? 'a máquina' : null, tentativa.comLinha ? 'a linha de guia' : null].filter(Boolean).join(' + ') || 'só talhão e operação';
+      const enviado = corpo(tentativa.comInsumos, tentativa.comMaquinas, tentativa.comLinha, tentativa.comImplementos);
+      const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comMaquinas ? 'a máquina' : null, tentativa.comImplementos ? 'o implemento' : null, tentativa.comLinha ? 'a linha de guia' : null].filter(Boolean).join(' + ') || 'só talhão e operação';
       const etapa = `plano ${chave}, talhão ${plano.talhaoId}: tentativa ${i + 1} de ${tentativas.length} (${levava})`;
       try {
         await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, enviado);
@@ -3058,7 +3119,7 @@ export class DeereProvedor implements ProvedorMaquinas {
         }
         if (ultima || !(erro instanceof DeereErro) || (erro.status !== 400 && erro.status !== 403)) throw erro;
         // 403 é permissão ou licença de transferência da máquina: tirar variedade e taxa não resolve, vai direto ao mais simples.
-        if (erro.status === 403 && temInsumos && (temMaquinas || temLinha) && i === 0) tentativas.splice(1, 1);
+        if (erro.status === 403 && temInsumos && (temMaquinas || temLinha) && i === 0) for (let k = tentativas.length - 1; k > 0; k--) if (tentativas[k]!.comMaquinas === temMaquinas && tentativas[k]!.comLinha === temLinha) tentativas.splice(k, 1);
       }
     }
     throw new Error('envio do plano sem tentativa');

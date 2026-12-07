@@ -9,6 +9,8 @@ import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { TalhoesRepository } from '../talhoes/talhoes.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
+import { ImplementosRepository } from '../implementos/implementos.repository.js';
+import { ImplementosService } from '../implementos/implementos.service.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { PlanosRepository } from './planos.repository.js';
 import { instrucoesDoPlano, linhaDoPlano, operadoresDoPlano, PlanosService } from './planos.service.js';
@@ -26,7 +28,7 @@ describe('PlanosService', () => {
 
   beforeAll(async () => {
     modulo = await Test.createTestingModule({
-      providers: [PlanosService, PlanosRepository, EscalaRepository, LinhasRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor(() => AGORA) }],
+      providers: [PlanosService, ImplementosService, ImplementosRepository, PlanosRepository, EscalaRepository, LinhasRepository, MaquinasService, LarguraImplementoRepository, TalhoesService, TalhoesRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor(() => AGORA) }],
     }).compile();
     service = modulo.get(PlanosService);
     escalas = modulo.get(EscalaRepository);

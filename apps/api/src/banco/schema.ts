@@ -331,6 +331,8 @@ export const implementos = pgTable(
     nome: text('nome').notNull(),
     operacao: text('operacao').$type<'plantio' | 'pulverizacao' | 'adubacao' | 'colheita' | 'preparo'>().notNull(),
     larguraM: doublePrecision('largura_m'),
+    /** Id do implemento no cadastro de equipamentos da John Deere. Nulo = só no Talhio (os trazidos de lá têm o id no próprio `id`). */
+    externoId: text('externo_id'),
     criadoEm: criadoEm(),
   },
   (t) => [index('implementos_org_idx').on(t.orgId)],

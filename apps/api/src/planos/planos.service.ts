@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityExcep
 import { DeereErro, type LinhaExterna, type PlanoExterno, type ProvedorMaquinas } from '@talhio/deere';
 import { centroDoPoligono, CULTURAS_PADRAO, linhaPelaDirecao, NOME_DA_OPERACAO_DO_PLANO as NOME_DA_OPERACAO, ORDEM_DOS_TURNOS, type Culturas, type OpcoesDoPlano, type Linha, type Maquina, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
+import { ImplementosService } from '../implementos/implementos.service.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
 import { MaquinasService } from '../maquinas/maquinas.service.js';
@@ -96,6 +97,7 @@ export class PlanosService {
     @Inject(EscalaRepository) private readonly escalas: EscalaRepository,
     @Inject(MaquinasService) private readonly maquinas: MaquinasService,
     @Inject(TalhoesService) private readonly talhoes: TalhoesService,
+    @Inject(ImplementosService) private readonly implementos: ImplementosService,
   ) {}
 
   /**
@@ -202,6 +204,11 @@ export class PlanosService {
       // Guarda o erid ANTES de enviar: se a resposta se perder, a nova tentativa usa o mesmo e não cria outro plano.
       await this.planos.gravarEnvio(orgId, { ...base, estado: 'recusado', aviso: 'O envio não terminou. Toque em enviar de novo.' });
       try {
+        // O implemento que está em cada máquina vai no plano; o que não está na John Deere é criado lá agora. Nunca trava o envio.
+        const implementosDoPlano = await this.implementos.paraOPlano(orgId, gravado.maquinaIds).catch((e: unknown) => {
+          this.log.warn(`plano ${id}: não foi possível ler os implementos das máquinas: ${e instanceof Error ? e.message : String(e)}`);
+          return {};
+        });
         const enviado = await this.provedor.enviarPlano(
           orgId,
           {
@@ -216,6 +223,7 @@ export class PlanosService {
             ...(gravado.doseProduto ? { doseProduto: gravado.doseProduto } : {}),
             ...(gravado.profundidadeCm ? { profundidadeCm: gravado.profundidadeCm } : {}),
             operadores: operadorDaMaquina,
+            ...(Object.keys(implementosDoPlano).length > 0 ? { implementos: implementosDoPlano } : {}),
             ano: Number(gravado.dataInicio.slice(0, 4)),
             instrucoes: instrucoesDoPlano(gravado, operadores),
             ordemDeServico,

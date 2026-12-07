@@ -89,6 +89,18 @@ export interface PlanoExterno {
    * antes do plano. Com `linha`, `linhaNome` é ignorado.
    */
   linha?: { nome: string; a: [number, number]; b: [number, number] } | null;
+  /**
+   * O implemento de cada máquina do plano (id da máquina -> implemento). `id` é o do implemento no cadastro de
+   * equipamentos do fornecedor; nulo = ele não está lá (não foi possível criar), e vai só pelo nome nas instruções.
+   */
+  implementos?: Record<string, { id: string | null; nome: string }>;
+}
+
+/** O que o Talhio manda para CRIAR um implemento no cadastro de equipamentos do fornecedor. */
+export interface NovoImplementoExterno {
+  nome: string;
+  /** O que o implemento faz (ajuda a escolher o tipo no cadastro de referência do fornecedor). */
+  operacao: 'plantio' | 'pulverizacao' | 'adubacao' | 'colheita' | 'preparo';
 }
 
 /** Uma cultura do cadastro do fornecedor: nome técnico, nome para mostrar e se está em uso na fazenda. */

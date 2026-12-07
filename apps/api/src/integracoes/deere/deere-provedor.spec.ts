@@ -695,6 +695,24 @@ describe('DeereProvedor: escrita', () => {
       expect(recusado.envios[1].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55` }]);
     });
 
+    it('implemento da máquina vai no plano; se a John Deere recusar, a tentativa seguinte vai sem ele e mantém operador e variedade; sem id de lá, só avisa', async () => {
+      const cadastro = { operators: [{ id: 'O1', name: 'João Silva' }] };
+      const { provedor, envios } = redeDePlanos([], [], cadastro);
+      const r = await provedor.enviarPlano('org', { ...plano, linhaNome: null, cultura: 'Feijão', operadores: { '900': 'João' }, implementos: { '900': { id: '777', nome: 'Plantadeira' } } }, ERID);
+      expect(r.aviso).toBeNull();
+      expect(envios[0].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1`, implementUris: [`${EQUIP}/equipment/777`] }]);
+
+      const recusado = redeDePlanos([400], [], cadastro);
+      const r2 = await recusado.provedor.enviarPlano('org', { ...plano, linhaNome: null, cultura: 'Feijão', operadores: { '900': 'João' }, implementos: { '900': { id: '777', nome: 'Plantadeira' } } }, ERID);
+      expect(r2.aviso).toContain('não aceitou o implemento');
+      expect(recusado.envios[1].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1` }]);
+
+      const semId = redeDePlanos([], []);
+      const r3 = await semId.provedor.enviarPlano('org', { ...plano, linhaNome: null, implementos: { '900': { id: null, nome: 'Grade' } } }, ERID);
+      expect(r3.aviso).toContain('implemento "Grade"');
+      expect(semId.envios[0].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55` }]);
+    });
+
     it('400 com cultura e taxa: tenta sem a taxa, mantendo cultura, máquina e linha, e avisa; 400 de novo: só talhão, operação e cultura', async () => {
       const umaVez = redeDePlanos([400]);
       const r = await umaVez.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);

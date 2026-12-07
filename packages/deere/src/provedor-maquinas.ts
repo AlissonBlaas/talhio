@@ -10,7 +10,7 @@ import type {
   UsoDoDiaExterno,
   ResultadoSincronizacao,
   ResumoFazendaExterno,
-  TalhaoExterno, PlanoEnviado, SituacaoDoPlano, CulturaExterna, InsumosExternos, ImplementoExterno } from './tipos';
+  TalhaoExterno, PlanoEnviado, SituacaoDoPlano, CulturaExterna, InsumosExternos, ImplementoExterno, NovoImplementoExterno } from './tipos';
 
 /**
  * Porta única para qualquer fonte de dados de máquinas.
@@ -119,4 +119,6 @@ export interface ProvedorMaquinas {
   insumos?(orgId: string): Promise<InsumosExternos>;
   /** Implementos do cadastro de equipamentos do fornecedor (sem os arquivados). Só leitura. */
   implementosExternos?(orgId: string): Promise<ImplementoExterno[]>;
+  /** Cria o implemento no cadastro de equipamentos do fornecedor. Devolve o id de lá, ou nulo se não foi possível criar. */
+  criarImplemento?(orgId: string, dados: NovoImplementoExterno): Promise<string | null>;
 }

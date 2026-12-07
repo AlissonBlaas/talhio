@@ -50,10 +50,42 @@ export class ImplementosService {
     return this.repositorio.listar(orgId);
   }
 
+  /**
+   * Cria no Talhio e tenta criar também no cadastro de equipamentos da John Deere, para o plano levar o implemento ao
+   * monitor. Se lá não der (sem implemento parecido para copiar marca e modelo, sem permissão), fica só no Talhio e
+   * a próxima tentativa é no envio do plano. O cadastro do Talhio nunca falha por causa da John Deere.
+   */
   async criar(orgId: string, dados: Dados): Promise<Implemento> {
     const implemento = { id: `imp-${randomUUID()}`, ...dados };
     await this.repositorio.salvar(orgId, implemento);
+    await this.criarNaDeere(orgId, implemento.id, dados);
     return { ...implemento, maquinaIds: [] };
+  }
+
+  /** Cria o implemento na John Deere (se ainda não está lá) e guarda o id de lá. Devolve o id, ou nulo se não deu. */
+  private async criarNaDeere(orgId: string, id: string, dados: Dados): Promise<string | null> {
+    const existente = await this.repositorio.externoId(orgId, id);
+    if (existente) return existente;
+    const externo = await this.provedor.criarImplemento?.(orgId, { nome: dados.nome, operacao: dados.operacao }).catch(() => null);
+    if (!externo) return null;
+    await this.repositorio.definirExterno(orgId, id, externo);
+    return externo;
+  }
+
+  /**
+   * O implemento de cada máquina de um plano (id da máquina -> implemento) com o id dele na John Deere. O que ainda não
+   * está lá é criado agora; se não der, vai com `id` nulo e o plano diz que o operador escolhe no monitor.
+   */
+  async paraOPlano(orgId: string, maquinaIds: string[]): Promise<Record<string, { id: string | null; nome: string }>> {
+    const [atuais, todos] = await Promise.all([this.repositorio.atuais(orgId), this.repositorio.listar(orgId)]);
+    const resultado: Record<string, { id: string | null; nome: string }> = {};
+    for (const maquinaId of maquinaIds) {
+      const implementoId = atuais.get(maquinaId)?.implementoId;
+      const implemento = implementoId ? todos.find((i) => i.id === implementoId) : undefined;
+      if (!implemento) continue;
+      resultado[maquinaId] = { id: await this.criarNaDeere(orgId, implemento.id, implemento), nome: implemento.nome };
+    }
+    return resultado;
   }
 
   /** Muda nome, operação ou largura. As máquinas que estão com ele acompanham: a largura já, a operação de hoje em diante. */
