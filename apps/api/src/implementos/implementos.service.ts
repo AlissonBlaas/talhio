@@ -136,7 +136,8 @@ export class ImplementosService {
     await this.repositorio.trocar(orgId, { maquinaId, desde: hoje, implementoId, operacao: implemento.operacao });
     if (implemento.larguraM !== null && (await this.larguras.todas(orgId)).get(maquinaId) !== implemento.larguraM) {
       await this.larguras.definir(orgId, maquinaId, implemento.larguraM);
-      await this.provedor.larguraMudou?.(orgId);
+      // Refazer os fechamentos do passado é pesado: roda por trás, a resposta da troca não espera.
+      void Promise.resolve(this.provedor.larguraMudou?.(orgId)).catch(() => undefined);
     }
     return this.listar(orgId);
   }
