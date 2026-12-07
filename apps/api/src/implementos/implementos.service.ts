@@ -106,7 +106,8 @@ export class ImplementosService {
     if (antes.operacao !== dados.operacao) await this.repositorio.corrigirOperacao(orgId, id, dados.operacao, antes.maquinaIds, diaLocal(agora));
     if (antes.larguraM !== dados.larguraM && dados.larguraM !== null && antes.maquinaIds.length > 0) {
       for (const maquinaId of antes.maquinaIds) await this.larguras.definir(orgId, maquinaId, dados.larguraM);
-      await this.provedor.larguraMudou?.(orgId);
+      // Refazer os fechamentos do passado é pesado: roda por trás, a resposta não espera.
+      void Promise.resolve(this.provedor.larguraMudou?.(orgId)).catch(() => undefined);
     }
     return this.buscar(orgId, id);
   }
