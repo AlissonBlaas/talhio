@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DeereErro, type LinhaExterna, type PlanoExterno, type ProvedorMaquinas } from '@talhio/deere';
 import { centroDoPoligono, CULTURAS_PADRAO, linhaPelaDirecao, NOME_DA_OPERACAO_DO_PLANO as NOME_DA_OPERACAO, ORDEM_DOS_TURNOS, type Culturas, type OpcoesDoPlano, type Linha, type Maquina, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
@@ -290,6 +290,30 @@ export class PlanosService {
    * e segue para a equipe pela mensagem da escala.
    */
   async criar(orgId: string, dados: DadosDoPlano, agora = new Date()): Promise<Plano> {
+    const { maquinas, talhoes, unicos } = await this.conferir(orgId, dados, agora);
+    const gravado = await this.planos.salvar(orgId, unicos);
+    await this.escalarNoDia(orgId, unicos, maquinas, agora);
+    return this.montar(gravado, maquinas, talhoes);
+  }
+
+  /**
+   * Muda um plano já salvo (o "voltar e editar" dos passos do plano). Só enquanto ele NÃO foi enviado à John Deere:
+   * depois de enviado, o que está no Work Planner não muda por aqui (apague o plano e crie outro). O que foi recusado
+   * antes some e o envio recomeça. A escala do dia de início é refeita com os dados novos.
+   */
+  async editar(orgId: string, id: string, dados: DadosDoPlano, agora = new Date()): Promise<Plano> {
+    if (!(await this.planos.buscar(orgId, id))) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Plano não encontrado' });
+    if ((await this.planos.envios(orgId, [id])).some((e) => e.estado === 'enviado')) {
+      throw new ConflictException({ codigo: 'PLANO_JA_ENVIADO', mensagem: 'Este plano já foi enviado à John Deere e não muda mais por aqui. Apague e crie outro.' });
+    }
+    const { maquinas, talhoes, unicos } = await this.conferir(orgId, dados, agora);
+    const gravado = await this.planos.atualizar(orgId, id, unicos);
+    await this.escalarNoDia(orgId, unicos, maquinas, agora);
+    return this.montar(gravado, maquinas, talhoes);
+  }
+
+  /** Os talhões e as máquinas do plano existem? Devolve os dados sem repetição, junto com as listas lidas. */
+  private async conferir(orgId: string, dados: DadosDoPlano, agora: Date) {
     const [maquinas, talhoes] = await Promise.all([this.maquinas.listar(orgId, agora), this.talhoes.listar(orgId)]);
     if (dados.talhaoIds.some((id) => !talhoes.some((t) => t.id === id))) {
       throw new UnprocessableEntityException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Um dos talhões não existe mais. Abra o plano de novo pelo mapa.' });
@@ -297,9 +321,11 @@ export class PlanosService {
     if (dados.maquinaIds.some((id) => !maquinas.some((m) => m.id === id))) {
       throw new UnprocessableEntityException({ codigo: 'MAQUINA_NAO_ENCONTRADA', mensagem: 'Uma das máquinas escolhidas não existe mais. Confira a lista.' });
     }
-    const unicos = { ...dados, talhaoIds: [...new Set(dados.talhaoIds)], maquinaIds: [...new Set(dados.maquinaIds)] };
-    const gravado = await this.planos.salvar(orgId, unicos);
+    return { maquinas, talhoes, unicos: { ...dados, talhaoIds: [...new Set(dados.talhaoIds)], maquinaIds: [...new Set(dados.maquinaIds)] } };
+  }
 
+  /** Plano que começa hoje entra na escala das máquinas que já têm operador (tarefa e talhão). */
+  private async escalarNoDia(orgId: string, unicos: DadosDoPlano, maquinas: Maquina[], agora: Date): Promise<void> {
     const hoje = diaLocal(agora);
     if (unicos.dataInicio === hoje) {
       const escala = await this.escalas.doDia(orgId, hoje);
@@ -310,7 +336,6 @@ export class PlanosService {
         if (operador) await this.escalas.definir(orgId, hoje, id, { operador, tarefa: tarefaDoPlano(unicos), talhaoId: unicos.talhaoIds[0]!, turno: atual?.turno ?? 'dia-todo' });
       }
     }
-    return this.montar(gravado, maquinas, talhoes);
   }
 
   private montar(p: PlanoGravado, maquinas: Maquina[], talhoes: Talhao[], envios: EnvioGravado[] = []): Plano {

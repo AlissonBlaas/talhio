@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Inject, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { NovoPlanoSchema, PedidoDeApagarPlanoSchema, type Culturas, type OpcoesDoPlano, type Plano, type PlanoApagado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
@@ -48,6 +48,13 @@ export class PlanosController {
   @Delete(':id')
   apagar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Query(new ZodPipe(PedidoDeApagarPlanoSchema)) pedido: z.output<typeof PedidoDeApagarPlanoSchema>): Promise<PlanoApagado> {
     return this.planos.apagar(orgId, id, pedido.naDeere === '1');
+  }
+
+  /** Muda um plano salvo que ainda não foi enviado à John Deere (409 `PLANO_JA_ENVIADO` depois disso). */
+  @SoAdmin()
+  @Put(':id')
+  editar(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Body(new ZodPipe(NovoPlanoSchema)) dados: z.output<typeof NovoPlanoSchema>): Promise<Plano> {
+    return this.planos.editar(orgId, id, dados);
   }
 
   @SoAdmin()

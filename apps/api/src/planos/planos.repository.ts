@@ -68,6 +68,15 @@ export class PlanosRepository {
     return plano ?? null;
   }
 
+  /** Troca os dados do plano. Os registros de envio (recusados ou pendentes) saem junto: o próximo envio parte do zero. */
+  async atualizar(orgId: string, id: string, dados: DadosDoPlano): Promise<PlanoGravado> {
+    return this.db.transaction(async (tx) => {
+      await tx.delete(planosEnvios).where(and(eq(planosEnvios.orgId, orgId), eq(planosEnvios.planoId, id)));
+      const [gravado] = await tx.update(planos).set(dados).where(and(eq(planos.orgId, orgId), eq(planos.id, id))).returning();
+      return gravado!;
+    });
+  }
+
   async salvar(orgId: string, dados: DadosDoPlano): Promise<PlanoGravado> {
     const [gravado] = await this.db.insert(planos).values({ id: randomUUID(), orgId, ...dados }).returning();
     return gravado!;

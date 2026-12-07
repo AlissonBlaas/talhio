@@ -114,6 +114,19 @@ describe('PlanosService', () => {
     expect(await service.listar(ORG)).toHaveLength(1);
   });
 
+  it('editar: muda o plano salvo e refaz a tarefa na escala; plano já enviado à John Deere não muda', async () => {
+    const plano = await service.criar(ORG, plantio(), AGORA);
+    const antes = (await service.listar(ORG)).length;
+    const editado = await service.editar(ORG, plano.id, plantio({ cultura: 'Milho', recado: 'Começar pela cabeceira' }), AGORA);
+    expect(editado).toMatchObject({ id: plano.id, cultura: 'Milho', recado: 'Começar pela cabeceira' });
+    // Editar não cria outro plano (o banco é o mesmo dos outros testes: conta o que havia antes).
+    expect(await service.listar(ORG)).toHaveLength(antes);
+    expect(await escalas.doDia(ORG, '2026-11-10')).toMatchObject([{ maquinaId: 'm-8r410', tarefa: 'Plantio de milho' }]);
+    await expect(service.editar(ORG, 'nao-existe', plantio(), AGORA)).rejects.toMatchObject({ response: { codigo: 'PLANO_NAO_ENCONTRADO' } });
+    await modulo.get(PlanosRepository).gravarEnvio(ORG, { planoId: plano.id, talhaoId: talhaoIds[0]!, estado: 'enviado', situacao: 'PLANNED', aviso: null, enviadoEm: new Date(), erid: 'erid-1' });
+    await expect(service.editar(ORG, plano.id, plantio({ cultura: 'Soja' }), AGORA)).rejects.toMatchObject({ response: { codigo: 'PLANO_JA_ENVIADO' } });
+  });
+
   it('plano para outro dia não mexe na escala de hoje', async () => {
     await service.criar(ORG, plantio({ dataInicio: '2026-11-12', maquinaIds: ['m-7r330'] }), AGORA);
     expect((await escalas.doDia(ORG, '2026-11-10')).map((e) => e.maquinaId)).toEqual(['m-8r410']);
