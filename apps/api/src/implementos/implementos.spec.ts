@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { FakeProvedor, type ProvedorMaquinas } from '@talhio/deere';
-import { NovoImplementoSchema } from '@talhio/shared';
+import { larguraDoModeloDaPlataforma, NovoImplementoSchema } from '@talhio/shared';
 import { BANCO } from '../banco/banco.module.js';
 import { criarBancoDeTeste } from '../banco/banco-de-teste.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
@@ -169,7 +169,9 @@ describe('ImplementosService: trazer da John Deere', () => {
     const primeira = await service.trazerDoFornecedor(ORG);
     expect(primeira).toMatchObject({ trazidos: 3, jaExistiam: 1, semOperacao: ['Carreta'] });
     const porNome = new Map(primeira.implementos.map((i) => [i.nome, i]));
-    expect(porNome.get('730D')).toMatchObject({ id: 'imp-deere-11', operacao: 'colheita', larguraM: null });
+    // Plataforma John Deere: a largura sai do modelo (730FD = 30 pés = 9,1 m). Plantadeira e grade: em branco.
+    expect(porNome.get('730D')).toMatchObject({ id: 'imp-deere-11', operacao: 'colheita', larguraM: 9.1 });
+    expect(porNome.get('DB 24 linhas')?.larguraM).toBeNull();
     expect(porNome.get('DB 24 linhas')?.operacao).toBe('plantio');
     expect(porNome.get('Grade da frente')?.operacao).toBe('preparo');
     expect(primeira.implementos).toHaveLength(4);
@@ -211,5 +213,18 @@ describe('ImplementosService: trazer da John Deere', () => {
       providers: [ImplementosService, ImplementosRepository, LarguraImplementoRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor() }],
     }).compile();
     expect(await modulo.get(ImplementosService).trazerDoFornecedor(ORG)).toEqual({ implementos: [], trazidos: 0, jaExistiam: 0, semOperacao: [] });
+  });
+});
+
+describe('largura da plataforma pelo modelo', () => {
+  it('os dois últimos algarismos são pés; só plataforma; modelo que não diz, nulo', () => {
+    expect(larguraDoModeloDaPlataforma('Platform', '730FD')).toBe(9.1);
+    expect(larguraDoModeloDaPlataforma('Platform', '725D')).toBe(7.6);
+    expect(larguraDoModeloDaPlataforma('Platform', '625F')).toBe(7.6);
+    expect(larguraDoModeloDaPlataforma('Draper Head', '622')).toBe(6.7);
+    expect(larguraDoModeloDaPlataforma('Platform', '608C')).toBeNull();
+    expect(larguraDoModeloDaPlataforma('Planter', '1725')).toBeNull();
+    expect(larguraDoModeloDaPlataforma('Platform', null)).toBeNull();
+    expect(larguraDoModeloDaPlataforma(null, '730FD')).toBeNull();
   });
 });

@@ -61,6 +61,19 @@ export function operacaoDoTipoDeImplemento(tipo: string | null, nome = ''): Oper
   return null;
 }
 
+/**
+ * Largura de trabalho (m) de uma plataforma de colheita pelo MODELO: nas plataformas John Deere os dois últimos
+ * algarismos são a largura em pés (730FD = 30 pés = 9,1 m; 725D e 625F = 25 pés = 7,6 m; 622 = 22 pés = 6,7 m).
+ * Só plataformas (o cadastro da John Deere não informa a largura; plantadeira, grade e barra não a trazem no
+ * modelo). Nulo = não dá para saber: a pessoa preenche. É um ponto de partida: quem cadastra confere.
+ */
+export function larguraDoModeloDaPlataforma(tipo: string | null, modelo: string | null): number | null {
+  if (!/platform|header|draper|plataforma/i.test(tipo ?? '')) return null;
+  const achado = /^\D*\d(\d{2})\D*$/.exec((modelo ?? '').trim());
+  const pes = achado ? Number(achado[1]) : 0;
+  return pes >= 15 && pes <= 50 ? Math.round(pes * 0.3048 * 10) / 10 : null;
+}
+
 /** O que o "Trazer da John Deere" fez: a lista já atualizada e a conta do que entrou. */
 export const ImplementosTrazidosSchema = z.object({
   implementos: ListaImplementosSchema,

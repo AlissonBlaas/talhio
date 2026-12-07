@@ -47,7 +47,7 @@ export function ImplementoDaMaquina({ maquina }: { maquina: Maquina }) {
         )}
       </View>
       <Text style={styles.apoio}>
-        {atual ? `${resumoDoImplemento(atual)}. As passadas desta máquina contam como essa operação.` : 'Sem implemento escolhido, as passadas são lidas pelo tipo da máquina (trator = plantio).'}
+        {atual ? `${resumoDoImplemento(atual)}. As passadas desta máquina contam como essa operação.${atual.larguraM === null ? ' Ele está sem largura no cadastro: o hectare feito sai por 12 m até alguém informar.' : ''}` : 'Sem implemento escolhido, as passadas são lidas pelo tipo da máquina (trator = plantio).'}
       </Text>
       <Modal visible={aberto} animationType="slide" presentationStyle="pageSheet" onRequestClose={fechar}>
         <View style={[styles.folha, { paddingBottom: Math.max(bottom, 16) }]}>

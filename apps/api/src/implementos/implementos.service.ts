@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { ProvedorMaquinas } from '@talhio/deere';
-import { operacaoDoTipoDeImplemento, type Implemento, type ImplementosTrazidos, type NovoImplementoSchema } from '@talhio/shared';
+import { larguraDoModeloDaPlataforma, operacaoDoTipoDeImplemento, type Implemento, type ImplementosTrazidos, type NovoImplementoSchema } from '@talhio/shared';
 import type { z } from 'zod';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
@@ -37,17 +37,28 @@ export class ImplementosService {
    * abertura) e a falha tenta de novo em 5 min.
    */
   async listarTrazendo(orgId: string, agora: number = Date.now()): Promise<Implemento[]> {
-    if ((this.trazidoEm.get(orgId) ?? 0) <= agora) {
-      this.trazidoEm.set(orgId, agora + 12 * 3_600_000);
-      const trazendo = this.trazerDoFornecedor(orgId).then(
-        () => undefined,
-        () => void this.trazidoEm.set(orgId, agora + 5 * 60_000),
-      );
+    const trazendo = this.trazerSeForHora(orgId, agora);
+    if (trazendo) {
       let relogio: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([trazendo, new Promise<void>((pronto) => (relogio = setTimeout(pronto, 4_000)))]);
       clearTimeout(relogio);
     }
     return this.repositorio.listar(orgId);
+  }
+
+  /**
+   * Traz os implementos da John Deere se já passou o prazo desta fazenda (12 h; 5 min depois de uma falha). Devolve
+   * a leitura em andamento, ou nulo se não era hora. Quem lista as máquinas chama isto sem esperar: é a primeira
+   * coisa que o app pede ao entrar (e logo depois de conectar a John Deere no início de uso), então os implementos
+   * já estão no cadastro quando a pessoa chega na aba ou na tela da máquina. Nunca rejeita.
+   */
+  trazerSeForHora(orgId: string, agora: number = Date.now()): Promise<void> | null {
+    if ((this.trazidoEm.get(orgId) ?? 0) > agora) return null;
+    this.trazidoEm.set(orgId, agora + 12 * 3_600_000);
+    return this.trazerDoFornecedor(orgId).then(
+      () => undefined,
+      () => void this.trazidoEm.set(orgId, agora + 5 * 60_000),
+    );
   }
 
   /**
@@ -134,7 +145,7 @@ export class ImplementosService {
    * Traz para o cadastro os implementos que a fazenda tem na John Deere. Cada um entra uma vez só: o id do cadastro
    * sai do id de lá, então trazer de novo não duplica nem desfaz o que foi mudado aqui (nome, operação, largura).
    * Fica de fora o que já existe com o mesmo nome (cadastrado à mão) e o que o Talhio não sabe dizer o que faz.
-   * A largura não vem de lá: entra em branco para a pessoa preencher.
+   * A largura não vem de lá: nas plataformas sai do modelo (`larguraDoModeloDaPlataforma`); nos outros entra em branco.
    */
   async trazerDoFornecedor(orgId: string): Promise<ImplementosTrazidos> {
     const [externos, atuais] = await Promise.all([this.provedor.implementosExternos?.(orgId) ?? [], this.repositorio.listar(orgId)]);
@@ -146,8 +157,12 @@ export class ImplementosService {
     for (const externo of externos) {
       const id = `imp-deere-${externo.id}`;
       const nome = externo.nome.slice(0, 60);
+      const largura = larguraDoModeloDaPlataforma(externo.tipo, externo.modelo);
       if (ids.has(id) || nomes.has(nome.toLowerCase())) {
         jaExistiam += 1;
+        // Veio de lá antes, sem largura, e o modelo diz qual é: preenche (a máquina que está com ele acompanha).
+        const gravado = atuais.find((i) => i.id === id);
+        if (gravado && gravado.larguraM === null && largura !== null) await this.editar(orgId, id, { nome: gravado.nome, operacao: gravado.operacao, larguraM: largura });
         continue;
       }
       const operacao = operacaoDoTipoDeImplemento(externo.tipo, `${externo.nome} ${externo.modelo ?? ''}`);
@@ -155,7 +170,7 @@ export class ImplementosService {
         semOperacao.push(nome);
         continue;
       }
-      await this.repositorio.salvar(orgId, { id, nome, operacao, larguraM: null });
+      await this.repositorio.salvar(orgId, { id, nome, operacao, larguraM: largura });
       nomes.add(nome.toLowerCase());
       trazidos += 1;
     }

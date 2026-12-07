@@ -8,6 +8,7 @@ import { diaLocal, FUSO } from '../shared/dia.js';
 import { pontoNoPoligono } from '../shared/geo.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { ImplementosRepository } from '../implementos/implementos.repository.js';
+import { ImplementosService } from '../implementos/implementos.service.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
 import { ManutencaoRepository, type ManutencaoGravada } from './manutencao.repository.js';
 
@@ -74,9 +75,13 @@ export class MaquinasService {
     @Optional() @Inject(ManutencaoRepository) private readonly manutencoes?: ManutencaoRepository,
     // Opcional: sem ele as máquinas saem sem o implemento do cadastro.
     @Optional() @Inject(ImplementosRepository) private readonly implementos?: ImplementosRepository,
+    // Opcional: traz os implementos da John Deere em segundo plano quando as máquinas são listadas.
+    @Optional() @Inject(ImplementosService) private readonly cadastroDeImplementos?: ImplementosService,
   ) {}
 
   async listar(orgId: string, agora: Date = new Date()): Promise<Maquina[]> {
+    // Sem esperar: as máquinas não atrasam por causa disso.
+    void this.cadastroDeImplementos?.trazerSeForHora(orgId, agora.getTime());
     const [externas, talhoes, escala, larguras, manutencoes] = await Promise.all([
       this.provedor.listarMaquinas(orgId),
       this.talhoes.listar(orgId),

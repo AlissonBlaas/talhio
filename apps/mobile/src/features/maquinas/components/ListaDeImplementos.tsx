@@ -19,7 +19,7 @@ export const resumoDoImplemento = (i: Pick<Implemento, 'operacao' | 'larguraM'>)
 /** O que dizer depois de trazer da John Deere. */
 export function resumoDoQueVeio(r: ImplementosTrazidos): string {
   const partes: string[] = [];
-  if (r.trazidos > 0) partes.push(`${r.trazidos === 1 ? '1 implemento trazido' : `${r.trazidos} implementos trazidos`}. Confira a operação e preencha a largura de cada um.`);
+  if (r.trazidos > 0) partes.push(`${r.trazidos === 1 ? '1 implemento trazido' : `${r.trazidos} implementos trazidos`}. Confira a operação e a largura de cada um.`);
   else if (r.jaExistiam > 0) partes.push('Tudo o que está na John Deere já estava no cadastro.');
   else if (r.semOperacao.length === 0) partes.push('A fazenda não tem implementos cadastrados na John Deere.');
   if (r.semOperacao.length > 0) partes.push(`Ficou de fora, porque não deu para saber o que faz: ${r.semOperacao.join(', ')}. Cadastre por "Novo implemento".`);
@@ -86,6 +86,7 @@ export function ListaDeImplementos({ maquinas }: { maquinas: Maquina[] }) {
                 <Text style={styles.nome} numberOfLines={1}>{item.nome}</Text>
                 <Text style={styles.detalhe} numberOfLines={1}>{resumoDoImplemento(item)}</Text>
                 <Text style={[styles.onde, naMaquina ? styles.emUso : null]} numberOfLines={1}>{naMaquina ? `Em ${naMaquina}` : 'Fora de uso'}</Text>
+                {item.larguraM === null ? <Text style={styles.semLargura}>Sem largura: o hectare feito sai por 12 m. Toque para informar.</Text> : null}
               </View>
               {admin ? <Text style={styles.editar}>Editar</Text> : null}
             </Pressable>
@@ -123,6 +124,7 @@ const styles = StyleSheet.create({
   nome: { fontFamily: fontes.rotulo, fontSize: 16, lineHeight: 20, color: cores.texto },
   detalhe: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 17, color: cores.textoMedio },
   onde: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 16, color: cores.textoSuave },
+  semLargura: { alignSelf: 'flex-start', marginTop: 4, paddingVertical: 3, paddingHorizontal: 8, borderRadius: 8, backgroundColor: cores.alertaFundo, fontFamily: fontes.semi, fontSize: 12, lineHeight: 16, color: cores.alerta },
   emUso: { fontFamily: fontes.semi, color: cores.primario },
   editar: { fontFamily: fontes.semi, fontSize: 13, color: cores.primario },
   vazio: { backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda, borderRadius: 22, padding: 18, gap: 6 },
