@@ -532,6 +532,7 @@ describe('DeereProvedor: escrita', () => {
     /** `cadastro`: o que a fazenda tem na John Deere em cada lista (varieties, chemicals, operators...); `null` = a lista dá erro. */
     function redeDePlanos(recusa: number[] = [], linhas: unknown[] = [{ id: 'G1', name: 'Reta 1' }], cadastro: Record<string, unknown[] | null> = {}) {
       const envios: any[] = [];
+      const linhasCriadas: any[] = [];
       const apagados: string[] = [];
       const idiomas: string[] = [];
       const http = (async (url: string, init?: RequestInit) => {
@@ -539,6 +540,11 @@ describe('DeereProvedor: escrita', () => {
           envios.push(JSON.parse(String(init.body)));
           const status = recusa.shift() ?? 201;
           return new Response(status === 201 ? null : '{"errors":[{"message":"invalid equipment"}]}', { status });
+        }
+        if (init?.method === 'POST' && url === `${BASE}/organizations/111/fields/T1/guidanceLines`) {
+          linhasCriadas.push(JSON.parse(String(init.body)));
+          if (cadastro.guidanceLines === null) return new Response('{"errors":[{"message":"no write"}]}', { status: 403 });
+          return new Response(null, { status: 201, headers: { Location: `${BASE}/organizations/111/fields/T1/guidanceLines/NOVA` } });
         }
         if (init?.method === 'DELETE') {
           apagados.push(url);
@@ -561,7 +567,7 @@ describe('DeereProvedor: escrita', () => {
       }) as unknown as typeof fetch;
       const registros: string[] = [];
       const provedor = new DeereProvedor({ clientId: 'a', clientSecret: 'b', baseUrl: BASE, obterToken: async () => 'tok', obterOrganizacao: async () => '111', http, esperar: async () => undefined, registrar: (l) => registros.push(l) });
-      return { provedor, envios, registros, apagados, idiomas };
+      return { provedor, envios, linhasCriadas, registros, apagados, idiomas };
     }
 
     it('cria o plano com talhão, operação, ano, máquina (pelo id do equipamento), linha e instruções', async () => {
@@ -587,9 +593,34 @@ describe('DeereProvedor: escrita', () => {
       ]);
     });
 
-    it('adubação e pulverização são "Application", colheita é "Harvest"; linha que não existe lá (ou em dobro) não vai', async () => {
-      const { provedor, envios } = redeDePlanos([], [{ id: 'G1', name: 'Reta 1' }, { id: 'G2', name: 'Reta 1' }]);
-      expect(await provedor.enviarPlano('org', { ...plano, operacao: 'adubacao' }, ERID)).toMatchObject({ comLinha: false, comMaquinas: true, aviso: null });
+    it('linha AB que ainda não está no talhão da John Deere é criada antes do plano; a que já está não é criada de novo', async () => {
+      const linha = { nome: 'Reta 1', a: [-52.3, -31.7] as [number, number], b: [-52.3, -31.69] as [number, number] };
+      const nova = redeDePlanos([], []);
+      expect(await nova.provedor.enviarPlano('org', { ...plano, linhaNome: null, linha }, ERID)).toMatchObject({ comLinha: true, aviso: null });
+      expect(nova.linhasCriadas).toEqual([expect.objectContaining({ '@type': 'ABLine', name: 'Reta 1', aPoint: { '@type': 'Point', lat: -31.7, lon: -52.3 }, bPoint: { '@type': 'Point', lat: -31.69, lon: -52.3 } })]);
+      expect(nova.envios[0].guidanceSettings.includeGuidance).toEqual([{ entityType: 'GUIDANCE_LINE', entityUri: `${BASE}/organizations/111/fields/T1/guidanceLines/NOVA` }]);
+      expect(nova.registros.some((l) => l.includes('linha AB "Reta 1" criada na John Deere'))).toBe(true);
+
+      // Já existe lá (duas com o mesmo nome): nenhuma é criada e vai a que começa mais perto do ponto A.
+      const repetida = redeDePlanos([], [{ id: 'G1', name: 'Reta 1', aPoint: { lat: -31.0, lon: -52.0 } }, { id: 'G2', name: 'Reta 1', aPoint: { lat: -31.7, lon: -52.3 } }, { id: 'G3', name: 'Reta 1', archived: true }]);
+      await repetida.provedor.enviarPlano('org', { ...plano, linhaNome: null, linha }, ERID);
+      expect(repetida.linhasCriadas).toEqual([]);
+      expect(repetida.envios[0].guidanceSettings.preferenceSettings.entityUri).toBe(`${BASE}/organizations/111/fields/T1/guidanceLines/G2`);
+
+      // A John Deere recusa criar a linha: o plano vai sem ela e o aviso diz isso.
+      const recusada = redeDePlanos([], [], { guidanceLines: null });
+      const r = await recusada.provedor.enviarPlano('org', { ...plano, linhaNome: null, linha }, ERID);
+      expect(r).toMatchObject({ comLinha: false, comMaquinas: true });
+      expect(r.aviso).toContain('não aceitou criar a linha AB "Reta 1"');
+      expect(recusada.envios[0]).not.toHaveProperty('guidanceSettings');
+      expect(recusada.registros.some((l) => l.includes('linha AB "Reta 1" RECUSADA') && l.includes('HTTP 403'))).toBe(true);
+    });
+
+    it('adubação e pulverização são "Application", colheita é "Harvest"; linha só pelo nome que não existe lá não vai, e o aviso diz', async () => {
+      const { provedor, envios } = redeDePlanos([], [{ id: 'G9', name: 'Outra' }]);
+      const semLinha = await provedor.enviarPlano('org', { ...plano, operacao: 'adubacao' }, ERID);
+      expect(semLinha).toMatchObject({ comLinha: false, comMaquinas: true });
+      expect(semLinha.aviso).toContain('não tem na John Deere uma linha AB chamada "Reta 1"');
       await provedor.enviarPlano('org', { ...plano, operacao: 'colheita', linhaNome: null, maquinaIds: ['900', 'nao-existe'] }, ERID);
       expect(envios.map((e) => e.workType.instanceDomainId)).toEqual(['dtiApplication', 'dtiHarvest']);
       expect(envios[0]).not.toHaveProperty('guidanceSettings');
@@ -676,47 +707,64 @@ describe('DeereProvedor: escrita', () => {
       expect(umaVez.envios[1].workPlanAssignments).toHaveLength(1);
       expect(umaVez.envios[1]).toHaveProperty('guidanceSettings');
       // O motivo de cada recusa fica no log, não só o da última.
-      expect(umaVez.registros.some((l) => l.includes('tentativa 1 de 3 (cultura, taxa de sementes + a máquina e a linha de guia) RECUSADA, HTTP 400') && l.includes('invalid equipment') && l.includes('"varietySelectionMode":"EMBED_ALL"'))).toBe(true);
-      expect(umaVez.registros.some((l) => l.includes('tentativa 2 de 3 (cultura + a máquina e a linha de guia) ACEITA'))).toBe(true);
+      expect(umaVez.registros.some((l) => l.includes('tentativa 1 de 5 (cultura, taxa de sementes + a máquina + a linha de guia) RECUSADA, HTTP 400') && l.includes('invalid equipment') && l.includes('"varietySelectionMode":"EMBED_ALL"'))).toBe(true);
+      expect(umaVez.registros.some((l) => l.includes('tentativa 2 de 5 (cultura + a máquina + a linha de guia) ACEITA'))).toBe(true);
 
       const tresVezes = redeDePlanos([400, 400]);
       const r3 = await tresVezes.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
-      expect(r3).toMatchObject({ comMaquinas: false, comLinha: false, comInsumos: false });
+      // Máquina e linha saem uma de cada vez: primeiro sem a linha (a máquina fica)...
+      expect(r3).toMatchObject({ comMaquinas: true, comLinha: false, comInsumos: false });
+      expect(r3.aviso).toContain('não aceitou a linha de guia neste plano');
       expect(tresVezes.envios[2].operations[0].operationInputs).toEqual(cultura);
-      expect(tresVezes.envios[2].workPlanAssignments).toEqual([]);
+      expect(tresVezes.envios[2].workPlanAssignments).toHaveLength(1);
+      expect(tresVezes.envios[2]).not.toHaveProperty('guidanceSettings');
+      // ...depois sem a máquina (a linha fica)...
+      const quatroVezes = redeDePlanos([400, 400, 400]);
+      const r4 = await quatroVezes.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
+      expect(r4).toMatchObject({ comMaquinas: false, comLinha: true, comInsumos: false });
+      expect(r4.aviso).toContain('não aceitou a máquina neste plano');
+      expect(quatroVezes.envios[3].workPlanAssignments).toEqual([]);
+      expect(quatroVezes.envios[3]).toHaveProperty('guidanceSettings');
+      // ...e por fim só talhão, operação e cultura.
+      const cincoVezes = redeDePlanos([400, 400, 400, 400]);
+      const r5 = await cincoVezes.provedor.enviarPlano('org', { ...plano, sementesPorHa: 300000 }, ERID);
+      expect(r5).toMatchObject({ comMaquinas: false, comLinha: false, comInsumos: false });
+      expect(cincoVezes.envios[4].operations[0].operationInputs).toEqual(cultura);
+      expect(cincoVezes.envios[4].workPlanAssignments).toEqual([]);
 
       // Só a cultura como dado: não há o que tirar antes da máquina e da linha.
       const duasVezes = redeDePlanos([400]);
       const r2 = await duasVezes.provedor.enviarPlano('org', plano, ERID);
-      expect(r2).toMatchObject({ comMaquinas: false, comLinha: false, comInsumos: false });
+      expect(r2).toMatchObject({ comMaquinas: true, comLinha: false, comInsumos: false });
       expect(duasVezes.envios).toHaveLength(2);
       expect(duasVezes.envios[1].operations[0].operationInputs).toEqual(cultura);
-      expect(r2.aviso).toContain('a máquina e a linha de guia');
-      expect(duasVezes.envios[1].workPlanAssignments).toEqual([]);
+      expect(r2.aviso).toContain('a linha de guia');
+      expect(duasVezes.envios[1].workPlanAssignments).toHaveLength(1);
     });
 
     it('recusado com máquina e linha (400 sem dado de cultura, ou 403): tenta de novo só com talhão e operação e diz o que ficou de fora', async () => {
       for (const status of [400, 403]) {
         // No 403 (licença, permissão) tirar a cultura não resolve: vai direto ao mais simples, mesmo com cultura.
-        const { provedor, envios, registros } = redeDePlanos([status]);
+        const { provedor, envios, registros } = redeDePlanos([status, status, status]);
         const r = await provedor.enviarPlano('org', status === 400 ? { ...plano, cultura: 'Feijão' } : plano, ERID);
         expect(r).toMatchObject({ id: ERID, comMaquinas: false, comLinha: false });
         expect(r.aviso).toContain('a máquina e a linha de guia');
-        expect(envios).toHaveLength(2);
-        expect(envios[1].workPlanAssignments).toEqual([]);
+        // Completo, só com a máquina, só com a linha e, por fim, sem as duas.
+        expect(envios).toHaveLength(4);
+        expect(envios[3].workPlanAssignments).toEqual([]);
         // A cultura, quando há, fica (plantio sem ela é sempre recusado); "Feijão" não tem nome conhecido na John Deere.
-        expect(envios[1].operations[0].operationInputs).toEqual(status === 400 ? [] : [{ operationProduct: { inputUri: `${BASE}/cropTypes/SOYBEANS`, inputType: 'CROP', varietySelectionMode: 'NONE' } }]);
-        expect(envios[1]).not.toHaveProperty('guidanceSettings');
-        expect(envios[1].erid).toBe(ERID);
+        expect(envios[3].operations[0].operationInputs).toEqual(status === 400 ? [] : [{ operationProduct: { inputUri: `${BASE}/cropTypes/SOYBEANS`, inputType: 'CROP', varietySelectionMode: 'NONE' } }]);
+        expect(envios[3]).not.toHaveProperty('guidanceSettings');
+        expect(envios[3].erid).toBe(ERID);
         // O motivo que a John Deere mandou no 400 fica no log.
         if (status === 400) expect(registros.some((l) => l.includes('invalid equipment'))).toBe(true);
       }
     });
 
     it('recusado também sem nada: o erro sobe; 409 (mesmo erid) conta como já enviado', async () => {
-      const recusado = redeDePlanos([400, 400]);
+      const recusado = redeDePlanos([400, 400, 400, 400]);
       await expect(recusado.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ status: 400 });
-      const semAcesso = redeDePlanos([403, 403]);
+      const semAcesso = redeDePlanos([403, 403, 403, 403]);
       await expect(semAcesso.provedor.enviarPlano('org', plano, ERID)).rejects.toMatchObject({ codigo: 'DEERE_SEM_ACESSO' });
       const repetido = redeDePlanos([409]);
       expect(await repetido.provedor.enviarPlano('org', plano, ERID)).toMatchObject({ id: ERID, aviso: null });

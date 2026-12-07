@@ -7,6 +7,7 @@ import { EscalaRepository } from '../escala/escala.repository.js';
 import { diaLocal, FUSO } from '../shared/dia.js';
 import { pontoNoPoligono } from '../shared/geo.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
+import { ImplementosRepository } from '../implementos/implementos.repository.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
 import { ManutencaoRepository, type ManutencaoGravada } from './manutencao.repository.js';
 
@@ -71,6 +72,8 @@ export class MaquinasService {
     @Inject(LarguraImplementoRepository) private readonly larguras: LarguraImplementoRepository,
     // Opcional: sem ele as máquinas saem sem manutenção cadastrada.
     @Optional() @Inject(ManutencaoRepository) private readonly manutencoes?: ManutencaoRepository,
+    // Opcional: sem ele as máquinas saem sem o implemento do cadastro.
+    @Optional() @Inject(ImplementosRepository) private readonly implementos?: ImplementosRepository,
   ) {}
 
   async listar(orgId: string, agora: Date = new Date()): Promise<Maquina[]> {
@@ -88,7 +91,12 @@ export class MaquinasService {
     for (const e of escala) if (!escalado.has(e.maquinaId)) escalado.set(e.maquinaId, e.operador);
     for (const e of escala) if (e.turno === 'dia-todo' || e.turno === turnoAgora) escalado.set(e.maquinaId, e.operador);
     const maquinas = await Promise.all(externas.map((externa) => this.montar(orgId, externa, talhoes, agora, escalado.get(externa.id) ?? null, larguras.get(externa.id) ?? null)));
-    return maquinas.map((m) => {
+    // O implemento do cadastro que está em cada máquina agora: o nome dele e o que ele faz.
+    const cadastrados = this.implementos ? await this.implementos.listar(orgId).catch(() => []) : [];
+    const implementoDe = new Map(cadastrados.flatMap((i) => i.maquinaIds.map((maquinaId) => [maquinaId, i] as const)));
+    return maquinas.map((maquina) => {
+      const implemento = implementoDe.get(maquina.id);
+      const m = implemento ? { ...maquina, implemento: implemento.nome, implementoId: implemento.id, operacaoDoImplemento: implemento.operacao } : maquina;
       const cadastro = manutencoes.get(m.id);
       if (!cadastro) return m;
       const proximaComH = cadastro.feitaComH + cadastro.intervaloH;
@@ -268,6 +276,8 @@ export class MaquinasService {
       ano: externa.ano,
       telemetriaAtiva: externa.telemetriaAtiva,
       larguraImplementoM,
+      implementoId: null,
+      operacaoDoImplemento: null,
       manutencao: null,
       usoHoje,
     };

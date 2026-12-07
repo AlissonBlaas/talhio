@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Inject, Param, Post, Query } from '@nestjs/common';
-import { NovoPlanoSchema, PedidoDeApagarPlanoSchema, type Culturas, type Plano, type PlanoApagado } from '@talhio/shared';
+import { NovoPlanoSchema, PedidoDeApagarPlanoSchema, type Culturas, type OpcoesDoPlano, type Plano, type PlanoApagado } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, SoAdmin } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
@@ -20,6 +20,12 @@ export class PlanosController {
   @Get('culturas')
   culturas(@OrgAtual() orgId: string): Promise<Culturas> {
     return this.planos.culturas(orgId);
+  }
+
+  /** O que o formulário do plano oferece para escolher em vez de digitar (cadastro da John Deere + o que a fazenda já usou). */
+  @Get('opcoes')
+  opcoes(@OrgAtual() orgId: string): Promise<OpcoesDoPlano> {
+    return this.planos.opcoes(orgId);
   }
 
   @Get(':id')

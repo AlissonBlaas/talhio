@@ -81,8 +81,14 @@ export interface PlanoExterno {
   instrucoes?: string;
   /** Agrupa no Work Planner os planos de vários talhões que são o mesmo trabalho (até 255 caracteres). */
   ordemDeServico?: string;
-  /** Nome da linha AB do talhão: se existir UMA linha com esse nome no talhão da John Deere, ela vai no plano. */
+  /** Nome da linha AB do talhão: se existir uma linha com esse nome no talhão da John Deere, ela vai no plano. */
   linhaNome?: string | null;
+  /**
+   * A linha AB reta que o plano deve levar, com os pontos ([lng, lat]). Se o talhão da John Deere ainda não tem uma
+   * linha com esse nome (linha criada quando o talhão só existia no Talhio, ou a padrão da fazenda), ela é criada lá
+   * antes do plano. Com `linha`, `linhaNome` é ignorado.
+   */
+  linha?: { nome: string; a: [number, number]; b: [number, number] } | null;
 }
 
 /** Uma cultura do cadastro do fornecedor: nome técnico, nome para mostrar e se está em uso na fazenda. */
@@ -90,6 +96,15 @@ export interface CulturaExterna {
   nome: string;
   rotulo: string;
   ativa: boolean;
+}
+
+/** Os nomes que o cadastro de insumos do fornecedor tem em uso na fazenda (sem os arquivados), para o plano escolher em vez de digitar. */
+export interface InsumosExternos {
+  variedades: string[];
+  /** Defensivos e caldas (pulverização). */
+  defensivos: string[];
+  /** Fertilizantes e misturas secas (adubação). */
+  fertilizantes: string[];
 }
 
 /** Como ficou o plano criado no Work Planner da John Deere. */

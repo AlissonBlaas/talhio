@@ -19,11 +19,14 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { Campo, Grupo } from '../components/Campo';
 import { CampoDeCultura } from '../components/CampoDeCultura';
+import { CampoDeNome } from '../components/CampoDeNome';
 import { MaquinasDoPlano } from '../components/MaquinasDoPlano';
 import { PlanoSalvo } from '../components/PlanoSalvo';
 import { SeletorDeOperacao } from '../components/SeletorDeOperacao';
+import { ValoresUsados } from '../components/ValoresUsados';
 import { useCriarPlano } from '../hooks/useCriarPlano';
 import { useFormularioDoPlano } from '../hooks/useFormularioDoPlano';
+import { useOpcoesDoPlano } from '../hooks/useOpcoesDoPlano';
 import { nomeDaOperacao, PRODUTO } from '../textos';
 
 /** Até quantos talhões a escolha é um botão por talhão; acima disso vira uma linha que abre a lista com busca. */
@@ -34,6 +37,8 @@ const LIMITES_DA_DATA = (() => {
   const hoje = diaIso(new Date());
   return { hoje, minimo: somarDias(hoje, -90), maximo: somarDias(hoje, 365) };
 })();
+const TEXTOS_DA_VARIEDADE = { titulo: 'Variedade / híbrido', buscar: 'Buscar ou digitar a variedade', escolher: 'Escolher a variedade' };
+const TEXTOS_DO_PRODUTO = { titulo: 'Produto', buscar: 'Buscar ou digitar o produto', escolher: 'Escolher o produto' };
 
 export function PlanejarScreen() {
   const { talhaoId } = useLocalSearchParams<{ talhaoId: string }>();
@@ -64,8 +69,11 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
   const opcoesDeTalhao = useMemo<OpcaoDeBusca[]>(() => outros.map((t) => ({ chave: t.id, rotulo: t.nome, outrosNomes: t.grupo ? [t.grupo] : undefined, detalhe: hectares(t.areaHa) })), [outros]);
   const linhas = useLinhasDoTalhao(talhao);
   const { criar, salvando, salvo, erro, recomecar } = useCriarPlano();
+  const { opcoes, carregando: opcoesCarregando } = useOpcoesDoPlano();
   const produto = PRODUTO[form.operacao];
   const plantio = form.operacao === 'plantio';
+  // Pulverização escolhe entre os defensivos; plantio e adubação, entre os adubos.
+  const defensivo = form.operacao === 'pulverizacao';
   const pedeCultura = plantio || form.operacao === 'colheita';
 
   const salvar = () => {
@@ -120,23 +128,35 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
 
               {plantio ? (
                 <>
-                  <Campo rotulo="Variedade / híbrido *" value={form.textos.variedade} onChangeText={(v) => form.escrever('variedade', v)} placeholder="Ex.: nome do híbrido" maxLength={60} erro={form.falta('variedade') ? 'Informe a variedade' : null} />
+                  <CampoDeNome rotulo="Variedade / híbrido *" valor={form.textos.variedade} aoMudar={(v) => form.escrever('variedade', v.slice(0, 60))} nomes={opcoes.variedades} carregando={opcoesCarregando} erro={form.falta('variedade') ? 'Escolha a variedade' : null} textos={TEXTOS_DA_VARIEDADE} />
                   <View style={styles.dupla}>
-                    <Campo rotulo="Sementes por ha *" sufixo="/ha" value={form.textos.sementesPorHa} onChangeText={(v) => form.escrever('sementesPorHa', v)} placeholder="65.000" keyboardType="decimal-pad" maxLength={10} erro={form.falta('sementesPorHa') ? 'Informe a taxa' : null} />
-                    <Campo rotulo="Espaçamento" sufixo="cm" value={form.textos.espacamentoCm} onChangeText={(v) => form.escrever('espacamentoCm', v)} placeholder="50" keyboardType="decimal-pad" maxLength={6} />
+                    <View style={styles.comUsados}>
+                      <Campo rotulo="Sementes por ha *" sufixo="/ha" value={form.textos.sementesPorHa} onChangeText={(v) => form.escrever('sementesPorHa', v)} placeholder="65.000" keyboardType="decimal-pad" maxLength={10} erro={form.falta('sementesPorHa') ? 'Informe a taxa' : null} />
+                      <ValoresUsados valores={opcoes.valores.sementesPorHa} atual={form.textos.sementesPorHa} unidade="sementes por hectare" aoEscolher={(v) => form.escrever('sementesPorHa', v)} />
+                    </View>
+                    <View style={styles.comUsados}>
+                      <Campo rotulo="Espaçamento" sufixo="cm" value={form.textos.espacamentoCm} onChangeText={(v) => form.escrever('espacamentoCm', v)} placeholder="50" keyboardType="decimal-pad" maxLength={6} />
+                      <ValoresUsados valores={opcoes.valores.espacamentoCm} atual={form.textos.espacamentoCm} unidade="centímetros" aoEscolher={(v) => form.escrever('espacamentoCm', v)} />
+                    </View>
                   </View>
                 </>
               ) : null}
 
               {form.operacao === 'preparo' ? (
-                <Campo rotulo="Profundidade de trabalho" sufixo="cm" value={form.textos.profundidadeCm} onChangeText={(v) => form.escrever('profundidadeCm', v)} placeholder="20" keyboardType="decimal-pad" maxLength={5} />
+                <View style={styles.comUsados}>
+                  <Campo rotulo="Profundidade de trabalho" sufixo="cm" value={form.textos.profundidadeCm} onChangeText={(v) => form.escrever('profundidadeCm', v)} placeholder="20" keyboardType="decimal-pad" maxLength={5} />
+                  <ValoresUsados valores={opcoes.valores.profundidadeCm} atual={form.textos.profundidadeCm} unidade="centímetros" aoEscolher={(v) => form.escrever('profundidadeCm', v)} />
+                </View>
               ) : null}
 
               {produto ? (
-                <View style={styles.dupla}>
-                  <Campo rotulo={produto.rotulo} value={form.textos.produto} onChangeText={(v) => form.escrever('produto', v)} placeholder={produto.exemplo} maxLength={60} autoCapitalize="none" />
-                  <Campo rotulo="Dose" sufixo={produto.unidade} value={form.textos.doseProduto} onChangeText={(v) => form.escrever('doseProduto', v)} placeholder={produto.unidade === 'L/ha' ? '2,5' : '300'} keyboardType="decimal-pad" maxLength={8} />
-                </View>
+                <>
+                  <CampoDeNome rotulo={produto.rotulo} valor={form.textos.produto} aoMudar={(v) => form.escrever('produto', v.slice(0, 60))} nomes={defensivo ? opcoes.defensivos : opcoes.fertilizantes} carregando={opcoesCarregando} textos={{ ...TEXTOS_DO_PRODUTO, titulo: produto.rotulo, escolher: `Escolher (${produto.exemplo.replace('Ex.: ', 'ex.: ')})` }} />
+                  <View style={styles.comUsados}>
+                    <Campo rotulo="Dose" sufixo={produto.unidade} value={form.textos.doseProduto} onChangeText={(v) => form.escrever('doseProduto', v)} placeholder={produto.unidade === 'L/ha' ? '2,5' : '300'} keyboardType="decimal-pad" maxLength={8} />
+                    <ValoresUsados valores={defensivo ? opcoes.valores.doseDefensivo : opcoes.valores.doseFertilizante} atual={form.textos.doseProduto} unidade={produto.unidade} aoEscolher={(v) => form.escrever('doseProduto', v)} />
+                  </View>
+                </>
               ) : null}
 
               <CampoDeData rotulo="Data de início *" titulo="Quando o plano começa" valor={form.dataInicio} aoEscolher={form.setDataInicio} minimo={LIMITES_DA_DATA.minimo} maximo={LIMITES_DA_DATA.maximo} />
@@ -221,6 +241,8 @@ const styles = StyleSheet.create({
   linhaAbValor: { fontFamily: fontes.semi, fontSize: 14, lineHeight: 18, color: cores.texto },
   linhaAbAcao: { fontFamily: fontes.semi, fontSize: 13, color: cores.primario },
   dupla: { flexDirection: 'row', gap: 12 },
+  // Campo com os valores já usados logo embaixo.
+  comUsados: { flex: 1, gap: 8 },
   dica: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 17, color: cores.textoSuave },
   semMaquina: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoMedio, backgroundColor: cores.fundo, borderRadius: 22, padding: 12, overflow: 'hidden' },
   erroCampo: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 15, color: cores.perigo },

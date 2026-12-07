@@ -11,7 +11,7 @@ import { TalhoesRepository } from '../talhoes/talhoes.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { PlanosRepository } from './planos.repository.js';
-import { instrucoesDoPlano, operadoresDoPlano, PlanosService } from './planos.service.js';
+import { instrucoesDoPlano, linhaDoPlano, operadoresDoPlano, PlanosService } from './planos.service.js';
 
 // Meio-dia em Brasília de 10/11/2026.
 const AGORA = new Date('2026-11-10T15:00:00.000Z');
@@ -46,6 +46,34 @@ describe('PlanosService', () => {
     };
     expect((await service.culturas(ORG)).origem).toBe('padrao');
     delete provedor.culturas;
+  });
+
+  it('opções do plano: o cadastro da John Deere primeiro, depois o que a fazenda já usou, sem repetir; e os números já usados', async () => {
+    expect(await service.opcoes(ORG)).toEqual({ variedades: [], defensivos: [], fertilizantes: [], valores: { sementesPorHa: [], espacamentoCm: [], doseDefensivo: [], doseFertilizante: [], profundidadeCm: [] } });
+    const criados = [
+      await service.criar(ORG, plantio({ variedade: 'BMX Zeus', sementesPorHa: 300000, espacamentoCm: 45 }), AGORA),
+      await service.criar(ORG, plantio({ variedade: 'bmx zeus', sementesPorHa: 280000 }), AGORA),
+      await service.criar(ORG, NovoPlanoSchema.parse({ talhaoIds: [talhaoIds[0]], operacao: 'pulverizacao', produto: 'Glifosato', doseProduto: 2.5, dataInicio: '2026-11-10', maquinaIds: ['m-8r410'] }), AGORA),
+    ];
+    const provedor = modulo.get<{ insumos?: (org: string) => Promise<unknown> }>(PROVEDOR_MAQUINAS);
+    provedor.insumos = async () => ({ variedades: ['NS 5959'], defensivos: ['Glifosato'], fertilizantes: [] });
+    const opcoes = await service.opcoes(ORG);
+    expect(opcoes.variedades).toHaveLength(2);
+    expect(opcoes.variedades[0]).toEqual({ nome: 'NS 5959', doCadastro: true });
+    expect(opcoes.variedades[1]).toMatchObject({ doCadastro: false });
+    expect(opcoes.variedades[1]!.nome.toLowerCase()).toBe('bmx zeus');
+    expect(opcoes.defensivos).toEqual([{ nome: 'Glifosato', doCadastro: true }]);
+    expect(opcoes.fertilizantes).toEqual([]);
+    expect([...opcoes.valores.sementesPorHa].sort()).toEqual([280000, 300000]);
+    expect(opcoes.valores.espacamentoCm).toEqual([45]);
+    expect(opcoes.valores.doseDefensivo).toEqual([2.5]);
+    // O cadastro de lá fora do ar: fica só o histórico da fazenda.
+    provedor.insumos = async () => {
+      throw new Error('fora do ar');
+    };
+    expect((await service.opcoes(ORG)).variedades).toHaveLength(1);
+    delete provedor.insumos;
+    for (const p of criados) await modulo.get(PlanosRepository).apagar(ORG, p.id);
   });
 
   it('o plano guarda o nome técnico da cultura escolhida; plano de app antigo fica sem ele', async () => {
@@ -268,5 +296,33 @@ describe('PlanosService', () => {
       expect(await service.apagar(ORG, soAqui.id, true)).toEqual({ naDeere: 'nao-tinha' });
       expect((await service.listar(ORG)).some((p) => p.id === soAqui.id)).toBe(false);
     });
+  });
+});
+
+describe('linhaDoPlano: a linha de guia que vai no plano é a que o aplicativo mostra no talhão', () => {
+  const quadrado = { type: 'Polygon' as const, coordinates: [[[-52.31, -31.71], [-52.3, -31.71], [-52.3, -31.7], [-52.31, -31.7], [-52.31, -31.71]] as [number, number][]] };
+  const talhao = { id: 't-1', contorno: quadrado };
+  const linha = (dados: Partial<import('@talhio/shared').Linha>) => ({ id: 'l-1', nome: 'Reta', talhaoId: 't-1', a: { lng: -52.31, lat: -31.71 }, b: { lng: -52.31, lat: -31.7 }, direcaoGraus: 0, padraoDaFazenda: false, tipo: 'reta' as const, passadas: null, ...dados });
+
+  it('linha criada no Talhio para o talhão (a mais nova) vai com os pontos, para ser criada na John Deere se faltar', () => {
+    expect(linhaDoPlano(talhao, 'F1', [linha({ nome: 'Velha' }), linha({ id: 'l-2', nome: 'Nova' }), linha({ id: 'l-3', talhaoId: 't-2', nome: 'De outro' })], [])).toEqual({ linha: { nome: 'Nova', a: [-52.31, -31.71], b: [-52.31, -31.7] } });
+  });
+
+  it('sem linha do Talhio: a que o talhão já tem na John Deere (reta com os pontos, curva só pelo nome)', () => {
+    const reta = { id: 'G1', nome: 'AB de lá', talhaoId: 'F1', a: [-52.3, -31.7] as [number, number], b: [-52.3, -31.69] as [number, number], padrao: false };
+    expect(linhaDoPlano(talhao, 'F1', [], [reta])).toEqual({ linha: { nome: 'AB de lá', a: [-52.3, -31.7], b: [-52.3, -31.69] } });
+    expect(linhaDoPlano(talhao, 'F1', [], [{ ...reta, nome: 'Curva', passadas: [[[-52.3, -31.7], [-52.3, -31.69]]] }])).toEqual({ linhaNome: 'Curva' });
+  });
+
+  it('sem nenhuma: a padrão da fazenda, com a direção dela passando pelo centro do talhão; sem padrão, plano sem linha', () => {
+    const padrao = linha({ id: 'l-9', nome: 'Padrão', talhaoId: 't-9', padraoDaFazenda: true, direcaoGraus: 90 });
+    const escolhida = linhaDoPlano(talhao, 'F1', [padrao], []);
+    expect(escolhida.linha?.nome).toBe('Padrão');
+    // Leste-oeste: A e B na mesma latitude (a do centro), um de cada lado.
+    expect(escolhida.linha!.a[1]).toBeCloseTo(-31.705, 6);
+    expect(escolhida.linha!.b[1]).toBeCloseTo(-31.705, 6);
+    expect(escolhida.linha!.a[0]).toBeLessThan(-52.305);
+    expect(escolhida.linha!.b[0]).toBeGreaterThan(-52.305);
+    expect(linhaDoPlano(talhao, 'F1', [], [])).toEqual({ linhaNome: null });
   });
 });

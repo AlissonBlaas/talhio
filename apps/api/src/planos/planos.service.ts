@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { DeereErro, type ProvedorMaquinas } from '@talhio/deere';
-import { CULTURAS_PADRAO, NOME_DA_OPERACAO_DO_PLANO as NOME_DA_OPERACAO, ORDEM_DOS_TURNOS, type Culturas, type Maquina, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
+import { DeereErro, type LinhaExterna, type PlanoExterno, type ProvedorMaquinas } from '@talhio/deere';
+import { centroDoPoligono, CULTURAS_PADRAO, linhaPelaDirecao, NOME_DA_OPERACAO_DO_PLANO as NOME_DA_OPERACAO, ORDEM_DOS_TURNOS, type Culturas, type OpcoesDoPlano, type Linha, type Maquina, type Plano, type PlanoApagado, type Talhao } from '@talhio/shared';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LinhasRepository } from '../linhas/linhas.repository.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
@@ -56,6 +56,23 @@ export function operadoresDoPlano(maquinaIds: string[], escala: { maquinaId: str
   return `${porMaquina.length > 1 || porMaquina[0]!.quantos > 1 ? 'Operadores' : 'Operador'}: ${lista}`;
 }
 
+/**
+ * A linha de guia que vai no plano de um talhão: a MESMA que o aplicativo mostra no talhão. Pela ordem: a linha AB
+ * criada no Talhio para ele (a mais nova); a que o talhão já tem na John Deere ou veio de arquivo; a padrão da
+ * fazenda, com a direção dela passando pelo centro do talhão. Linha reta vai com os pontos, para ser criada no talhão
+ * de lá se ainda não existir (linha feita quando o talhão só estava no Talhio nunca foi enviada); curva só pelo nome.
+ */
+export function linhaDoPlano(talhao: Pick<Talhao, 'id' | 'contorno'>, idNaDeere: string, doTalhio: Linha[], externas: LinhaExterna[]): Pick<PlanoExterno, 'linha' | 'linhaNome'> {
+  const propria = doTalhio.filter((l) => l.talhaoId === talhao.id).at(-1);
+  if (propria) return { linha: { nome: propria.nome, a: [propria.a.lng, propria.a.lat], b: [propria.b.lng, propria.b.lat] } };
+  const deLa = externas.filter((l) => l.talhaoId === idNaDeere || l.talhaoId === talhao.id).at(-1);
+  if (deLa) return deLa.passadas ? { linhaNome: deLa.nome } : { linha: { nome: deLa.nome, a: deLa.a, b: deLa.b } };
+  const padrao = doTalhio.find((l) => l.padraoDaFazenda);
+  if (!padrao) return { linhaNome: null };
+  const { a, b } = linhaPelaDirecao(centroDoPoligono(talhao.contorno), padrao.direcaoGraus);
+  return { linha: { nome: padrao.nome, a: [a.lng, a.lat], b: [b.lng, b.lat] } };
+}
+
 /** O que dizer a quem enviou quando a John Deere recusa o plano de um talhão. O motivo técnico fica só no log. */
 function avisoDaRecusa(erro: unknown): string {
   if (erro instanceof DeereErro) {
@@ -90,6 +107,37 @@ export class PlanosService {
     return doFornecedor && doFornecedor.length > 0 ? { origem: 'fornecedor', culturas: doFornecedor } : { origem: 'padrao', culturas: CULTURAS_PADRAO };
   }
 
+  /**
+   * O que o formulário do plano oferece para escolher em vez de digitar: variedades e produtos do cadastro da John
+   * Deere em uso na fazenda (primeiro; é o nome que vai como dado no plano) e os que a fazenda já usou nos últimos
+   * planos, mais os números já usados (do mais recente para o mais antigo, até 6 de cada). Nunca falha: sem o
+   * cadastro de lá, fica só o histórico da fazenda.
+   */
+  async opcoes(orgId: string): Promise<OpcoesDoPlano> {
+    const [anteriores, cadastro] = await Promise.all([this.planos.listar(orgId, 200), Promise.resolve(this.provedor.insumos?.(orgId) ?? null).catch(() => null)]);
+    const nomes = (doCadastro: string[], usados: (string | null)[]) => {
+      const vistos = new Set<string>();
+      const chave = (nome: string) => nome.trim().toLowerCase();
+      return [...doCadastro.map((nome) => ({ nome: nome.trim(), doCadastro: true })), ...usados.flatMap((nome) => (nome?.trim() ? [{ nome: nome.trim(), doCadastro: false }] : []))].filter((item) => item.nome && !vistos.has(chave(item.nome)) && vistos.add(chave(item.nome)));
+    };
+    const numeros = (usados: (number | null)[]) => [...new Set(usados.filter((n): n is number => n !== null && n > 0))].slice(0, 6);
+    const de = (...operacoes: string[]) => anteriores.filter((p) => operacoes.includes(p.operacao));
+    // O adubo entra no plano de adubação e também no de plantio (adubo de base).
+    const comAdubo = de('adubacao', 'plantio');
+    return {
+      variedades: nomes(cadastro?.variedades ?? [], anteriores.map((p) => p.variedade)),
+      defensivos: nomes(cadastro?.defensivos ?? [], de('pulverizacao').map((p) => p.produto)),
+      fertilizantes: nomes(cadastro?.fertilizantes ?? [], comAdubo.map((p) => p.produto)),
+      valores: {
+        sementesPorHa: numeros(anteriores.map((p) => p.sementesPorHa)),
+        espacamentoCm: numeros(anteriores.map((p) => p.espacamentoCm)),
+        doseDefensivo: numeros(de('pulverizacao').map((p) => p.doseProduto)),
+        doseFertilizante: numeros(comAdubo.map((p) => p.doseProduto)),
+        profundidadeCm: numeros(anteriores.map((p) => p.profundidadeCm)),
+      },
+    };
+  }
+
   /** `comPreparo`: falso para app antigo, que valida a operação com a lista fechada e quebraria com um plano de preparo. */
   async listar(orgId: string, comPreparo = true): Promise<Plano[]> {
     const [todos, maquinas, talhoes] = await Promise.all([this.planos.listar(orgId), this.maquinas.listar(orgId), this.talhoes.listar(orgId)]);
@@ -111,7 +159,14 @@ export class PlanosService {
    * recusado não impede os outros.
    */
   async enviar(orgId: string, id: string): Promise<Plano> {
-    const [gravado, maquinas, talhoes, linhas] = await Promise.all([this.planos.buscar(orgId, id), this.maquinas.listar(orgId), this.talhoes.listar(orgId), this.linhas.listar(orgId)]);
+    const [gravado, maquinas, talhoes, linhas, externas] = await Promise.all([
+      this.planos.buscar(orgId, id),
+      this.maquinas.listar(orgId),
+      this.talhoes.listar(orgId),
+      this.linhas.listar(orgId),
+      // As linhas que já estão na John Deere (ou vieram de arquivo): se não abrirem, o plano segue com as do Talhio.
+      this.provedor.listarLinhas(orgId).catch(() => [] as LinhaExterna[]),
+    ]);
     if (!gravado) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Plano não encontrado' });
     const anteriores = await this.planos.envios(orgId, [id]);
     const ordemDeServico = `Talhio · ${tarefaDoPlano(gravado)} · ${gravado.dataInicio.split('-').reverse().join('/')}`;
@@ -164,8 +219,7 @@ export class PlanosService {
             ano: Number(gravado.dataInicio.slice(0, 4)),
             instrucoes: instrucoesDoPlano(gravado, operadores),
             ordemDeServico,
-            // A linha AB própria do talhão (a mais nova), se foi criada no Talhio.
-            linhaNome: linhas.filter((l) => l.talhaoId === talhaoId).at(-1)?.nome ?? null,
+            ...linhaDoPlano(talhao, naDeere, linhas, externas),
           },
           erid,
         );

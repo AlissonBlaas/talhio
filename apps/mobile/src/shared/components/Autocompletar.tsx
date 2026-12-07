@@ -24,6 +24,11 @@ type Props = {
   /** Mensagem de erro do formulário; presente, o campo fica vermelho. */
   erro?: string | null;
   textos: { titulo: string; buscar: string; escolher: string };
+  /**
+   * Com ela, a lista aceita um nome NOVO: digitado um texto que não está na lista, aparece "Usar “texto”" no topo. É
+   * para listas que crescem com o uso (variedade, produto): o que foi usado uma vez passa a aparecer para escolher.
+   */
+  aoCriar?: (texto: string) => void;
 };
 
 const ALTURA_DO_ITEM = 52;
@@ -36,7 +41,7 @@ const LIMITE = 60;
  * Só aceita item da lista: não existe texto livre. A lista inteira fica no aparelho, então filtrar não chama o servidor.
  * Usado no plano (cultura) e na escala (talhão, quando a fazenda tem muitos).
  */
-export const Autocompletar = memo(function Autocompletar({ rotulo, valor, escolhida, opcoes, aoEscolher, estado = 'pronto', aoTentarDeNovo, erro, textos }: Props) {
+export const Autocompletar = memo(function Autocompletar({ rotulo, valor, escolhida, opcoes, aoEscolher, estado = 'pronto', aoTentarDeNovo, erro, textos, aoCriar }: Props) {
   const [aberto, setAberto] = useState(false);
   const escolher = useCallback(
     (opcao: OpcaoDeBusca | null) => {
@@ -63,22 +68,44 @@ export const Autocompletar = memo(function Autocompletar({ rotulo, valor, escolh
       </Pressable>
       {erro ? <Text style={styles.erro}>{erro}</Text> : null}
       <Modal visible={aberto} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAberto(false)}>
-        {aberto ? <Folha valor={valor} escolhida={escolhida} opcoes={opcoes} estado={estado} aoTentarDeNovo={aoTentarDeNovo} textos={textos} aoEscolher={escolher} aoFechar={() => setAberto(false)} /> : null}
+        {aberto ? (
+          <Folha
+            valor={valor}
+            escolhida={escolhida}
+            opcoes={opcoes}
+            estado={estado}
+            aoTentarDeNovo={aoTentarDeNovo}
+            textos={textos}
+            aoEscolher={escolher}
+            aoCriar={
+              aoCriar
+                ? (texto) => {
+                    aoCriar(texto);
+                    setAberto(false);
+                  }
+                : undefined
+            }
+            aoFechar={() => setAberto(false)}
+          />
+        ) : null}
       </Modal>
     </View>
   );
 });
 
-type DaFolha = Pick<Props, 'valor' | 'escolhida' | 'opcoes' | 'aoEscolher' | 'aoTentarDeNovo' | 'textos'> & { estado: NonNullable<Props['estado']>; aoFechar: () => void };
+type DaFolha = Pick<Props, 'valor' | 'escolhida' | 'opcoes' | 'aoEscolher' | 'aoTentarDeNovo' | 'textos' | 'aoCriar'> & { estado: NonNullable<Props['estado']>; aoFechar: () => void };
 
 /** A folha aberta: só existe enquanto está na tela, então a busca recomeça vazia a cada abertura. */
-function Folha({ valor, escolhida, opcoes, estado, aoTentarDeNovo, textos, aoEscolher, aoFechar }: DaFolha) {
+function Folha({ valor, escolhida, opcoes, estado, aoTentarDeNovo, textos, aoEscolher, aoCriar, aoFechar }: DaFolha) {
   const margens = useSafeAreaInsets();
   const [busca, setBusca] = useState('');
   // Digitar não espera a lista: o filtro roda com o texto "atrasado" e o teclado continua solto.
   const procurado = useDeferredValue(busca);
   const visiveis = useMemo(() => filtrarPorTexto(opcoes, procurado, (o) => [o.rotulo, ...(o.outrosNomes ?? [])], LIMITE), [opcoes, procurado]);
   const haMais = !procurado.trim() && opcoes.length > visiveis.length;
+  // Nome novo: só quando a lista aceita e o que foi digitado não é igual a nenhum item (sem contar caixa).
+  const digitado = busca.trim();
+  const novo = aoCriar && digitado && !opcoes.some((o) => o.rotulo.trim().toLowerCase() === digitado.toLowerCase()) ? digitado : null;
   const desenhar = useCallback(({ item }: { item: OpcaoDeBusca }) => <Item opcao={item} escolhido={escolhida !== undefined ? item.chave === escolhida : item.rotulo === valor} aoTocar={aoEscolher} />, [valor, escolhida, aoEscolher]);
 
   return (
@@ -101,15 +128,23 @@ function Folha({ valor, escolhida, opcoes, estado, aoTentarDeNovo, textos, aoEsc
         clearButtonMode="while-editing"
         accessibilityLabel={textos.buscar}
         // Enter com um resultado só já escolhe.
-        onSubmitEditing={() => (visiveis.length === 1 ? aoEscolher(visiveis[0]!) : undefined)}
+        onSubmitEditing={() => (visiveis.length === 1 ? aoEscolher(visiveis[0]!) : novo && visiveis.length === 0 ? aoCriar?.(novo) : undefined)}
         style={styles.busca}
       />
-      {estado === 'carregando' && opcoes.length === 0 ? (
+      {novo ? (
+        <Pressable accessibilityRole="button" onPress={() => aoCriar?.(novo)} style={styles.criar}>
+          <Icone nome="mais" cor={cores.sobreMilho} tamanho={16} espessura={2.4} />
+          <Text style={styles.criarTexto} numberOfLines={1}>
+            Usar “{novo}”
+          </Text>
+        </Pressable>
+      ) : null}
+      {estado === 'carregando' && opcoes.length === 0 && !aoCriar ? (
         <View style={styles.aviso}>
           <ActivityIndicator color={cores.mata} />
           <Text style={styles.avisoTexto}>Buscando a lista…</Text>
         </View>
-      ) : estado === 'falhou' && opcoes.length === 0 ? (
+      ) : estado === 'falhou' && opcoes.length === 0 && !aoCriar ? (
         <View style={styles.aviso}>
           <Text style={styles.avisoTexto}>A lista não veio. Confira a internet e tente de novo.</Text>
           {aoTentarDeNovo ? (
@@ -129,7 +164,11 @@ function Folha({ valor, escolhida, opcoes, estado, aoTentarDeNovo, textos, aoEsc
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.itens}
-          ListEmptyComponent={<Text style={styles.vazio}>Nada com “{procurado.trim()}”. Confira como está escrito.</Text>}
+          ListEmptyComponent={
+            <Text style={styles.vazio}>
+              {aoCriar ? (procurado.trim() ? `Nada na lista com “${procurado.trim()}”. Toque em “Usar” para ficar com esse nome: da próxima vez ele aparece aqui.` : 'A lista ainda está vazia. Digite o nome: da próxima vez ele aparece aqui para escolher.') : `Nada com “${procurado.trim()}”. Confira como está escrito.`}
+            </Text>
+          }
           ListFooterComponent={
             <>
               {haMais ? <Text style={styles.vazio}>Digite para ver as outras {opcoes.length - visiveis.length}.</Text> : null}
@@ -280,6 +319,8 @@ const styles = StyleSheet.create({
   avisoTexto: { fontFamily: fontes.regular, fontSize: 14, lineHeight: 20, color: cores.textoSuave, textAlign: 'center' },
   tentar: { minHeight: 44, paddingHorizontal: 20, borderRadius: 22, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center' },
   tentarTexto: { fontFamily: fontes.rotuloLeve, fontSize: 15, color: cores.sobreMilho },
+  criar: { minHeight: 48, borderRadius: 24, backgroundColor: cores.milho, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16 },
+  criarTexto: { flexShrink: 1, fontFamily: fontes.rotuloLeve, fontSize: 15, color: cores.sobreMilho },
   limpar: { minHeight: 44, justifyContent: 'center', marginTop: 4 },
   limparTexto: { fontFamily: fontes.medio, fontSize: 14, color: cores.perigoTexto },
 });

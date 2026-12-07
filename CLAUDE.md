@@ -1097,6 +1097,39 @@ Backend (`apps/api/src`)
   Equipamento" à parte; plano criado pela API fica em "Planejado" e só desce ao trator quando alguém envia. O preparo
   NÃO foi testado contra a John Deere real nem visto num aparelho.
 
+- Pedidos do Maurício de 07/12: linha AB no plano, % de plantio, implementos e planejamento por escolha (07/12, depois
+  do primeiro envio real ao trator: "as áreas chegaram, a linha AB não foi compatível"). (1) LINHA AB. Causa achada no
+  código: a linha criada quando o talhão só existia no Talhio ficava `so-no-talhio` e NUNCA era enviada depois; ao
+  mandar o plano o talhão era criado lá, `enviarPlano` procurava a linha pelo nome no talhão de lá, não achava e a
+  tirava em silêncio (o mesmo com a linha padrão da fazenda e com nome repetido). Agora `linhaDoPlano`
+  (`planos.service.ts`) escolhe a MESMA linha que o app mostra (própria do Talhio -> a que o talhão já tem lá -> padrão
+  da fazenda pelo centro do talhão) e manda os pontos em `PlanoExterno.linha`; `enviarPlano` cria a linha no talhão de
+  lá se faltar (`POST guidanceLines`), escolhe a mais perto do ponto A se o nome se repete, e o aviso diz quando o
+  plano foi sem linha. Máquina e linha saem do plano UMA de cada vez (completo -> sem dados -> só máquina -> só linha
+  -> só talhão): a recusa de uma não tira a outra e o log mostra qual não passou. NÃO conferido com a John Deere real:
+  o formato de `guidanceSettings` e do POST da linha continuam os da documentação; se o monitor ainda recusar, olhar
+  no log a linha `tentativa N de M (...) RECUSADA`. (2) % DE PLANTIO. Toda passada de trator contava como plantio
+  (`OPERACAO_DA_CATEGORIA`), inclusive gradeando ou adubando. Agora `operacaoDaPassada` (`talhoes.service.ts`) usa o
+  IMPLEMENTO que estava na máquina NAQUELE DIA; preparo do solo e adubação não são nenhuma das três operações do mapa
+  (contam no total do talhão, não como plantio; ainda NÃO são pintados por operação no mapa: `OperacaoNoMapa` é lista
+  fechada). Sem implemento escolhido, segue o tipo da máquina, e a tela da máquina diz isso. Dias anteriores à
+  primeira escolha de implemento continuam pelo tipo. (3) IMPLEMENTOS (`apps/api/src/implementos`, migração 0048:
+  `implementos` e `implementos_das_maquinas`, uma linha por troca com `desde`). `GET/POST /v1/implementos`,
+  `PUT/DELETE /v1/implementos/:id`, `POST /v1/implementos/maquinas/:maquinaId {implementoId|null}` (só admin).
+  Implemento = nome, operação (as cinco do plano) e largura OPCIONAL, informada uma vez. Pôr na máquina grava a troca
+  de hoje, tira o implemento da máquina em que estava e, se ele tem largura, ela vira a da máquina (mesma tabela e
+  mesmo refazer de antes). `Maquina.implemento` (nome), `implementoId` e `operacaoDoImplemento`. No app: a tela
+  Máquinas tem as abas "Máquinas | Implementos" (`ListaDeImplementos`, `FormularioDeImplemento`) e a tela da máquina
+  troca a linha "Implemento" por um seletor (`ImplementoDaMaquina`); a largura digitada continua existindo. Limite: a
+  largura é UMA por máquina, sem histórico; trocar de implemento refaz os hectares dos últimos 45 dias com a nova.
+  WEB ainda não tem implementos. (4) PLANEJAMENTO. `GET /v1/planos/opcoes` (`OpcoesDoPlano`): variedades, defensivos
+  e fertilizantes do cadastro da John Deere (`DeereProvedor.insumos`, só leitura) + o que a fazenda já usou, e os
+  números já usados. No app, variedade e produto são ESCOLHIDOS (`CampoDeNome`, `Autocompletar` com `aoCriar`: nome
+  novo é digitado uma vez na busca e passa a aparecer), os números têm os valores já usados para tocar
+  (`ValoresUsados`) e "Aplicar o mesmo plano também em" virou `SeletorDeTalhoes` (uma linha de resumo que abre a
+  tabela com nome, grupo, área, busca e marcar por grupo) no lugar da parede de siglas. Nada disso foi visto num
+  aparelho: só typecheck e os testes da API.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

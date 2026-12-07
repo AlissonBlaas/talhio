@@ -81,6 +81,10 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
     return (await this.de(orgId).culturas?.(orgId)) ?? null;
   }
 
+  async insumos(orgId: string) {
+    return (await this.de(orgId).insumos?.(orgId)) ?? { variedades: [], defensivos: [], fertilizantes: [] };
+  }
+
   async usoDeHoje(orgId: string, maquinaId: string) {
     const p = this.de(orgId);
     return p.usoDeHoje ? p.usoDeHoje(orgId, maquinaId) : null;
