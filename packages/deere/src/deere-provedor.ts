@@ -936,8 +936,12 @@ async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R
  * As formas das respostas seguem a documentação e ainda não foram conferidas no sandbox.
  */
 /** Tipo de trabalho do Work Planner para cada operação do Talhio (adubação e pulverização são "Application"). */
-/** Campo do `workPlanAssignments` que leva os implementos da máquina (a documentação da John Deere mostra `implementUris`; confirmar no log da primeira recusa). */
-const CAMPO_DO_IMPLEMENTO = 'implementUris';
+/**
+ * Campo do `workPlanAssignments` que leva os implementos da máquina. A especificação da Work Plans API não é pública;
+ * o primeiro nome segue o padrão do campo da máquina (`equipmentMachineUri`) e o segundo é a alternativa. O plano
+ * tenta um, depois o outro, e por fim vai sem implemento; o log `RECUSADA ... enviado:` mostra qual passou.
+ */
+const CAMPOS_DO_IMPLEMENTO = ['equipmentImplementUris', 'implementUris'] as const;
 
 const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest', preparo: 'dtiTillage' } as const;
 /** Item do cadastro da fazenda na John Deere: variedade, defensivo, fertilizante, mistura ou operador. */
@@ -2836,15 +2840,17 @@ export class DeereProvedor implements ProvedorMaquinas {
     const nome = (v: unknown): string => String((v as { name?: unknown } | null | undefined)?.name ?? '');
     try {
       const existentes = await this.cliente.listar<Record<string, unknown>>(orgId, `${raiz}/equipment?organizationIds=${encodeURIComponent(org)}&categories=Implement&archived=false&itemLimit=100`, 'application/json');
-      const parecido = existentes.find((e) => tipoDaOperacao.test(`${nome(e.type)} ${nome(e.equipmentType)} ${nome(e.model)}`) && id(e.make) && id(e.type ?? e.equipmentType) && id(e.model));
+      const parecido = existentes.find((e) => tipoDaOperacao.test(`${nome(e.type)} ${nome(e.equipmentType)} ${nome(e.model)}`) && Number.isFinite(Number(id(e.model))));
       if (!parecido) {
         this.config.registrar?.(`implemento "${dados.nome}" (${dados.operacao}): não criado na John Deere, a fazenda não tem lá um implemento dessa operação para copiar marca, tipo e modelo`);
         return null;
       }
+      // Formato da documentação (e conferido na conta da Mangueira em 07/12): `@type`, nome (até 30 letras, único na
+      // organização) e só o MODELO; marca e tipo saem dele. Número de série não é exigido.
       const criado = await this.cliente.criar(
         orgId,
         `/organizations/${encodeURIComponent(org)}/equipment`,
-        { type: 'Implement', name: dados.nome, equipmentMakeId: id(parecido.make), equipmentTypeId: id(parecido.type ?? parecido.equipmentType), equipmentModelId: id(parecido.model) },
+        { '@type': 'Implement', name: dados.nome.trim().slice(0, 30), model: { '@type': 'EquipmentModel', id: Number(id(parecido.model)) } },
         { base: raiz },
       );
       this.config.registrar?.(`implemento "${dados.nome}" criado na John Deere${criado ? ` (${criado})` : ' (sem id na resposta)'}`);
@@ -3034,7 +3040,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     const temOperador = operadorDe.size > 0;
     if (temOperador) levados.push('operador');
     // Implemento de cada máquina: só vai o que existe no cadastro de equipamentos da John Deere (tem id de lá).
-    // O nome do campo no `workPlanAssignments` é CAMPO_DO_IMPLEMENTO; se a John Deere recusar, a tentativa seguinte
+    // O nome do campo no `workPlanAssignments` sai de CAMPOS_DO_IMPLEMENTO; se a John Deere recusar, a tentativa seguinte
     // vai sem ele e o motivo (que traz o nome certo do campo) fica no log.
     const implementoDe = new Map<string, string[]>();
     const semImplemento: string[] = [];
@@ -3056,13 +3062,13 @@ export class DeereProvedor implements ProvedorMaquinas {
 
     // A cultura fica em TODA tentativa: plantio sem exatamente uma cultura é recusado ("Crop inputs should be 1").
     const soCultura = cultura ? [insumos[insumos.length - 1]] : [];
-    const corpo = (comInsumos: boolean, comMaquinas: boolean, comLinha: boolean, comImplementos = false) => ({
+    const corpo = (comInsumos: boolean, comMaquinas: boolean, comLinha: boolean, campoDoImplemento: string | null = null) => ({
       erid: chave,
       location: { fieldUri: campo },
       workType: tipo,
       year: plano.ano ?? new Date().getFullYear(),
       operations: [{ operationType: tipo, operationInputs: comInsumos ? insumos : soCultura }],
-      workPlanAssignments: comMaquinas ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}), ...(comImplementos && implementoDe.has(uri) ? { [CAMPO_DO_IMPLEMENTO]: implementoDe.get(uri) } : {}) })) : [],
+      workPlanAssignments: comMaquinas ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}), ...(campoDoImplemento && implementoDe.has(uri) ? { [campoDoImplemento]: implementoDe.get(uri) } : {}) })) : [],
       ...(comLinha && linha
         ? { guidanceSettings: { preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: linha }, includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: linha }] } }
         : {}),
@@ -3083,25 +3089,27 @@ export class DeereProvedor implements ProvedorMaquinas {
 
     // Do mais completo ao mais simples. Cada tentativa só existe se tira alguma coisa da anterior. Máquina e linha de
     // guia saem uma de cada vez: a recusa de uma não tira a outra do plano, e o log mostra qual das duas não passou.
-    const tentativas: { comInsumos: boolean; comMaquinas: boolean; comLinha: boolean; comImplementos: boolean; aviso: string | null }[] = [
-      { comInsumos: true, comMaquinas: temMaquinas, comLinha: temLinha, comImplementos: temMaquinas && temImplementos, aviso: juntar(...fixos) },
+    const tentativas: { comInsumos: boolean; comMaquinas: boolean; comLinha: boolean; campoDoImplemento: string | null; aviso: string | null }[] = [
+      ...(temMaquinas && temImplementos
+        ? CAMPOS_DO_IMPLEMENTO.map((campo) => ({ comInsumos: true, comMaquinas: true, comLinha: temLinha, campoDoImplemento: campo as string | null, aviso: juntar(...fixos) }))
+        : [{ comInsumos: true, comMaquinas: temMaquinas, comLinha: temLinha, campoDoImplemento: null, aviso: juntar(...fixos) }]),
       // Recusa do implemento sozinha não derruba variedade, produto, taxa e operador.
-      ...(temMaquinas && temImplementos ? [{ comInsumos: true, comMaquinas: true, comLinha: temLinha, comImplementos: false, aviso: juntar(semImplementos, ...fixos) }] : []),
-      ...(temInsumos ? [{ comInsumos: false, comMaquinas: temMaquinas, comLinha: temLinha, comImplementos: false, aviso: juntar(semInsumos, temImplementos ? semImplementos : null, ...fixos) }] : []),
+      ...(temMaquinas && temImplementos ? [{ comInsumos: true, comMaquinas: true, comLinha: temLinha, campoDoImplemento: null, aviso: juntar(semImplementos, ...fixos) }] : []),
+      ...(temInsumos ? [{ comInsumos: false, comMaquinas: temMaquinas, comLinha: temLinha, campoDoImplemento: null, aviso: juntar(semInsumos, temImplementos ? semImplementos : null, ...fixos) }] : []),
       ...(temMaquinas && temLinha
         ? [
-            { comInsumos: false, comMaquinas: true, comLinha: false, comImplementos: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a linha de guia')) },
-            { comInsumos: false, comMaquinas: false, comLinha: true, comImplementos: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a máquina')) },
+            { comInsumos: false, comMaquinas: true, comLinha: false, campoDoImplemento: null, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a linha de guia')) },
+            { comInsumos: false, comMaquinas: false, comLinha: true, campoDoImplemento: null, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a máquina')) },
           ]
         : []),
       ...(temMaquinas || temLinha
-        ? [{ comInsumos: false, comMaquinas: false, comLinha: false, comImplementos: false, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, `${recusou([temMaquinas ? 'a máquina' : null, temLinha ? 'a linha de guia' : null].filter(Boolean).join(' e '))} Ele foi criado só com o talhão e a operação.`) }]
+        ? [{ comInsumos: false, comMaquinas: false, comLinha: false, campoDoImplemento: null, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, `${recusou([temMaquinas ? 'a máquina' : null, temLinha ? 'a linha de guia' : null].filter(Boolean).join(' e '))} Ele foi criado só com o talhão e a operação.`) }]
         : []),
     ];
     for (const [i, tentativa] of tentativas.entries()) {
       const resultado = { id: chave, comMaquinas: tentativa.comMaquinas, comLinha: tentativa.comLinha, comInsumos: tentativa.comInsumos && (insumos.length > 0 || temOperador), aviso: tentativa.aviso };
-      const enviado = corpo(tentativa.comInsumos, tentativa.comMaquinas, tentativa.comLinha, tentativa.comImplementos);
-      const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comMaquinas ? 'a máquina' : null, tentativa.comImplementos ? 'o implemento' : null, tentativa.comLinha ? 'a linha de guia' : null].filter(Boolean).join(' + ') || 'só talhão e operação';
+      const enviado = corpo(tentativa.comInsumos, tentativa.comMaquinas, tentativa.comLinha, tentativa.campoDoImplemento);
+      const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comMaquinas ? 'a máquina' : null, tentativa.campoDoImplemento ? `o implemento (${tentativa.campoDoImplemento})` : null, tentativa.comLinha ? 'a linha de guia' : null].filter(Boolean).join(' + ') || 'só talhão e operação';
       const etapa = `plano ${chave}, talhão ${plano.talhaoId}: tentativa ${i + 1} de ${tentativas.length} (${levava})`;
       try {
         await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, enviado);

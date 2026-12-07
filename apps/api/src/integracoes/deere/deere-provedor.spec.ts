@@ -700,12 +700,18 @@ describe('DeereProvedor: escrita', () => {
       const { provedor, envios } = redeDePlanos([], [], cadastro);
       const r = await provedor.enviarPlano('org', { ...plano, linhaNome: null, cultura: 'Feijão', operadores: { '900': 'João' }, implementos: { '900': { id: '777', nome: 'Plantadeira' } } }, ERID);
       expect(r.aviso).toBeNull();
-      expect(envios[0].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1`, implementUris: [`${EQUIP}/equipment/777`] }]);
+      expect(envios[0].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1`, equipmentImplementUris: [`${EQUIP}/equipment/777`] }]);
 
-      const recusado = redeDePlanos([400], [], cadastro);
+      // Recusado com o primeiro nome do campo: tenta o outro nome, ainda com o implemento, e passa sem aviso.
+      const outroNome = redeDePlanos([400], [], cadastro);
+      const r1 = await outroNome.provedor.enviarPlano('org', { ...plano, linhaNome: null, cultura: 'Feijão', operadores: { '900': 'João' }, implementos: { '900': { id: '777', nome: 'Plantadeira' } } }, ERID);
+      expect(r1.aviso).toBeNull();
+      expect(outroNome.envios[1].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1`, implementUris: [`${EQUIP}/equipment/777`] }]);
+
+      const recusado = redeDePlanos([400, 400], [], cadastro);
       const r2 = await recusado.provedor.enviarPlano('org', { ...plano, linhaNome: null, cultura: 'Feijão', operadores: { '900': 'João' }, implementos: { '900': { id: '777', nome: 'Plantadeira' } } }, ERID);
       expect(r2.aviso).toContain('não aceitou o implemento');
-      expect(recusado.envios[1].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1` }]);
+      expect(recusado.envios[2].workPlanAssignments).toEqual([{ equipmentMachineUri: `${EQUIP}/equipment/55`, operatorUri: `${BASE}/organizations/111/operators/O1` }]);
 
       const semId = redeDePlanos([], []);
       const r3 = await semId.provedor.enviarPlano('org', { ...plano, linhaNome: null, implementos: { '900': { id: null, nome: 'Grade' } } }, ERID);
