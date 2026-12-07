@@ -42,7 +42,8 @@ const EnvSchema = z.object({
   /** Onde a Deere publica os endereços de login e de troca de token. */
   DEERE_WELL_KNOWN: z.string().url().default('https://signin.johndeere.com/oauth2/aus78tnlaysMraFhC1t7/.well-known/oauth-authorization-server'),
   /** Só o que o Talhio usa. Precisa estar entre as APIs aprovadas no portal. */
-  DEERE_ESCOPOS: z.string().default('offline_access ag1 ag2 ag3 eq1 org1 org2 work1 work2'),
+  // eq2 = escrever no cadastro de equipamentos (criar o implemento que falta lá). Vale para quem conectar de novo.
+  DEERE_ESCOPOS: z.string().default('offline_access ag1 ag2 ag3 eq1 eq2 org1 org2 work1 work2'),
   /** Chave que cifra os tokens da Deere no banco (32+ caracteres). Obrigatória com DEERE_PROVEDOR=deere. */
   DEERE_CRIPTO_CHAVE: z.string().min(32, 'DEERE_CRIPTO_CHAVE precisa de pelo menos 32 caracteres').optional(),
   /**
