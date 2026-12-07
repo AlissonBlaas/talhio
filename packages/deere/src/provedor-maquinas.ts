@@ -10,7 +10,7 @@ import type {
   UsoDoDiaExterno,
   ResultadoSincronizacao,
   ResumoFazendaExterno,
-  TalhaoExterno, PlanoEnviado, SituacaoDoPlano, CulturaExterna, InsumosExternos } from './tipos';
+  TalhaoExterno, PlanoEnviado, SituacaoDoPlano, CulturaExterna, InsumosExternos, ImplementoExterno } from './tipos';
 
 /**
  * Porta única para qualquer fonte de dados de máquinas.
@@ -117,4 +117,6 @@ export interface ProvedorMaquinas {
   culturas?(orgId: string): Promise<CulturaExterna[] | null>;
   /** Variedades e produtos do cadastro do fornecedor em uso na fazenda. Lista que não abre vem vazia. Só leitura. */
   insumos?(orgId: string): Promise<InsumosExternos>;
+  /** Implementos do cadastro de equipamentos do fornecedor (sem os arquivados). Só leitura. */
+  implementosExternos?(orgId: string): Promise<ImplementoExterno[]>;
 }

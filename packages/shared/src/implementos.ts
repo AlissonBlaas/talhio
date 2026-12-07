@@ -46,3 +46,29 @@ export type ImplementoDaMaquina = z.infer<typeof ImplementoDaMaquinaSchema>;
 export function operacaoNoMapaDoImplemento(operacao: OperacaoDoImplemento): 'plantio' | 'pulverizacao' | 'colheita' | null {
   return operacao === 'plantio' || operacao === 'pulverizacao' || operacao === 'colheita' ? operacao : null;
 }
+
+/**
+ * A operação de um implemento pelo tipo que o fornecedor dá a ele (em inglês na John Deere, às vezes em português
+ * no nome). Nulo = o Talhio não reconhece: esse não é trazido sozinho, a pessoa cadastra dizendo o que ele faz.
+ */
+export function operacaoDoTipoDeImplemento(tipo: string | null, nome = ''): OperacaoDoImplemento | null {
+  const t = `${tipo ?? ''} ${nome}`.toLowerCase();
+  if (/platform|header|draper|corn ?head|plataforma|colh/.test(t)) return 'colheita';
+  if (/planter|seeder|drill|plantadeira|semeadora|plant/.test(t)) return 'plantio';
+  if (/sprayer|boom|pulveriz/.test(t)) return 'pulverizacao';
+  if (/spreader|fertiliz|adub|distribuidor/.test(t)) return 'adubacao';
+  if (/tillage|disk|disc|harrow|plow|plough|ripper|cultivator|grade|arado|subsolador|escarificador/.test(t)) return 'preparo';
+  return null;
+}
+
+/** O que o "Trazer da John Deere" fez: a lista já atualizada e a conta do que entrou. */
+export const ImplementosTrazidosSchema = z.object({
+  implementos: ListaImplementosSchema,
+  /** Quantos entraram agora no cadastro. */
+  trazidos: z.number().int().min(0),
+  /** Quantos de lá já estavam no cadastro (trazidos antes, ou com o mesmo nome). */
+  jaExistiam: z.number().int().min(0),
+  /** Nomes dos que ficaram de fora porque o Talhio não soube dizer o que fazem. */
+  semOperacao: z.array(z.string()),
+});
+export type ImplementosTrazidos = z.infer<typeof ImplementosTrazidosSchema>;

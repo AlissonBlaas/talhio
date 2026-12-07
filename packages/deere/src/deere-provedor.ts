@@ -53,6 +53,7 @@ import type {
   PlanoEnviado,
   CulturaExterna,
   InsumosExternos,
+  ImplementoExterno,
   SituacaoDoPlano,
 } from './tipos';
 
@@ -2785,6 +2786,31 @@ export class DeereProvedor implements ProvedorMaquinas {
     const proprio = item.links?.find((l) => l.rel === 'self')?.uri;
     const id = item.id ?? item.erid;
     return { uri: proprio ?? (id !== undefined ? `${base}/organizations/${org}/${lista}/${encodeURIComponent(String(id))}` : null), falhou: false };
+  }
+
+  /**
+   * Os implementos do cadastro de equipamentos da fazenda na John Deere (a mesma Equipment API das máquinas, com
+   * `categories=Implement`), de todas as organizações ligadas, sem repetir. Guardados 5 min. Só leitura: é para o
+   * cadastro de implementos do Talhio TRAZER de lá em vez de digitar. A largura de trabalho não vem nessa leitura.
+   */
+  implementosExternos(orgId: string): Promise<ImplementoExterno[]> {
+    return this.guardado(`implementos/${orgId}`, 5 * 60_000, async () => {
+      const raiz = (this.config.equipamentosUrl ?? 'https://equipmentapi.deere.com/isg').replace(/\/$/, '');
+      const porOrganizacao = await Promise.all(
+        (await this.organizacoes(orgId)).map((org) =>
+          this.cliente.listar<EquipamentoDeere>(orgId, `${raiz}/equipment?organizationIds=${encodeURIComponent(org)}&categories=Implement&archived=false&itemLimit=100`, 'application/json'),
+        ),
+      );
+      const vistos = new Map<string, ImplementoExterno>();
+      const texto = (v: { name?: string } | string | undefined) => (typeof v === 'string' ? v : v?.name)?.trim() || null;
+      for (const e of porOrganizacao.flat()) {
+        if (e.id === undefined) continue;
+        const id = String(e.id);
+        const modelo = texto(e.model);
+        if (!vistos.has(id)) vistos.set(id, { id, nome: e.name?.trim() || modelo || `Implemento ${id}`, tipo: texto(e.type) ?? texto(e.equipmentType), modelo });
+      }
+      return [...vistos.values()];
+    });
   }
 
   /**

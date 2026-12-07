@@ -98,6 +98,15 @@ export interface CulturaExterna {
   ativa: boolean;
 }
 
+/** Implemento do cadastro de equipamentos do fornecedor (plataforma, plantadeira, grade...). Só o que identifica. */
+export interface ImplementoExterno {
+  id: string;
+  nome: string;
+  /** Tipo como o fornecedor escreve (ex.: "Platform", "Planter"). Nulo = não informado. */
+  tipo: string | null;
+  modelo: string | null;
+}
+
 /** Os nomes que o cadastro de insumos do fornecedor tem em uso na fazenda (sem os arquivados), para o plano escolher em vez de digitar. */
 export interface InsumosExternos {
   variedades: string[];

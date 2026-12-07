@@ -123,3 +123,67 @@ describe('operacaoDaPassada: de qual operação é a passada de uma máquina num
     expect(operacaoDaPassada([], undefined, 'desconhecida', '2026-12-06')).toBe('plantio');
   });
 });
+
+describe('ImplementosService: trazer da John Deere', () => {
+  it('traz uma vez só, com a operação pelo tipo; pula o que já existe pelo nome e o que não sabe o que faz', async () => {
+    const provedor = new FakeProvedor();
+    (provedor as ProvedorMaquinas).implementosExternos = async () => [
+      { id: '11', nome: '730D', tipo: 'Platform', modelo: '730FD' },
+      { id: '12', nome: 'DB 24 linhas', tipo: 'Planter', modelo: 'DB50' },
+      { id: '13', nome: 'Grade da frente', tipo: null, modelo: null },
+      { id: '14', nome: 'Carreta', tipo: 'Cart', modelo: null },
+      { id: '15', nome: 'Plataforma velha', tipo: 'Platform', modelo: '622' },
+    ];
+    const modulo = await Test.createTestingModule({
+      providers: [ImplementosService, ImplementosRepository, LarguraImplementoRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    const service = modulo.get(ImplementosService);
+    await service.criar(ORG, NovoImplementoSchema.parse({ nome: 'plataforma velha', operacao: 'colheita', larguraM: 6.7 }));
+
+    const primeira = await service.trazerDoFornecedor(ORG);
+    expect(primeira).toMatchObject({ trazidos: 3, jaExistiam: 1, semOperacao: ['Carreta'] });
+    const porNome = new Map(primeira.implementos.map((i) => [i.nome, i]));
+    expect(porNome.get('730D')).toMatchObject({ id: 'imp-deere-11', operacao: 'colheita', larguraM: null });
+    expect(porNome.get('DB 24 linhas')?.operacao).toBe('plantio');
+    expect(porNome.get('Grade da frente')?.operacao).toBe('preparo');
+    expect(primeira.implementos).toHaveLength(4);
+
+    // Mudou aqui (nome e largura) e trouxe de novo: nada duplica e a mudança fica.
+    await service.editar(ORG, 'imp-deere-11', NovoImplementoSchema.parse({ nome: 'Plataforma 730 flex', operacao: 'colheita', larguraM: 9.1 }));
+    const segunda = await service.trazerDoFornecedor(ORG);
+    expect(segunda).toMatchObject({ trazidos: 0, jaExistiam: 4, semOperacao: ['Carreta'] });
+    expect(segunda.implementos.find((i) => i.id === 'imp-deere-11')).toMatchObject({ nome: 'Plataforma 730 flex', larguraM: 9.1 });
+  });
+
+  it('abrir a lista já traz da John Deere, uma vez a cada 12 h; se a leitura falha, responde com o cadastro e tenta de novo em 5 min', async () => {
+    const provedor = new FakeProvedor();
+    let leituras = 0;
+    let fora = true;
+    (provedor as ProvedorMaquinas).implementosExternos = async () => {
+      leituras += 1;
+      if (fora) throw new Error('fora do ar');
+      return [{ id: '21', nome: '625F - 01', tipo: 'Platform', modelo: '625F' }];
+    };
+    const modulo = await Test.createTestingModule({
+      providers: [ImplementosService, ImplementosRepository, LarguraImplementoRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: provedor }],
+    }).compile();
+    const service = modulo.get(ImplementosService);
+    const T0 = Date.UTC(2026, 11, 7, 12);
+    expect(await service.listarTrazendo(ORG, T0)).toEqual([]);
+    expect(await service.listarTrazendo(ORG, T0 + 60_000)).toEqual([]); // ainda dentro dos 5 min: não lê de novo
+    expect(leituras).toBe(1);
+    fora = false;
+    expect((await service.listarTrazendo(ORG, T0 + 6 * 60_000)).map((i) => i.nome)).toEqual(['625F - 01']);
+    await service.listarTrazendo(ORG, T0 + 3_600_000);
+    expect(leituras).toBe(2);
+    await service.listarTrazendo(ORG, T0 + 13 * 3_600_000);
+    expect(leituras).toBe(3);
+  });
+
+  it('sem fornecedor que liste implementos, não traz nada e não quebra', async () => {
+    const modulo = await Test.createTestingModule({
+      providers: [ImplementosService, ImplementosRepository, LarguraImplementoRepository, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: PROVEDOR_MAQUINAS, useValue: new FakeProvedor() }],
+    }).compile();
+    expect(await modulo.get(ImplementosService).trazerDoFornecedor(ORG)).toEqual({ implementos: [], trazidos: 0, jaExistiam: 0, semOperacao: [] });
+  });
+});

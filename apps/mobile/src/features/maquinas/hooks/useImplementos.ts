@@ -28,7 +28,18 @@ export function useMudarImplementos() {
       reler();
     },
   });
+  const trazer = useMutation({
+    mutationFn: () => implementosApi.trazerDaDeere(),
+    onSuccess: (resultado) => {
+      queryClient.setQueryData(maquinasKeys.implementos(), resultado.implementos);
+      reler();
+    },
+  });
   return {
+    trazer: trazer.mutate,
+    trazendo: trazer.isPending,
+    trazidos: trazer.data ?? null,
+    erroAoTrazer: trazer.error,
     salvar: salvar.mutate,
     apagar: apagar.mutate,
     colocar: colocar.mutate,

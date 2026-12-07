@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { ProvedorMaquinas } from '@talhio/deere';
-import type { Implemento, NovoImplementoSchema } from '@talhio/shared';
+import { operacaoDoTipoDeImplemento, type Implemento, type ImplementosTrazidos, type NovoImplementoSchema } from '@talhio/shared';
 import type { z } from 'zod';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { LarguraImplementoRepository } from '../integracoes/deere/largura-implemento.repository.js';
@@ -24,6 +24,29 @@ export class ImplementosService {
   ) {}
 
   listar(orgId: string): Promise<Implemento[]> {
+    return this.repositorio.listar(orgId);
+  }
+
+  /** Quando cada fazenda trouxe os implementos da John Deere pela última vez (na memória do processo). */
+  private readonly trazidoEm = new Map<string, number>();
+
+  /**
+   * A lista que o app abre. Antes de responder, traz sozinha o que a fazenda tem na John Deere (no máximo uma vez a
+   * cada 12 h por fazenda): quem entra no app já acha os implementos de lá, sem apertar nada. Espera até 4 s pela
+   * John Deere; se ela demorar ou falhar, responde com o que há no cadastro (o que chegar depois aparece na próxima
+   * abertura) e a falha tenta de novo em 5 min.
+   */
+  async listarTrazendo(orgId: string, agora: number = Date.now()): Promise<Implemento[]> {
+    if ((this.trazidoEm.get(orgId) ?? 0) <= agora) {
+      this.trazidoEm.set(orgId, agora + 12 * 3_600_000);
+      const trazendo = this.trazerDoFornecedor(orgId).then(
+        () => undefined,
+        () => void this.trazidoEm.set(orgId, agora + 5 * 60_000),
+      );
+      let relogio: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([trazendo, new Promise<void>((pronto) => (relogio = setTimeout(pronto, 4_000)))]);
+      clearTimeout(relogio);
+    }
     return this.repositorio.listar(orgId);
   }
 
@@ -73,6 +96,38 @@ export class ImplementosService {
       await this.provedor.larguraMudou?.(orgId);
     }
     return this.listar(orgId);
+  }
+
+  /**
+   * Traz para o cadastro os implementos que a fazenda tem na John Deere. Cada um entra uma vez só: o id do cadastro
+   * sai do id de lá, então trazer de novo não duplica nem desfaz o que foi mudado aqui (nome, operação, largura).
+   * Fica de fora o que já existe com o mesmo nome (cadastrado à mão) e o que o Talhio não sabe dizer o que faz.
+   * A largura não vem de lá: entra em branco para a pessoa preencher.
+   */
+  async trazerDoFornecedor(orgId: string): Promise<ImplementosTrazidos> {
+    const [externos, atuais] = await Promise.all([this.provedor.implementosExternos?.(orgId) ?? [], this.repositorio.listar(orgId)]);
+    const ids = new Set(atuais.map((i) => i.id));
+    const nomes = new Set(atuais.map((i) => i.nome.trim().toLowerCase()));
+    let trazidos = 0;
+    let jaExistiam = 0;
+    const semOperacao: string[] = [];
+    for (const externo of externos) {
+      const id = `imp-deere-${externo.id}`;
+      const nome = externo.nome.slice(0, 60);
+      if (ids.has(id) || nomes.has(nome.toLowerCase())) {
+        jaExistiam += 1;
+        continue;
+      }
+      const operacao = operacaoDoTipoDeImplemento(externo.tipo, `${externo.nome} ${externo.modelo ?? ''}`);
+      if (!operacao) {
+        semOperacao.push(nome);
+        continue;
+      }
+      await this.repositorio.salvar(orgId, { id, nome, operacao, larguraM: null });
+      nomes.add(nome.toLowerCase());
+      trazidos += 1;
+    }
+    return { implementos: await this.repositorio.listar(orgId), trazidos, jaExistiam, semOperacao };
   }
 
   private async buscar(orgId: string, id: string): Promise<Implemento> {
