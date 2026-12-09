@@ -1,5 +1,6 @@
 import { Animacoes } from "../componentes/Animacoes";
 import { Celular } from "../componentes/Celular";
+import { Navegador } from "../componentes/Navegador";
 import { FundoDoCampo } from "../componentes/FundoDoCampo";
 import { Marca } from "../componentes/Icone";
 import { conversa, escala, integracao, noComputador, noMonitor, paraQuem, perguntas, recursos, registro, relatorio, sobreORelatorio } from "../conteudo";
@@ -167,7 +168,10 @@ export default function Home() {
                 <path d="M-60 680 Q 600 190 1700 230" stroke="#3F7A2C" strokeWidth="40" />
                 <path d="M-60 760 Q 680 290 1700 330" stroke="#15321F" strokeWidth="40" />
               </svg>
-              <Celular />
+              <div className="produto-telas">
+                <Navegador />
+                <Celular />
+              </div>
             </div>
           </div>
         </section>
