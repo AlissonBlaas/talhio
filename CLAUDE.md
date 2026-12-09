@@ -876,8 +876,8 @@ Backend (`apps/api/src`)
   largura; num talhão em que uma delas andou por tudo ele cobre o talhão inteiro, com 26% medidos. Na web,
   `features/mapa/areaFeita.ts` pinta a operação MEDIDA pelo `mapa` (o mesmo de onde sai a porcentagem, grade cheia)
   e só usa o `desenho` na operação sem medida, marcada `rastro` e mais apagada. O app (`features/linhas/feitas.ts` +
-  `CamadaAreaFeita`) ainda pinta sempre o `desenho`: no próximo build ele vai mostrar o talhão todo pintado; corrigir
-  lá do mesmo jeito (NÃO foi mexido). (2) `MapaBase.arrumarNomes`: todos os nomes vão ao mapa, mas só aparecem os que
+  `CamadaAreaFeita`) foi corrigido do mesmo jeito em 09/12 (`rastro` sai com opacidade 0,25; a medida, 0,5); as duas
+  cópias da conta têm de andar juntas. NÃO visto num aparelho. (2) `MapaBase.arrumarNomes`: todos os nomes vão ao mapa, mas só aparecem os que
   cabem sem se cobrir (medidos na tela, os maiores primeiro, até 40, o selecionado sempre), refeito quando a câmera
   para. (3) Clicar no talhão enquadra ele. (4) Talhão selecionado com contorno branco e quase sem fundo. (5) Paradas
   só a partir do zoom 13 e menores; a cor do talhão de longe vai de 0,08 a 0,7 pela porcentagem.
