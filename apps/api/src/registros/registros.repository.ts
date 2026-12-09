@@ -7,7 +7,7 @@ import { BANCO } from '../banco/banco.module.js';
 import { registrosDeCampo, usuarios } from '../banco/schema.js';
 
 /** `tipo` é a categoria de verdade; `categoria` é a mesma, rebaixada para o que o aplicativo antigo conhece. */
-export type RegistroGuardado = Omit<RegistroDeCampo, 'meu' | 'tipo' | 'temFoto'> & { usuarioId: string | null; tipo: CategoriaDoRegistro; fotoChave: string | null };
+export type RegistroGuardado = Omit<RegistroDeCampo, 'meu' | 'tipo' | 'temFoto' | 'qtdFotos'> & { usuarioId: string | null; tipo: CategoriaDoRegistro; fotoChave: string | null; fotosQtd: number };
 type Novo = { usuarioId: string; categoria: CategoriaDoRegistro; texto: string; lat: number; lng: number; precisaoM: number | null; talhaoId: string | null; talhaoNome: string | null };
 
 const paraRegistro = (l: typeof registrosDeCampo.$inferSelect): RegistroGuardado => ({
@@ -16,6 +16,7 @@ const paraRegistro = (l: typeof registrosDeCampo.$inferSelect): RegistroGuardado
   categoria: categoriaAntiga(l.categoria),
   tipo: l.categoria,
   fotoChave: l.fotoChave,
+  fotosQtd: l.fotosQtd > 0 ? l.fotosQtd : l.fotoChave ? 1 : 0,
   texto: l.texto,
   posicao: { lat: l.lat, lng: l.lng },
   precisaoM: l.precisaoM,
@@ -56,8 +57,9 @@ export class RegistrosRepository {
     return linha ? paraRegistro(linha) : null;
   }
 
-  async guardarFoto(orgId: string, id: string, fotoChave: string): Promise<void> {
-    await this.db.update(registrosDeCampo).set({ fotoChave }).where(and(eq(registrosDeCampo.orgId, orgId), eq(registrosDeCampo.id, id)));
+  /** `fotoChave` é a da primeira foto; `fotosQtd`, quantas o registro tem. */
+  async guardarFotos(orgId: string, id: string, fotoChave: string, fotosQtd: number): Promise<void> {
+    await this.db.update(registrosDeCampo).set({ fotoChave, fotosQtd }).where(and(eq(registrosDeCampo.orgId, orgId), eq(registrosDeCampo.id, id)));
   }
 
   async apagar(orgId: string, id: string): Promise<void> {

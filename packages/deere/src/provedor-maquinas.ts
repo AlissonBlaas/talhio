@@ -10,7 +10,7 @@ import type {
   UsoDoDiaExterno,
   ResultadoSincronizacao,
   ResumoFazendaExterno,
-  TalhaoExterno, PlanoEnviado, SituacaoDoPlano, CulturaExterna } from './tipos';
+  TalhaoExterno, PlanoEnviado, SituacaoDoPlano, CulturaExterna, InsumosExternos, ImplementoExterno, NovoImplementoExterno } from './tipos';
 
 /**
  * Porta única para qualquer fonte de dados de máquinas.
@@ -115,4 +115,10 @@ export interface ProvedorMaquinas {
   situacaoDoPlano?(orgId: string, talhaoId: string, planoId: string): Promise<SituacaoDoPlano | null>;
   /** As culturas que um plano pode levar, do cadastro do fornecedor. Nulo = sem acesso ao cadastro. */
   culturas?(orgId: string): Promise<CulturaExterna[] | null>;
+  /** Variedades e produtos do cadastro do fornecedor em uso na fazenda. Lista que não abre vem vazia. Só leitura. */
+  insumos?(orgId: string): Promise<InsumosExternos>;
+  /** Implementos do cadastro de equipamentos do fornecedor (sem os arquivados). Só leitura. */
+  implementosExternos?(orgId: string): Promise<ImplementoExterno[]>;
+  /** Cria o implemento no cadastro de equipamentos do fornecedor. Devolve o id de lá, ou nulo se não foi possível criar. */
+  criarImplemento?(orgId: string, dados: NovoImplementoExterno): Promise<string | null>;
 }

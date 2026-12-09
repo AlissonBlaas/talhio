@@ -2,8 +2,9 @@ import { aparar } from '../core/aparar.js';
 import { randomUUID } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { metrosPorGrauDeLngDaGrade, miniaturaDaCobertura, temArea, unirCoberturas, type CoberturaDoTalhao as MapaDeCobertura, type ProvedorMaquinas, type ResumoFazendaExterno } from '@talhio/deere';
-import { areaHaDoPoligono, contornoSeCruza, EditarTalhaoSchema, NovoTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
+import { areaHaDoPoligono, contornoSeCruza, operacaoNoMapaDoImplemento, EditarTalhaoSchema, NovoTalhaoSchema, type AndamentoDosTalhoes, type ArquivamentoDoTalhao, type CoberturaDoTalhao, type EnvioDosTalhoes, type Poligono, type Talhao, type TalhaoApagado, type TalhaoArquivado } from '@talhio/shared';
 import type { z } from 'zod';
+import { ImplementosRepository, operacaoNoDia, type TrocaDeImplemento } from '../implementos/implementos.repository.js';
 import { ImportacoesRepository } from '../importacoes/importacoes.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { paraTalhao } from '../integracoes/deere/mapeadores.js';
@@ -17,8 +18,22 @@ const AREA_MINIMA_HA = 0.1;
  * acompanhava a fazenda e guardou o fechamento do dia.
  */
 const DIAS_DA_COBERTURA = 184;
-/** A operação de cada passada sai do tipo da máquina (o trator também aduba: sem plano não dá para separar). */
+/** Sem implemento escolhido para a máquina no dia, a operação da passada sai do tipo da máquina. */
 const OPERACAO_DA_CATEGORIA = { tractor: 'plantio', sprayer: 'pulverizacao', combine: 'colheita' } as const;
+type OperacaoDoMapa = (typeof OPERACAO_DA_CATEGORIA)[keyof typeof OPERACAO_DA_CATEGORIA];
+/**
+ * De qual operação é a passada de uma máquina num dia. Vale o IMPLEMENTO que estava nela naquele dia (cadastro de
+ * implementos): plantadeira = plantio, barra = pulverização, plataforma = colheita; grade (preparo do solo) e
+ * adubadora não são nenhuma das três do mapa (nulo: a passada conta no total do talhão, mas não como plantio). Só
+ * quando o Talhio não sabe o implemento do dia vale o tipo da máquina (trator = plantio), que é um chute: o trator
+ * que gradeou o talhão aparecia como "plantado".
+ */
+export function operacaoDaPassada(trocas: TrocaDeImplemento[], categoria: keyof typeof OPERACAO_DA_CATEGORIA | undefined, maquinaId: string, dia: string): OperacaoDoMapa | null {
+  const doImplemento = operacaoNoDia(trocas, maquinaId, dia);
+  if (doImplemento) return operacaoNoMapaDoImplemento(doImplemento);
+  // Sem troca gravada até o dia, ou máquina sem implemento naquele dia: pelo tipo da máquina.
+  return OPERACAO_DA_CATEGORIA[categoria ?? 'tractor'];
+}
 const ORDEM_DAS_OPERACOES = ['plantio', 'pulverizacao', 'colheita'] as const;
 /** O desenho da área feita vai ao app reduzido a no máximo este tanto de células no lado maior (leve para o mapa). */
 const LADO_DO_DESENHO = 160;
@@ -42,7 +57,13 @@ export class TalhoesService {
     @Inject(TalhoesRepository) private readonly repositorio: TalhoesRepository,
     // A fazenda importada de arquivo, para tirar dela um talhão apagado. Opcional: módulos de teste que não importam nada.
     @Optional() @Inject(ImportacoesRepository) private readonly importadas?: ImportacoesRepository,
+    // Qual implemento estava em cada máquina em cada dia. Opcional: sem ele a operação sai do tipo da máquina.
+    @Optional() @Inject(ImplementosRepository) private readonly implementos?: ImplementosRepository,
   ) {}
+
+  private trocasDeImplemento(orgId: string): Promise<TrocaDeImplemento[]> {
+    return this.implementos ? this.implementos.trocas(orgId).catch(() => []) : Promise.resolve([]);
+  }
 
   /** Os talhões que valem: os do provedor mais os criados no app, SEM os arquivados. */
   async listar(orgId: string): Promise<Talhao[]> {
@@ -108,11 +129,12 @@ export class TalhoesService {
     const copia = (await this.repositorio.naDeere(orgId)).get(talhao.id) ?? null;
     const ids = new Set([talhao.id, ...(copia ? [copia] : [])]);
     const hoje = diaNaFazenda(agora);
-    const [passados, deHoje, maquinas] = await Promise.all([
+    const [passados, deHoje, maquinas, trocas] = await Promise.all([
       this.diasPassados(orgId, talhao.id, [...ids], hoje, agora),
       // Com o rastro: talhão sem largura de implemento não tem área, mas tem por onde a máquina passou, para desenhar.
       this.provedor.coberturaNoPeriodo!(orgId, hoje, hoje, [...ids], true),
       this.provedor.listarMaquinas(orgId).catch(() => []),
+      this.trocasDeImplemento(orgId),
     ]);
     const dias = [...passados, ...deHoje].filter((c) => ids.has(c.talhaoId)).sort((a, b) => a.dia.localeCompare(b.dia));
     const tudo = unirCoberturas(dias);
@@ -124,10 +146,10 @@ export class TalhoesService {
     const medida = (lista: typeof naGrade) => unirCoberturas(lista.filter(temArea));
     const geral = medida(naGrade);
     const mini = miniaturaDaCobertura(tudo, LADO_DO_DESENHO);
-    // Por operação, pela máquina que passou.
+    // Por operação, pelo implemento que a máquina tinha no dia (sem isso, pelo tipo dela).
     const categoria = new Map(maquinas.map((m) => [m.id, m.categoria]));
     const porOperacao = ORDEM_DAS_OPERACOES.flatMap((operacao) => {
-      const daOperacao = naGrade.filter((d) => OPERACAO_DA_CATEGORIA[categoria.get(d.maquinaId) ?? 'tractor'] === operacao);
+      const daOperacao = naGrade.filter((d) => operacaoDaPassada(trocas, categoria.get(d.maquinaId), d.maquinaId, d.dia) === operacao);
       const todas = unirCoberturas(daOperacao);
       if (!todas) return [];
       const comArea = medida(daOperacao);
@@ -178,9 +200,9 @@ export class TalhoesService {
   private async montarAndamento(orgId: string): Promise<AndamentoDosTalhoes> {
     const agora = Date.now();
     const hoje = diaNaFazenda(agora);
-    const [talhoes, copias, maquinas] = await Promise.all([this.listar(orgId), this.repositorio.naDeere(orgId), this.provedor.listarMaquinas(orgId).catch(() => [])]);
+    const [talhoes, copias, maquinas, trocas] = await Promise.all([this.listar(orgId), this.repositorio.naDeere(orgId), this.provedor.listarMaquinas(orgId).catch(() => []), this.trocasDeImplemento(orgId)]);
     const categoria = new Map(maquinas.map((m) => [m.id, m.categoria]));
-    const operacaoDe = (maquinaId: string) => OPERACAO_DA_CATEGORIA[categoria.get(maquinaId) ?? 'tractor'];
+    const operacaoDe = (d: { maquinaId: string; dia: string }) => operacaoDaPassada(trocas, categoria.get(d.maquinaId), d.maquinaId, d.dia);
     // A cobertura é guardada com o id do talhão no provedor: o do Talhio ou o da cópia na John Deere.
     const idsDe = (talhaoId: string) => [talhaoId, ...(copias.get(talhaoId) ? [copias.get(talhaoId)!] : [])];
 
@@ -196,7 +218,7 @@ export class TalhoesService {
           if (dias.length === 0) continue;
           const operacoes = new Map<string, DiaDeCobertura>();
           for (const operacao of ORDEM_DAS_OPERACOES) {
-            const daOperacao = dias.filter((d) => operacaoDe(d.maquinaId) === operacao);
+            const daOperacao = dias.filter((d) => operacaoDe(d) === operacao);
             const uniao = unirCoberturas(daOperacao);
             const modelo = daOperacao.at(-1);
             // A união vira "um dia" na grade dela, para ser somada ao caminho de hoje com a mesma função.
@@ -219,7 +241,7 @@ export class TalhoesService {
       const hojeDoTalhao = deHoje.filter((d) => ids.has(d.talhaoId));
       const porOperacao = ORDEM_DAS_OPERACOES.flatMap((operacao) => {
         const antes = passado.get(talhao.id)?.get(operacao);
-        const uniao = unirCoberturas([...(antes ? [antes] : []), ...hojeDoTalhao.filter((d) => operacaoDe(d.maquinaId) === operacao)]);
+        const uniao = unirCoberturas([...(antes ? [antes] : []), ...hojeDoTalhao.filter((d) => operacaoDe(d) === operacao)]);
         return uniao ? [{ operacao, cobertaPct: Math.round(uniao.parteCoberta * 1000) / 10, ate: uniao.ate }] : [];
       });
       return porOperacao.length > 0 ? [{ talhaoId: talhao.id, porOperacao }] : [];

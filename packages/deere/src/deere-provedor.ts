@@ -52,6 +52,9 @@ import type {
   UsoDoDiaExterno,
   PlanoEnviado,
   CulturaExterna,
+  InsumosExternos,
+  ImplementoExterno,
+  NovoImplementoExterno,
   SituacaoDoPlano,
 } from './tipos';
 
@@ -807,12 +810,12 @@ const SIMULTANEAS = 5;
  */
 export const OPERACOES_VALEM_MS = 12 * 60_000;
 /**
- * De quanto em quanto tempo a posição da máquina é conferida na John Deere com alguém olhando: 2 min, andando ou
- * parada. Já foi 2 s (e 5 s em 01/12/2026), mas a John Deere só entrega posição nova a cada 30 s (medido em
- * 05/12/2026: 14 de cada 15 consultas voltavam o mesmo ponto) e o aplicativo está em sandbox, com teto de 150 mil
- * chamadas por mês: o dono escolheu 2 min. O canal ao vivo olha a cada 2 s e só lê o que está guardado aqui.
+ * De quanto em quanto tempo a posição da máquina é conferida na John Deere com alguém olhando: 30 s, andando ou
+ * parada há pouco. É o ritmo em que a John Deere entrega posição nova (medido em 05/12/2026: lendo a cada 2 s, 14 de
+ * cada 15 consultas voltavam o mesmo ponto). Chegou a ficar em 2 min no mesmo dia, por causa do teto do sandbox, e o
+ * dono preferiu os 30 s. O canal ao vivo olha a cada 2 s e só lê o que está guardado aqui.
  */
-export const POSICAO_ANDANDO_MS = 2 * 60_000;
+export const POSICAO_ANDANDO_MS = 30_000;
 /** Depois de uma escrita do Talhio na conta, a releitura do mapa espera isto (cada escrita nova adia de novo)... */
 export const RELER_MAPA_DEPOIS_MS = 8_000;
 /** ...mas sai no máximo isto depois da primeira escrita da sequência. */
@@ -824,11 +827,11 @@ export const REFAZER_DEPOIS_MS = 45_000;
 /** Quanto um pedido do app espera pela PRIMEIRA leitura de uma máquina (posição, estado, horímetro) antes de seguir sem ela. */
 export const PRIMEIRA_LEITURA_MS = 2_000;
 /** Posição da máquina parada com rastro recente (parou agora, manobra, espera). */
-export const POSICAO_PARADA_MS = 2 * 60_000;
-/** Caminho de hoje (rastro por período) de máquina na tela: 2 min, como a posição (eram 20 s). Nada se perde: cada leitura traz tudo desde a anterior. */
-export const RASTRO_NA_TELA_MS = 2 * 60_000;
-/** Motor ligado ou desligado (estado do aparelho) de máquina na tela: 2 min (eram 30 s). */
-export const ESTADO_NA_TELA_MS = 2 * 60_000;
+export const POSICAO_PARADA_MS = 30_000;
+/** Caminho de hoje (rastro por período) de máquina na tela: 30 s, como a posição. Nada se perde: cada leitura traz tudo desde a anterior. */
+export const RASTRO_NA_TELA_MS = 30_000;
+/** Motor ligado ou desligado (estado do aparelho) de máquina na tela: 30 s. */
+export const ESTADO_NA_TELA_MS = 30_000;
 /**
  * Por quanto tempo vale um "alguém está olhando esta fazenda" (`alguemOlhando`): o canal ao vivo avisa a cada 2 s e a
  * web a cada pedido (15 a 60 s). Passado isso sem aviso, a fazenda volta ao ritmo de quem não tem plateia.
@@ -850,7 +853,7 @@ export const SEM_PLATEIA = {
   rastroSemSinalMs: 10 * 60_000,
   /** Motor ligado ou desligado (estado do aparelho). */
   estadoMs: 5 * 60_000,
-  /** Horas com a chave ligada de ontem e hoje, e horímetro. */
+  /** Horas com a chave ligada de ontem e hoje, e horímetro: este ritmo vale também COM plateia (mudam devagar; eram 2 e 5 min na tela). */
   ligadoMs: 10 * 60_000,
   horimetroMs: 15 * 60_000,
 } as const;
@@ -933,6 +936,13 @@ async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R
  * As formas das respostas seguem a documentação e ainda não foram conferidas no sandbox.
  */
 /** Tipo de trabalho do Work Planner para cada operação do Talhio (adubação e pulverização são "Application"). */
+/**
+ * Campo do `workPlanAssignments` que leva os implementos da máquina. A especificação da Work Plans API não é pública;
+ * o primeiro nome segue o padrão do campo da máquina (`equipmentMachineUri`) e o segundo é a alternativa. O plano
+ * tenta um, depois o outro, e por fim vai sem implemento; o log `RECUSADA ... enviado:` mostra qual passou.
+ */
+const CAMPOS_DO_IMPLEMENTO = ['equipmentImplementUris', 'implementUris'] as const;
+
 const TIPO_DE_TRABALHO = { plantio: 'dtiSeeding', pulverizacao: 'dtiApplication', adubacao: 'dtiApplication', colheita: 'dtiHarvest', preparo: 'dtiTillage' } as const;
 /** Item do cadastro da fazenda na John Deere: variedade, defensivo, fertilizante, mistura ou operador. */
 interface CadastroDeere {
@@ -981,7 +991,7 @@ export class DeereProvedor implements ProvedorMaquinas {
       // O horímetro anda devagar: 5 min guardado. Só a última leitura (`lastKnown`) e só UMA página: sem isso a Deere
       // devolve o histórico inteiro, de 10 em 10, e são centenas de consultas por máquina.
       // Com teto na primeira leitura (ver `PRIMEIRA_LEITURA_MS`); depois dela, `guardado` entrega o valor anterior na hora.
-      ate(this.guardado(`horas/${orgId}/${maquinaId}`, this.naTela(orgId, maquinaId) ? 5 * 60_000 : SEM_PLATEIA.horimetroMs, () => this.paginaDaMaquina<HorasDoMotorDeere>('horímetro', orgId, maquinaId, `/machines/${encodeURIComponent(maquinaId)}/engineHours?lastKnown=true`)), PRIMEIRA_LEITURA_MS, [] as HorasDoMotorDeere[]),
+      ate(this.guardado(`horas/${orgId}/${maquinaId}`, SEM_PLATEIA.horimetroMs, () => this.paginaDaMaquina<HorasDoMotorDeere>('horímetro', orgId, maquinaId, `/machines/${encodeURIComponent(maquinaId)}/engineHours?lastKnown=true`)), PRIMEIRA_LEITURA_MS, [] as HorasDoMotorDeere[]),
       this.ultimoRastro(orgId, maquinaId),
     ]);
     const medicoes = medicoesDe(horas, rastro);
@@ -1383,7 +1393,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     const [antigos, recentes] = await Promise.all([
       this.guardado(`ligado62/${orgId}/${maquinaId}`, 6 * 3_600_000, () => this.ligadoDesde(orgId, maquinaId, inicioDeHoje - 62 * 86_400_000)),
       // Começa em anteontem: o período que vinha ligado desde antes da meia-noite de ontem entra inteiro.
-      this.guardado(`ligado/${orgId}/${maquinaId}`, this.naTela(orgId, maquinaId) ? 2 * 60_000 : SEM_PLATEIA.ligadoMs, () => this.ligadoDesde(orgId, maquinaId, inicioDeHoje - 2 * 86_400_000)),
+      this.guardado(`ligado/${orgId}/${maquinaId}`, SEM_PLATEIA.ligadoMs, () => this.ligadoDesde(orgId, maquinaId, inicioDeHoje - 2 * 86_400_000)),
     ]);
     const ontem = new Date(inicioDeHoje - 86_400_000 - 3 * 3_600_000 + 12 * 3_600_000).toISOString().slice(0, 10);
     // As horas de um dia só crescem conforme a máquina manda os períodos: entre as duas leituras, vale a maior.
@@ -1525,7 +1535,7 @@ export class DeereProvedor implements ProvedorMaquinas {
     const semRastro = idade !== null && idade > SEM_RASTRO_MS;
     const andando = this.andandoAgora(this.ultimosRastros.get(chave));
     if (!this.naTela(orgId, maquinaId)) return andando || !semRastro ? SEM_PLATEIA.posicaoMs : SEM_PLATEIA.posicaoParadaMs;
-    return andando ? POSICAO_ANDANDO_MS : semSinal ? SEM_PLATEIA.posicaoParadaMs : POSICAO_PARADA_MS;
+    return andando ? POSICAO_ANDANDO_MS : semSinal ? 60_000 : POSICAO_PARADA_MS;
   }
 
   /** A hora do último RASTRO (breadcrumb) que a John Deere devolveu de cada máquina; 0 = ela não tem rastro nenhum. */
@@ -1585,8 +1595,8 @@ export class DeereProvedor implements ProvedorMaquinas {
         // A leitura falhou: vale a posição que já se tinha (antes, a máquina sumia do mapa até a leitura seguinte).
         return this.ultimosRastros.get(chave);
       });
-    // De quanto em quanto tempo a posição é conferida (`prazoDaPosicao`), com alguém olhando a máquina: a cada 2 min
-    // (`POSICAO_ANDANDO_MS`, `POSICAO_PARADA_MS`); sem rastro há mais de 30 min (desligada no galpão): a cada 5 min.
+    // De quanto em quanto tempo a posição é conferida (`prazoDaPosicao`), com alguém olhando a máquina: a cada 30 s
+    // (`POSICAO_ANDANDO_MS`, `POSICAO_PARADA_MS`); sem rastro há mais de 30 min (desligada no galpão): a cada 60 s.
     // Sem ninguém olhando (`SEM_PLATEIA`): a cada 2 min a que trabalha, a cada 5 min as outras.
     // "Andando" é sempre de ponto RECENTE. Olhando só a velocidade, a máquina cujo último rastro (de uma hora atrás, de
     // dias atrás) ficou gravado com 0,5 km/h ou mais era lida no ritmo de máquina andando para sempre, com as duas consultas.
@@ -1694,7 +1704,7 @@ export class DeereProvedor implements ProvedorMaquinas {
 
   /**
    * Caminho que a máquina fez hoje (Breadcrumbs por período), como o rastro verde do Operations Center.
-   * Nunca faz a tela esperar: devolve o que já está em memória e busca só o pedaço novo por trás (a cada 2 min).
+   * Nunca faz a tela esperar: devolve o que já está em memória e busca só o pedaço novo por trás (a cada 30 s).
    */
   async rastroDeHoje(orgId: string, maquinaId: string): Promise<[number, number][][]> {
     const dia = hojeNaFazenda();
@@ -1704,13 +1714,13 @@ export class DeereProvedor implements ProvedorMaquinas {
       c = { dia, pontos: [], lidoAte: Date.parse(`${dia}T00:00:00-03:00`), conferidoEm: 0, buscando: false };
       this.caminhos.set(chave, c);
     }
-    // O pedaço novo do caminho é lido a cada 2 min com a máquina na tela (`RASTRO_NA_TELA_MS`); sem sinal há mais de
-    // 30 min: a cada 5 min.
+    // O pedaço novo do caminho é lido a cada 30 s com a máquina na tela (`RASTRO_NA_TELA_MS`). Sem rastro novo há mais
+    // de 5 min: a cada 1 min; sem sinal há mais de 30 min: a cada 5 min.
     const idade = this.idadeDoSinal(chave);
     const semSinal = idade !== null && idade > SEM_SINAL_MS;
     const semRastro = idade !== null && idade > SEM_RASTRO_MS;
     // Sem ninguém olhando a máquina, o caminho é lido mais devagar (nada se perde: cada leitura traz tudo desde a anterior).
-    const intervalo = this.naTela(orgId, maquinaId) ? (semSinal ? 5 * 60_000 : RASTRO_NA_TELA_MS) : semSinal ? SEM_PLATEIA.rastroSemSinalMs : semRastro ? SEM_PLATEIA.rastroParadaMs : SEM_PLATEIA.rastroMs;
+    const intervalo = this.naTela(orgId, maquinaId) ? (semSinal ? 5 * 60_000 : semRastro ? 60_000 : RASTRO_NA_TELA_MS) : semSinal ? SEM_PLATEIA.rastroSemSinalMs : semRastro ? SEM_PLATEIA.rastroParadaMs : SEM_PLATEIA.rastroMs;
     if (!c.buscando && Date.now() - c.conferidoEm > intervalo && !this.semAcesso(orgId, maquinaId) && !this.emRecuo(`rastro/${chave}`)) {
       const atual = c;
       atual.buscando = true;
@@ -2787,6 +2797,88 @@ export class DeereProvedor implements ProvedorMaquinas {
   }
 
   /**
+   * Os implementos do cadastro de equipamentos da fazenda na John Deere (a mesma Equipment API das máquinas, com
+   * `categories=Implement`), de todas as organizações ligadas, sem repetir. Guardados 5 min. Só leitura: é para o
+   * cadastro de implementos do Talhio TRAZER de lá em vez de digitar. A largura de trabalho não vem nessa leitura.
+   */
+  implementosExternos(orgId: string): Promise<ImplementoExterno[]> {
+    return this.guardado(`implementos/${orgId}`, 5 * 60_000, async () => {
+      const raiz = (this.config.equipamentosUrl ?? 'https://equipmentapi.deere.com/isg').replace(/\/$/, '');
+      const porOrganizacao = await Promise.all(
+        (await this.organizacoes(orgId)).map((org) =>
+          this.cliente.listar<EquipamentoDeere>(orgId, `${raiz}/equipment?organizationIds=${encodeURIComponent(org)}&categories=Implement&archived=false&itemLimit=100`, 'application/json'),
+        ),
+      );
+      const vistos = new Map<string, ImplementoExterno>();
+      const texto = (v: { name?: string } | string | undefined) => (typeof v === 'string' ? v : v?.name)?.trim() || null;
+      for (const e of porOrganizacao.flat()) {
+        if (e.id === undefined) continue;
+        const id = String(e.id);
+        const modelo = texto(e.model);
+        if (!vistos.has(id)) vistos.set(id, { id, nome: e.name?.trim() || modelo || `Implemento ${id}`, tipo: texto(e.type) ?? texto(e.equipmentType), modelo });
+      }
+      return [...vistos.values()];
+    });
+  }
+
+  /**
+   * Cria um implemento no cadastro de equipamentos da fazenda na John Deere (`POST /organizations/{org}/equipment`,
+   * tipo `Implement`). A Deere pede marca, tipo e modelo do cadastro de referência dela; enquanto o Talhio não lista
+   * esse cadastro, copia os três de um implemento da MESMA operação que a fazenda já tem lá (uma plantadeira nova
+   * sai com a marca/tipo/modelo de uma plantadeira que já existe, e o dono ajusta o modelo no Operations Center).
+   * Devolve o id de lá, ou nulo se não deu para criar (sem implemento parecido, sem permissão de escrita no
+   * Equipment `eq2`, recusa). O motivo vai para o log; quem chama segue com o cadastro só no Talhio.
+   */
+  async criarImplemento(orgId: string, dados: NovoImplementoExterno): Promise<string | null> {
+    const raiz = (this.config.equipamentosUrl ?? 'https://equipmentapi.deere.com/isg').replace(/\/$/, '');
+    const org = await this.config.obterOrganizacao(orgId);
+    const tipoDaOperacao = { plantio: /planter|seeder|drill/i, pulverizacao: /sprayer|boom/i, adubacao: /spreader|fertiliz/i, colheita: /platform|header|draper|corn ?head/i, preparo: /tillage|disk|disc|harrow|plow|plough|ripper|cultivator/i }[dados.operacao];
+    const id = (v: unknown): string | null => {
+      const x = (v as { id?: unknown } | null | undefined)?.id;
+      return typeof x === 'string' || typeof x === 'number' ? String(x) : null;
+    };
+    const nome = (v: unknown): string => String((v as { name?: unknown } | null | undefined)?.name ?? '');
+    try {
+      const existentes = await this.cliente.listar<Record<string, unknown>>(orgId, `${raiz}/equipment?organizationIds=${encodeURIComponent(org)}&categories=Implement&archived=false&itemLimit=100`, 'application/json');
+      const parecido = existentes.find((e) => tipoDaOperacao.test(`${nome(e.type)} ${nome(e.equipmentType)} ${nome(e.model)}`) && Number.isFinite(Number(id(e.model))));
+      if (!parecido) {
+        this.config.registrar?.(`implemento "${dados.nome}" (${dados.operacao}): não criado na John Deere, a fazenda não tem lá um implemento dessa operação para copiar marca, tipo e modelo`);
+        return null;
+      }
+      // Formato da documentação (e conferido na conta da Mangueira em 07/12): `@type`, nome (até 30 letras, único na
+      // organização) e só o MODELO; marca e tipo saem dele. Número de série não é exigido.
+      const criado = await this.cliente.criar(
+        orgId,
+        `/organizations/${encodeURIComponent(org)}/equipment`,
+        { '@type': 'Implement', name: dados.nome.trim().slice(0, 30), model: { '@type': 'EquipmentModel', id: Number(id(parecido.model)) } },
+        { base: raiz },
+      );
+      this.config.registrar?.(`implemento "${dados.nome}" criado na John Deere${criado ? ` (${criado})` : ' (sem id na resposta)'}`);
+      this.guardados.delete(`implementos/${orgId}`);
+      return criado;
+    } catch (erro) {
+      this.config.registrar?.(`implemento "${dados.nome}": a John Deere recusou criar (${erro instanceof DeereErro ? `HTTP ${erro.status} ${erro.detalhe ?? ''}`.trim() : erro instanceof Error ? erro.message : 'erro'})`);
+      return null;
+    }
+  }
+
+  /**
+   * Os nomes de variedades, defensivos/caldas e fertilizantes/misturas em uso no cadastro da fazenda na John Deere
+   * (as mesmas listas em que `enviarPlano` procura o par pelo nome; guardadas 2 min). É para o plano ESCOLHER o nome
+   * de lá em vez de digitar: nome igual ao do cadastro é o que vai como dado no plano. Lista que não abre (sem a API
+   * liberada, fora do ar) vem vazia. Só leitura.
+   */
+  async insumos(orgId: string): Promise<InsumosExternos> {
+    const org = encodeURIComponent(await this.config.obterOrganizacao(orgId));
+    const nomes = async (...listas: string[]) => {
+      const lidas = await Promise.all(listas.map((lista) => this.guardado(`cadastro/${orgId}/${org}/${lista}`, 2 * 60_000, () => this.cliente.listar<CadastroDeere>(orgId, `/organizations/${org}/${lista}`)).catch(() => [] as CadastroDeere[])));
+      return [...new Set(lidas.flat().filter((i) => i.archived !== true).map((i) => i.name?.trim() ?? '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    };
+    const [variedades, defensivos, fertilizantes] = await Promise.all([nomes('varieties'), nomes('chemicals', 'tankMixes'), nomes('fertilizers', 'dryBlends')]);
+    return { variedades, defensivos, fertilizantes };
+  }
+
+  /**
    * As culturas do cadastro da John Deere (Crop Types API, escopo `ag1`): a lista geral (`GET /cropTypes`, 216 em
    * 12/2026) com o nome em português (`Accept-Language`) e, marcadas como ativas, as da organização da fazenda
    * (`GET /organizations/{org}/cropTypes`). O `nome` (ex.: `CORN_WET`) é o que vai no plano. Guardada por um dia; as
@@ -2853,12 +2945,37 @@ export class DeereProvedor implements ProvedorMaquinas {
       return equipamento ? [`${raizDosEquipamentos}/equipment/${encodeURIComponent(equipamento)}`] : [];
     });
 
+    // A linha de guia do plano: a que já existe no talhão de lá com o mesmo nome ou, se o plano traz os pontos e ela
+    // ainda não está lá, criada agora (linha feita quando o talhão só existia no Talhio nunca tinha sido enviada).
     let linha: string | null = null;
-    if (plano.linhaNome?.trim()) {
-      const nome = plano.linhaNome.trim();
-      const linhas = await this.cliente.listar<LinhaDeere>(orgId, `/organizations/${org}/fields/${encodeURIComponent(plano.talhaoId)}/guidanceLines`).catch(() => [] as LinhaDeere[]);
-      const iguais = linhas.filter((l) => l.name?.trim() === nome);
-      if (iguais.length === 1) linha = `${campo}/guidanceLines/${encodeURIComponent(String(iguais[0]!.id))}`;
+    let semLinha: string | null = null;
+    const nomeDaLinha = (plano.linha?.nome ?? plano.linhaNome)?.trim();
+    if (nomeDaLinha) {
+      const caminhoDasLinhas = `/organizations/${org}/fields/${encodeURIComponent(plano.talhaoId)}/guidanceLines`;
+      const ler = () => this.cliente.listar<LinhaDeere>(orgId, caminhoDasLinhas).catch(() => [] as LinhaDeere[]);
+      const comONome = (lista: LinhaDeere[]) => lista.filter((l) => l.archived !== true && l.id !== undefined && l.name?.trim() === nomeDaLinha);
+      let iguais = comONome(await ler());
+      let id: string | null = null;
+      if (iguais.length === 0 && plano.linha) {
+        try {
+          id = await this.cliente.criar(orgId, caminhoDasLinhas, linhaParaEnviar(nomeDaLinha, plano.linha.a, plano.linha.b));
+          this.linhasMudaram(orgId);
+          this.config.registrar?.(`plano ${chave}, talhão ${plano.talhaoId}: linha AB "${nomeDaLinha}" criada na John Deere${id ? ` (${id})` : ''}`);
+          if (!id) iguais = comONome(await ler());
+        } catch (erro) {
+          this.config.registrar?.(`plano ${chave}, talhão ${plano.talhaoId}: linha AB "${nomeDaLinha}" RECUSADA pela John Deere (${erro instanceof DeereErro ? `HTTP ${erro.status} ${erro.detalhe ?? ''}`.trim() : erro instanceof Error ? erro.message : 'erro'})`);
+          semLinha = `A John Deere não aceitou criar a linha AB "${nomeDaLinha}" neste talhão, então o plano foi sem ela.`;
+        }
+      }
+      if (!id && iguais.length > 0) {
+        // Nome repetido lá: com os pontos, a que começa mais perto do ponto A; sem eles, a última da lista.
+        const alvo = plano.linha?.a;
+        const distancia = (l: LinhaDeere) => (alvo && l.aPoint?.lat !== undefined && l.aPoint?.lon !== undefined ? Math.hypot(Number(l.aPoint.lon) - alvo[0], Number(l.aPoint.lat) - alvo[1]) : Number.POSITIVE_INFINITY);
+        const escolhida = alvo ? [...iguais].sort((x, y) => distancia(x) - distancia(y))[0]! : iguais.at(-1)!;
+        id = String(escolhida.id);
+      }
+      if (id) linha = `${campo}/guidanceLines/${encodeURIComponent(id)}`;
+      else semLinha ??= `O talhão não tem na John Deere uma linha AB chamada "${nomeDaLinha}", então o plano foi sem linha.`;
     }
 
     // Nomes escritos no plano que não acharam par no cadastro da fazenda (ficam só por extenso) e listas que não abriram.
@@ -2922,6 +3039,21 @@ export class DeereProvedor implements ProvedorMaquinas {
     }
     const temOperador = operadorDe.size > 0;
     if (temOperador) levados.push('operador');
+    // Implemento de cada máquina: só vai o que existe no cadastro de equipamentos da John Deere (tem id de lá).
+    // O nome do campo no `workPlanAssignments` sai de CAMPOS_DO_IMPLEMENTO; se a John Deere recusar, a tentativa seguinte
+    // vai sem ele e o motivo (que traz o nome certo do campo) fica no log.
+    const implementoDe = new Map<string, string[]>();
+    const semImplemento: string[] = [];
+    for (const id of plano.maquinaIds) {
+      const implemento = plano.implementos?.[id];
+      const equipamento = this.equipamentoDe.get(`${orgId}/${id}`);
+      if (!implemento || !equipamento) continue;
+      if (implemento.id) implementoDe.set(`${raizDosEquipamentos}/equipment/${encodeURIComponent(equipamento)}`, [`${raizDosEquipamentos}/equipment/${encodeURIComponent(implemento.id)}`]);
+      else semImplemento.push(`"${implemento.nome}"`);
+    }
+    const temImplementos = implementoDe.size > 0;
+    if (temImplementos) levados.push('implemento');
+    const avisoImplemento = semImplemento.length > 0 ? `Não está na John Deere (e não foi possível criar): implemento ${semImplemento.join(', ')}. O operador escolhe no monitor.` : null;
     const semCadastro = cadastroFalhou
       ? 'Não foi possível ler o cadastro de produtos e operadores da John Deere: variedade, produto e operador foram só por extenso nas instruções.'
       : semPar.length > 0
@@ -2930,14 +3062,14 @@ export class DeereProvedor implements ProvedorMaquinas {
 
     // A cultura fica em TODA tentativa: plantio sem exatamente uma cultura é recusado ("Crop inputs should be 1").
     const soCultura = cultura ? [insumos[insumos.length - 1]] : [];
-    const corpo = (comInsumos: boolean, comExtras: boolean) => ({
+    const corpo = (comInsumos: boolean, comMaquinas: boolean, comLinha: boolean, campoDoImplemento: string | null = null) => ({
       erid: chave,
       location: { fieldUri: campo },
       workType: tipo,
       year: plano.ano ?? new Date().getFullYear(),
       operations: [{ operationType: tipo, operationInputs: comInsumos ? insumos : soCultura }],
-      workPlanAssignments: comExtras ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}) })) : [],
-      ...(comExtras && linha
+      workPlanAssignments: comMaquinas ? maquinas.map((uri) => ({ equipmentMachineUri: uri, ...(comInsumos && operadorDe.has(uri) ? { operatorUri: operadorDe.get(uri) } : {}), ...(campoDoImplemento && implementoDe.has(uri) ? { [campoDoImplemento]: implementoDe.get(uri) } : {}) })) : [],
+      ...(comLinha && linha
         ? { guidanceSettings: { preferenceSettings: { includeLatestFieldOperation: 'NONE', preferenceMode: 'USER_SELECTED', entityType: 'GUIDANCE_LINE', entityUri: linha }, includeGuidance: [{ entityType: 'GUIDANCE_LINE', entityUri: linha }] } }
         : {}),
       workOrder: (plano.ordemDeServico ?? '').slice(0, 255),
@@ -2945,24 +3077,39 @@ export class DeereProvedor implements ProvedorMaquinas {
     });
     // "Dados" = o que a primeira tentativa leva a mais que a segunda: variedade, produto, taxa e operador (a cultura fica).
     const temInsumos = insumos.length > soCultura.length || temOperador;
-    const temExtras = maquinas.length > 0 || linha !== null;
+    const temMaquinas = maquinas.length > 0;
+    const temLinha = linha !== null;
     const semMaquina = plano.maquinaIds.length > maquinas.length ? 'Uma das máquinas não foi encontrada no cadastro de equipamentos da John Deere e ficou fora do plano.' : null;
     const tirados = levados.filter((dado) => dado !== 'cultura');
     const semInsumos = `A John Deere não aceitou como dado do plano: ${tirados.join(', ')}. Ficou tudo por extenso nas instruções.`;
-    const fora = [maquinas.length > 0 ? 'a máquina' : null, linha ? 'a linha de guia' : null].filter(Boolean).join(' e ');
-    const semExtras = `A John Deere não aceitou ${fora} neste plano. Ele foi criado só com o talhão e a operação: complete no Work Planner do Operations Center.`;
+    const recusou = (oQue: string) => `A John Deere não aceitou ${oQue} neste plano: complete no Work Planner do Operations Center.`;
     const juntar = (...avisos: (string | null)[]) => avisos.filter(Boolean).join(' ') || null;
+    const fixos = [semCadastro, semMaquina, semLinha, avisoImplemento];
+    const semImplementos = 'A John Deere não aceitou o implemento como dado do plano: o operador escolhe no monitor.';
 
-    // Do mais completo ao mais simples. Cada tentativa só existe se tira alguma coisa da anterior.
-    const tentativas = [
-      { comInsumos: true, comExtras: temExtras, aviso: juntar(semCadastro, semMaquina) },
-      ...(temInsumos ? [{ comInsumos: false, comExtras: temExtras, aviso: juntar(semInsumos, semCadastro, semMaquina) }] : []),
-      ...(temExtras ? [{ comInsumos: false, comExtras: false, aviso: juntar(temInsumos ? semInsumos : null, semCadastro, semExtras) }] : []),
+    // Do mais completo ao mais simples. Cada tentativa só existe se tira alguma coisa da anterior. Máquina e linha de
+    // guia saem uma de cada vez: a recusa de uma não tira a outra do plano, e o log mostra qual das duas não passou.
+    const tentativas: { comInsumos: boolean; comMaquinas: boolean; comLinha: boolean; campoDoImplemento: string | null; aviso: string | null }[] = [
+      ...(temMaquinas && temImplementos
+        ? CAMPOS_DO_IMPLEMENTO.map((campo) => ({ comInsumos: true, comMaquinas: true, comLinha: temLinha, campoDoImplemento: campo as string | null, aviso: juntar(...fixos) }))
+        : [{ comInsumos: true, comMaquinas: temMaquinas, comLinha: temLinha, campoDoImplemento: null, aviso: juntar(...fixos) }]),
+      // Recusa do implemento sozinha não derruba variedade, produto, taxa e operador.
+      ...(temMaquinas && temImplementos ? [{ comInsumos: true, comMaquinas: true, comLinha: temLinha, campoDoImplemento: null, aviso: juntar(semImplementos, ...fixos) }] : []),
+      ...(temInsumos ? [{ comInsumos: false, comMaquinas: temMaquinas, comLinha: temLinha, campoDoImplemento: null, aviso: juntar(semInsumos, temImplementos ? semImplementos : null, ...fixos) }] : []),
+      ...(temMaquinas && temLinha
+        ? [
+            { comInsumos: false, comMaquinas: true, comLinha: false, campoDoImplemento: null, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a linha de guia')) },
+            { comInsumos: false, comMaquinas: false, comLinha: true, campoDoImplemento: null, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, recusou('a máquina')) },
+          ]
+        : []),
+      ...(temMaquinas || temLinha
+        ? [{ comInsumos: false, comMaquinas: false, comLinha: false, campoDoImplemento: null, aviso: juntar(temInsumos ? semInsumos : null, ...fixos, `${recusou([temMaquinas ? 'a máquina' : null, temLinha ? 'a linha de guia' : null].filter(Boolean).join(' e '))} Ele foi criado só com o talhão e a operação.`) }]
+        : []),
     ];
     for (const [i, tentativa] of tentativas.entries()) {
-      const resultado = { id: chave, comMaquinas: tentativa.comExtras && maquinas.length > 0, comLinha: tentativa.comExtras && linha !== null, comInsumos: tentativa.comInsumos && (insumos.length > 0 || temOperador), aviso: tentativa.aviso };
-      const enviado = corpo(tentativa.comInsumos, tentativa.comExtras);
-      const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comExtras ? fora : null].filter(Boolean).join(' + ') || 'só talhão e operação';
+      const resultado = { id: chave, comMaquinas: tentativa.comMaquinas, comLinha: tentativa.comLinha, comInsumos: tentativa.comInsumos && (insumos.length > 0 || temOperador), aviso: tentativa.aviso };
+      const enviado = corpo(tentativa.comInsumos, tentativa.comMaquinas, tentativa.comLinha, tentativa.campoDoImplemento);
+      const levava = [tentativa.comInsumos ? levados.join(', ') : cultura ? 'cultura' : null, tentativa.comMaquinas ? 'a máquina' : null, tentativa.campoDoImplemento ? `o implemento (${tentativa.campoDoImplemento})` : null, tentativa.comLinha ? 'a linha de guia' : null].filter(Boolean).join(' + ') || 'só talhão e operação';
       const etapa = `plano ${chave}, talhão ${plano.talhaoId}: tentativa ${i + 1} de ${tentativas.length} (${levava})`;
       try {
         await this.cliente.criar(orgId, `/organizations/${org}/workPlans`, enviado);
@@ -2980,7 +3127,7 @@ export class DeereProvedor implements ProvedorMaquinas {
         }
         if (ultima || !(erro instanceof DeereErro) || (erro.status !== 400 && erro.status !== 403)) throw erro;
         // 403 é permissão ou licença de transferência da máquina: tirar variedade e taxa não resolve, vai direto ao mais simples.
-        if (erro.status === 403 && temInsumos && temExtras && i === 0) tentativas.splice(1, 1);
+        if (erro.status === 403 && temInsumos && (temMaquinas || temLinha) && i === 0) for (let k = tentativas.length - 1; k > 0; k--) if (tentativas[k]!.comMaquinas === temMaquinas && tentativas[k]!.comLinha === temLinha) tentativas.splice(k, 1);
       }
     }
     throw new Error('envio do plano sem tentativa');

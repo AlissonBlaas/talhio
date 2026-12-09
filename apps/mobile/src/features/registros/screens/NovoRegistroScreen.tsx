@@ -1,4 +1,4 @@
-import type { CategoriaDoRegistro } from '@talhio/shared';
+import { FOTOS_MAXIMAS_POR_REGISTRO, type CategoriaDoRegistro } from '@talhio/shared';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -29,7 +29,7 @@ export function NovoRegistroScreen() {
   const [leitura, setLeitura] = useState<Leitura>({ estado: 'lendo' });
   const [categoria, setCategoria] = useState<CategoriaDoRegistro>('daninha');
   const [texto, setTexto] = useState('');
-  const [foto, setFoto] = useState<FotoEscolhida | null>(null);
+  const [fotos, setFotos] = useState<FotoEscolhida[]>([]);
   const comFoto = useFotosDisponiveis();
   const { escolher, abrindo } = useEscolherFoto();
   const { criar, salvando, erro } = useCriarRegistro();
@@ -38,8 +38,9 @@ export function NovoRegistroScreen() {
     const escolhida = await escolher(origem);
     if (escolhida === 'cancelou') return;
     if (typeof escolhida === 'string') return Alert.alert(AVISO_DA_FOTO[escolhida].titulo, AVISO_DA_FOTO[escolhida].texto);
-    setFoto(escolhida);
+    setFotos((atuais) => [...atuais, escolhida].slice(0, FOTOS_MAXIMAS_POR_REGISTRO));
   };
+  const cheio = fotos.length >= FOTOS_MAXIMAS_POR_REGISTRO;
 
   const lerPosicao = async () => {
     setLeitura({ estado: 'lendo' });
@@ -56,7 +57,7 @@ export function NovoRegistroScreen() {
   const salvar = () => {
     if (leitura.estado !== 'ok' || !pronto) return;
     const { ponto, precisaoM } = leitura.posicao;
-    criar({ categoria, texto: texto.trim(), lng: ponto[0], lat: ponto[1], precisaoM, ...(foto ? { foto: foto.base64 } : {}) }, { onSuccess: () => router.back() });
+    criar({ categoria, texto: texto.trim(), lng: ponto[0], lat: ponto[1], precisaoM, ...(fotos.length > 0 ? { fotos: fotos.map((f) => f.base64) } : {}) }, { onSuccess: () => router.back() });
   };
 
   return (
@@ -116,21 +117,31 @@ export function NovoRegistroScreen() {
           </View>
           {comFoto ? (
             <View style={styles.bloco}>
-              <Text style={styles.rotulo}>Foto</Text>
-              {foto ? <Image source={{ uri: foto.uri }} style={styles.foto} contentFit="cover" accessibilityLabel="A foto que vai com o registro" /> : null}
-              <View style={styles.fileira}>
-                <Pressable accessibilityRole="button" disabled={abrindo} onPress={() => void pegarFoto('camera')} style={styles.secundario}>
-                  <Text style={styles.secundarioTexto}>{foto ? 'Tirar outra' : 'Tirar foto'}</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" disabled={abrindo} onPress={() => void pegarFoto('galeria')} style={styles.secundario}>
-                  <Text style={styles.secundarioTexto}>Escolher da galeria</Text>
-                </Pressable>
-                {foto ? (
-                  <Pressable accessibilityRole="button" onPress={() => setFoto(null)} style={styles.secundario}>
-                    <Text style={styles.secundarioTexto}>Remover foto</Text>
+              <Text style={styles.rotulo}>{fotos.length > 1 ? `Fotos (${fotos.length} de ${FOTOS_MAXIMAS_POR_REGISTRO})` : 'Fotos'}</Text>
+              {fotos.length > 0 ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fileira}>
+                  {fotos.map((f, i) => (
+                    <View key={f.uri} style={styles.miniaturaFoto}>
+                      <Image source={{ uri: f.uri }} style={styles.miniaturaImagem} contentFit="cover" accessibilityLabel={`Foto ${i + 1} que vai com o registro`} />
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Remover a foto ${i + 1}`} hitSlop={6} onPress={() => setFotos((atuais) => atuais.filter((_, j) => j !== i))} style={styles.tirarFoto}>
+                        <Text style={styles.tirarFotoTexto}>×</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </ScrollView>
+              ) : null}
+              {cheio ? (
+                <Text style={styles.apoio}>Já são {FOTOS_MAXIMAS_POR_REGISTRO} fotos, o máximo por registro. Remova uma para juntar outra.</Text>
+              ) : (
+                <View style={styles.fileira}>
+                  <Pressable accessibilityRole="button" disabled={abrindo} onPress={() => void pegarFoto('camera')} style={styles.secundario}>
+                    <Text style={styles.secundarioTexto}>{fotos.length > 0 ? 'Tirar mais uma' : 'Tirar foto'}</Text>
                   </Pressable>
-                ) : null}
-              </View>
+                  <Pressable accessibilityRole="button" disabled={abrindo} onPress={() => void pegarFoto('galeria')} style={styles.secundario}>
+                    <Text style={styles.secundarioTexto}>Escolher da galeria</Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
           ) : null}
           {erro ? <Text style={styles.erro}>{erro instanceof ApiErro && erro.codigo !== 'SEM_CONEXAO' ? erro.message : 'Não deu para salvar agora (pode ser falta de sinal). O que você escreveu continua aqui: tente de novo quando o sinal voltar.'}</Text> : null}
@@ -154,7 +165,10 @@ const styles = StyleSheet.create({
   cresce: { flex: 1 },
   bloco: { gap: 8 },
   fileira: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  foto: { height: 200, borderRadius: 18, backgroundColor: cores.campoFundo },
+  miniaturaFoto: { width: 120, height: 120 },
+  miniaturaImagem: { width: 120, height: 120, borderRadius: 16, backgroundColor: cores.campoFundo },
+  tirarFoto: { position: 'absolute', top: 4, right: 4, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
+  tirarFotoTexto: { fontFamily: fontes.semi, fontSize: 20, lineHeight: 22, color: '#ffffff' },
   titulo: { fontFamily: fontes.titulo, fontSize: 19, lineHeight: 23, color: cores.texto },
   rotulo: { fontFamily: fontes.rotulo, fontSize: 16, lineHeight: 20, color: cores.texto },
   apoio: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoMedio },

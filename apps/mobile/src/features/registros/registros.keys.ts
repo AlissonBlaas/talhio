@@ -5,5 +5,5 @@ export const registrosKeys = {
   /** Se o servidor guarda fotos. */
   fotos: () => [...registrosKeys.todas, 'fotos'] as const,
   /** O arquivo da foto de um registro, já no aparelho. */
-  foto: (id: string) => [...registrosKeys.todas, 'foto', id] as const,
+  foto: (id: string, n = 0) => [...registrosKeys.todas, 'foto', id, n] as const,
 };

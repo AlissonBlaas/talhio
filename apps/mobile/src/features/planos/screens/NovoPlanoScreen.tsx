@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +21,8 @@ const criarTalhao = () => router.navigate('/novo-talhao');
  */
 export function NovoPlanoScreen() {
   const { top, bottom } = useSafeAreaInsets();
+  // Com `planoId`, é um plano salvo cujo talhão sumiu: escolhe-se outro e volta ao formulário dele.
+  const { planoId } = useLocalSearchParams<{ planoId?: string }>();
   const escolha = useEscolhaDoTalhao();
   const controle = useRef<MapaControle>(null);
   const talhao = escolha.escolhido;
@@ -33,6 +35,10 @@ export function NovoPlanoScreen() {
   const continuar = () => {
     if (!talhao) return;
     // Sem linha de trator, o passo seguinte é criá-la; a tela da linha leva ao plano depois.
+    if (planoId) {
+      router.navigate({ pathname: '/planejar', params: { talhaoId: talhao.id, planoId } });
+      return;
+    }
     router.navigate({ pathname: escolha.temLinha ? '/planejar' : '/linha-ab', params: { talhaoId: talhao.id } });
   };
 
@@ -57,7 +63,7 @@ export function NovoPlanoScreen() {
             <Icone nome="voltar" cor={cores.texto} tamanho={20} espessura={2} />
           </Pressable>
           <View style={styles.faixa}>
-            <Text style={styles.faixaTexto}>Novo plano</Text>
+            <Text style={styles.faixaTexto}>{planoId ? 'Editar plano' : 'Novo plano'}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Ver os planos já feitos" onPress={() => router.navigate('/planos')} style={styles.feitos}>
             <Text style={styles.feitosTexto}>Planos feitos</Text>
@@ -73,7 +79,7 @@ export function NovoPlanoScreen() {
             <View style={styles.dicaNumero}>
               <Text style={styles.dicaNumeroTexto}>1</Text>
             </View>
-            <Text style={styles.dicaTexto}>Toque no talhão que vai receber o plano</Text>
+            <Text style={styles.dicaTexto}>{planoId ? 'Escolha o talhão deste plano' : 'Toque no talhão que vai receber o plano'}</Text>
           </View>
         ) : null}
       </View>
@@ -102,7 +108,7 @@ export function NovoPlanoScreen() {
               </View>
             </View>
             <Pressable accessibilityRole="button" onPress={continuar} style={styles.botao}>
-              <Text style={styles.botaoTexto}>{escolha.temLinha ? 'Planejar neste talhão' : 'Próximo: definir a linha AB'}</Text>
+              <Text style={styles.botaoTexto}>{planoId ? 'Usar este talhão' : escolha.temLinha ? 'Planejar neste talhão' : 'Próximo: definir a linha AB'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={criarTalhao} style={styles.secundario}>
               <Text style={styles.secundarioTexto}>ou criar um talhão novo</Text>

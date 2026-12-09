@@ -52,7 +52,7 @@ export function PlanosScreen() {
                   {plano.talhoes.length > 0 ? plano.talhoes.map((t) => t.nome).join(', ') : 'Talhão apagado'}
                 </Text>
                 <Text style={styles.detalhe} numberOfLines={2}>
-                  Começa {quandoComeca(plano.dataInicio)}
+                  {quandoComeca(plano.dataInicio)}
                   {plano.maquinas.length > 0 ? ` · ${plano.maquinas.map((m) => m.nome).join(', ')}` : ''}
                 </Text>
                 <Text style={[styles.estado, envio.bom ? styles.estadoBom : styles.estadoAtencao]}>{envio.texto}</Text>

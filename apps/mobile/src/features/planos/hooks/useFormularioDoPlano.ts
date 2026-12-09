@@ -1,24 +1,27 @@
-import { centroDoPoligono, NovoPlanoSchema, ordemComMenosDeslocamento, type Cultura, type Maquina, type NovoPlano, type OperacaoDoPlano, type Talhao } from '@talhio/shared';
+import { centroDoPoligono, NovoPlanoSchema, ordemComMenosDeslocamento, type Cultura, type Maquina, type NovoPlano, type OperacaoDoPlano, type Plano, type Talhao } from '@talhio/shared';
 import { useState } from 'react';
 
 import { conexaoDe, lerNumero, MAQUINA_DA_OPERACAO, proximosDias } from '../textos';
 
 type Textos = { variedade: string; sementesPorHa: string; espacamentoCm: string; produto: string; doseProduto: string; profundidadeCm: string; recado: string };
 const VAZIO: Textos = { variedade: '', sementesPorHa: '', espacamentoCm: '', produto: '', doseProduto: '', profundidadeCm: '', recado: '' };
+const comoTexto = (n: number | null) => (n === null ? '' : String(n).replace('.', ','));
+/** Os campos de texto do formulário preenchidos com o que o plano salvo tem (voltar e editar). */
+const textosDoPlano = (p: Plano): Textos => ({ variedade: p.variedade ?? '', sementesPorHa: comoTexto(p.sementesPorHa), espacamentoCm: comoTexto(p.espacamentoCm), produto: p.produto ?? '', doseProduto: comoTexto(p.doseProduto), profundidadeCm: comoTexto(p.profundidadeCm ?? null), recado: p.recado ?? '' });
 
 /**
  * Tudo que o formulário do plano decide: quais máquinas servem para a operação, quais já vêm
  * marcadas, o que falta preencher e os dados prontos para salvar.
  */
-export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talhoes: Talhao[] = []) {
-  const [operacao, setOperacao] = useState<OperacaoDoPlano>('plantio');
+export function useFormularioDoPlano(talhaoId: string, maquinas: Maquina[], talhoes: Talhao[] = [], inicial: Plano | null = null) {
+  const [operacao, setOperacao] = useState<OperacaoDoPlano>(inicial?.operacao ?? 'plantio');
   /** A cultura escolhida da lista: o nome mostrado e, se veio do cadastro da John Deere, o nome técnico de lá. */
-  const [cultura, setCultura] = useState<Cultura | null>(null);
-  const [textos, setTextos] = useState<Textos>(VAZIO);
-  const [dataInicio, setDataInicio] = useState(() => proximosDias(1)[0]!.valor);
-  const [outrosTalhoes, setOutrosTalhoes] = useState<string[]>([]);
+  const [cultura, setCultura] = useState<Cultura | null>(inicial?.cultura ? { rotulo: inicial.cultura, nome: inicial.culturaDeere ?? null, ativa: false } : null);
+  const [textos, setTextos] = useState<Textos>(() => (inicial ? textosDoPlano(inicial) : VAZIO));
+  const [dataInicio, setDataInicio] = useState(() => inicial?.dataInicio ?? proximosDias(1)[0]!.valor);
+  const [outrosTalhoes, setOutrosTalhoes] = useState<string[]>(() => inicial?.talhoes.map((t) => t.id).filter((id) => id !== talhaoId) ?? []);
   /** Nulo = a pessoa ainda não mexeu: valem as sugeridas. */
-  const [escolhidas, setEscolhidas] = useState<string[] | null>(null);
+  const [escolhidas, setEscolhidas] = useState<string[] | null>(() => inicial?.maquinas.map((m) => m.id) ?? null);
   const [tentou, setTentou] = useState(false);
 
   const servem = maquinas.filter((m) => m.tipo === MAQUINA_DA_OPERACAO[operacao]);

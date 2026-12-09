@@ -22,6 +22,8 @@ export const NOME_DA_CATEGORIA: Record<CategoriaDoRegistro, string> = { daninha:
 
 /** Foto do registro: JPEG já reduzido pelo aplicativo. O servidor recusa acima disto. */
 export const FOTO_BYTES_MAXIMOS = 3 * 1024 * 1024;
+/** Quantas fotos um registro leva (o mesmo problema visto de perto, de longe, na folha, na raiz). */
+export const FOTOS_MAXIMAS_POR_REGISTRO = 5;
 
 export const RegistroDeCampoSchema = z.object({
   id: z.string(),
@@ -43,6 +45,8 @@ export const RegistroDeCampoSchema = z.object({
   criadoEm: z.string(),
   /** Tem foto: `GET /v1/registros/:id/foto` devolve o JPEG. Ausente = servidor antigo. */
   temFoto: z.boolean().optional(),
+  /** Quantas fotos tem: `GET /v1/registros/:id/foto?n=0` até `n = qtdFotos - 1`. Ausente = servidor antigo (no máximo uma). */
+  qtdFotos: z.number().int().min(0).optional(),
 });
 /** A categoria do registro, venha ele de servidor novo ou antigo. */
 export const tipoDoRegistro = (r: Pick<RegistroDeCampo, 'categoria' | 'tipo'>): CategoriaDoRegistro => r.tipo ?? r.categoria;
@@ -58,6 +62,8 @@ export const NovoRegistroSchema = z.object({
   precisaoM: z.number().min(0).max(100_000).nullable().optional(),
   /** A foto em base64 (JPEG, sem o prefixo `data:`). Só é aceita quando `GET /v1/registros/fotos` diz que há onde guardar. */
   foto: z.string().min(100).max(Math.ceil((FOTO_BYTES_MAXIMOS * 4) / 3) + 16).optional(),
+  /** Várias fotos do mesmo problema (até `FOTOS_MAXIMAS_POR_REGISTRO`), cada uma como `foto`. Vale no lugar de `foto`. */
+  fotos: z.array(z.string().min(100).max(Math.ceil((FOTO_BYTES_MAXIMOS * 4) / 3) + 16)).max(FOTOS_MAXIMAS_POR_REGISTRO, `Até ${FOTOS_MAXIMAS_POR_REGISTRO} fotos por registro.`).optional(),
 });
 
 /** Se o servidor tem onde guardar fotos (o aplicativo só mostra o botão da foto com `disponivel`). */

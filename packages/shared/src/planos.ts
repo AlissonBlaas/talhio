@@ -118,3 +118,25 @@ export function avisoDoMonitor(hoje = new Date()): string {
     ? 'A partir de 1º de fevereiro de 2027, o monitor da máquina precisa do software 25.4 ou mais novo para receber planos à distância. Confira a versão dos monitores com a concessionária antes dessa data.'
     : 'O monitor da máquina precisa do software 25.4 ou mais novo para receber planos à distância. Se o plano não chegar ao trator, confira a versão do monitor com a concessionária.';
 }
+
+/**
+ * O que o formulário do plano oferece para ESCOLHER em vez de digitar: os nomes do cadastro da John Deere em uso na
+ * fazenda (`doCadastro`: é o nome que vai como dado no plano) e o que a fazenda já usou em planos anteriores, do mais
+ * recente para o mais antigo. `valores` são os números já usados (sementes por hectare, espaçamento, doses,
+ * profundidade), para repetir com um toque.
+ */
+const NomeDoPlanoSchema = z.object({ nome: z.string().min(1), doCadastro: z.boolean() });
+export const OpcoesDoPlanoSchema = z.object({
+  variedades: z.array(NomeDoPlanoSchema),
+  defensivos: z.array(NomeDoPlanoSchema),
+  fertilizantes: z.array(NomeDoPlanoSchema),
+  valores: z.object({
+    sementesPorHa: z.array(z.number()),
+    espacamentoCm: z.array(z.number()),
+    doseDefensivo: z.array(z.number()),
+    doseFertilizante: z.array(z.number()),
+    profundidadeCm: z.array(z.number()),
+  }),
+});
+export type OpcoesDoPlano = z.infer<typeof OpcoesDoPlanoSchema>;
+export const SEM_OPCOES_DO_PLANO: OpcoesDoPlano = { variedades: [], defensivos: [], fertilizantes: [], valores: { sementesPorHa: [], espacamentoCm: [], doseDefensivo: [], doseFertilizante: [], profundidadeCm: [] } };

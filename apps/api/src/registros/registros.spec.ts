@@ -82,6 +82,28 @@ describe('Registros de campo', () => {
       expect(fotos.fotos.size).toBe(0);
     });
 
+    it('várias fotos do mesmo problema: guarda cada uma, devolve por índice e apaga todas junto', async () => {
+      const fotos = new ArmazemEmMemoria();
+      const servico = await montar(fotos);
+      const outra = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 9)]);
+      const criado = await servico.criar(ORG, 'u1', novo({ fotos: [jpeg.toString('base64'), outra.toString('base64'), jpeg.toString('base64')] }));
+      expect(criado).toMatchObject({ temFoto: true, qtdFotos: 3 });
+      expect([...fotos.fotos.keys()].sort()).toEqual([`${ORG}/${criado.id}-1.jpg`, `${ORG}/${criado.id}-2.jpg`, `${ORG}/${criado.id}.jpg`].sort());
+      expect(Buffer.from(await servico.foto(ORG, criado.id, 1)).equals(outra)).toBe(true);
+      await expect(servico.foto(ORG, criado.id, 3)).rejects.toMatchObject({ response: { codigo: 'FOTO_NAO_ENCONTRADA' } });
+      expect((await servico.listar(ORG, 'u2'))[0]).toMatchObject({ qtdFotos: 3 });
+      await servico.apagar(ORG, 'u1', 'leitura', criado.id);
+      expect(fotos.fotos.size).toBe(0);
+    });
+
+    it('uma foto ruim entre várias recusa o registro inteiro, sem gravar nada', async () => {
+      const fotos = new ArmazemEmMemoria();
+      const servico = await montar(fotos);
+      await expect(servico.criar(ORG, 'u1', novo({ fotos: [jpeg.toString('base64'), Buffer.alloc(300, 1).toString('base64')] }))).rejects.toMatchObject({ response: { codigo: 'FOTO_INVALIDA' } });
+      expect(await servico.listar(ORG, 'u1')).toEqual([]);
+      expect(fotos.fotos.size).toBe(0);
+    });
+
     it('registro sem foto não tem o que devolver', async () => {
       const servico = await montar();
       const { id } = await servico.criar(ORG, 'u1', novo());

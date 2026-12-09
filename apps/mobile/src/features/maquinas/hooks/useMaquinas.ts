@@ -24,6 +24,8 @@ export function useMaquinas() {
 
   return {
     maquinas: filtro === 'todas' ? todas : todas.filter((m) => m.status === filtro),
+    /** Sem o filtro de estado. */
+    todas,
     filtro,
     setFiltro,
     carregando: query.isPending,

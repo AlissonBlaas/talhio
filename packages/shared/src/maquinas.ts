@@ -45,6 +45,12 @@ export const MaquinaSchema = z.object({
   /** Largura do implemento que o administrador informou, em metros. Nulo = não informada (usa a das linhas do talhão). */
   larguraImplementoM: z.number().positive().nullable().default(null),
   /**
+   * O implemento do cadastro da fazenda que está na máquina agora (o nome dele vem em `implemento`) e o que ele faz.
+   * Nulos = nenhum escolhido: as passadas da máquina são lidas pelo tipo dela. API antiga não manda.
+   */
+  implementoId: z.string().nullable().default(null),
+  operacaoDoImplemento: z.enum(['plantio', 'pulverizacao', 'adubacao', 'colheita', 'preparo']).nullable().default(null),
+  /**
    * Manutenção por horas de motor, quando o administrador cadastrou o intervalo. `feitaComH` é o horímetro da última
    * feita e `proximaComH` o da próxima; `faltamH` é quanto falta pelo horímetro de agora (negativo = vencida; nulo se
    * a máquina não informa o horímetro). Nulo = sem manutenção cadastrada.

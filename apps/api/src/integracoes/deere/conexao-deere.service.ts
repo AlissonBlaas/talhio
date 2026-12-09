@@ -199,7 +199,9 @@ export class ConexaoDeereService {
   private async renovar(orgId: string, c: ConexaoGuardada, agora: number): Promise<string> {
     const d = this.deere;
     try {
-      const tokens = await this.pedirToken({ grant_type: 'refresh_token', refresh_token: decifrar(c.renovacaoCifrada, d.criptoChave), redirect_uri: d.redirectUri, scope: d.escopos });
+      // Renova com os escopos que ESTA conexão recebeu, não com a lista de hoje: pedir na renovação um escopo novo que
+      // a fazenda ainda não deu faria a John Deere recusar e derrubar a conexão. Escopo novo só entra ao conectar de novo.
+      const tokens = await this.pedirToken({ grant_type: 'refresh_token', refresh_token: decifrar(c.renovacaoCifrada, d.criptoChave), redirect_uri: d.redirectUri, scope: c.escopos || d.escopos });
       await this.repo.guardarTokens(orgId, this.paraGuardar(tokens, c, agora));
       return tokens.access_token;
     } catch {

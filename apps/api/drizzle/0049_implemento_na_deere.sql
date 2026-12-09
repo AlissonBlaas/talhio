@@ -1,0 +1,1 @@
+ALTER TABLE "implementos" ADD COLUMN "externo_id" text;

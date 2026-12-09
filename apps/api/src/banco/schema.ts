@@ -322,6 +322,40 @@ export const largurasDeImplemento = pgTable(
   (t) => [primaryKey({ columns: [t.orgId, t.maquinaId] })],
 );
 
+/** Implementos do cadastro da fazenda: o que cada um faz e a largura de trabalho (nula = não informada). */
+export const implementos = pgTable(
+  'implementos',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    nome: text('nome').notNull(),
+    operacao: text('operacao').$type<'plantio' | 'pulverizacao' | 'adubacao' | 'colheita' | 'preparo'>().notNull(),
+    larguraM: doublePrecision('largura_m'),
+    /** Id do implemento no cadastro de equipamentos da John Deere. Nulo = só no Talhio (os trazidos de lá têm o id no próprio `id`). */
+    externoId: text('externo_id'),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('implementos_org_idx').on(t.orgId)],
+);
+
+/**
+ * Qual implemento estava em cada máquina A PARTIR de cada dia (AAAA-MM-DD, no fuso da fazenda): uma linha por troca.
+ * A operação fica gravada junto (o implemento pode ser apagado depois). `implemento_id` e `operacao` nulos = a
+ * máquina ficou sem implemento naquele dia. É por aqui que a passada de um dia sabe de qual operação é.
+ */
+export const implementosDasMaquinas = pgTable(
+  'implementos_das_maquinas',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    maquinaId: text('maquina_id').notNull(),
+    desde: text('desde').notNull(),
+    implementoId: text('implemento_id'),
+    operacao: text('operacao').$type<'plantio' | 'pulverizacao' | 'adubacao' | 'colheita' | 'preparo'>(),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.maquinaId, t.desde] })],
+);
+
 /**
  * O chão de cada talhão que cada máquina cobriu em cada dia: uma grade de células com um bit por célula (`mapa`, em
  * base64). Fica fora de `uso_diario` porque é grande e só o relatório lê. Refeito junto com os fechamentos.
@@ -577,6 +611,8 @@ export const registrosDeCampo = pgTable(
     talhaoNome: text('talhao_nome'),
     /** A chave da foto no armazém de fotos (`<orgId>/<id>.jpg`); nulo = sem foto. A foto NÃO fica no banco. */
     fotoChave: text('foto_chave'),
+    /** Quantas fotos o registro tem. A primeira é `<orgId>/<id>.jpg`; a de índice n (n >= 1) é `<orgId>/<id>-<n>.jpg`. */
+    fotosQtd: integer('fotos_qtd').notNull().default(0),
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('registros_de_campo_org_quando').on(t.orgId, t.criadoEm)],

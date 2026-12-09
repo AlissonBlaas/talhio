@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { FOTO_BYTES_MAXIMOS, NOME_DA_CATEGORIA, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
+import { FOTO_BYTES_MAXIMOS, FOTOS_MAXIMAS_POR_REGISTRO, NOME_DA_CATEGORIA, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
 import { diaLocal } from '../shared/dia.js';
 import { pontoNoPoligono } from '../shared/geo.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
@@ -26,12 +26,17 @@ export class RegistrosService {
   ) {}
 
   private paraQuem(usuarioId: string) {
-    return ({ usuarioId: autor, fotoChave, ...registro }: RegistroGuardado): RegistroDeCampo => ({ ...registro, meu: autor === usuarioId, temFoto: fotoChave !== null });
+    return ({ usuarioId: autor, fotoChave: _chave, fotosQtd, ...registro }: RegistroGuardado): RegistroDeCampo => ({ ...registro, meu: autor === usuarioId, temFoto: fotosQtd > 0, qtdFotos: fotosQtd });
   }
 
   /** Se este servidor tem onde guardar fotos (o aplicativo só oferece a foto com isto). */
   fotosDisponiveis(): boolean {
     return this.fotos.disponivel;
+  }
+
+  /** A chave da foto de índice n: a primeira mantém o nome de sempre (`<id>.jpg`), as outras levam o número. */
+  private chaveDaFoto(orgId: string, id: string, n: number): string {
+    return n === 0 ? `${orgId}/${id}.jpg` : `${orgId}/${id}-${n}.jpg`;
   }
 
   /** A foto que veio em base64: tem de ser um JPEG de verdade (pelos primeiros bytes) e caber no limite. */
@@ -51,31 +56,32 @@ export class RegistrosService {
   /** Qualquer pessoa da fazenda registra (quem está no campo costuma ter acesso só de leitura). */
   async criar(orgId: string, usuarioId: string, dados: NovoRegistro): Promise<RegistroDeCampo> {
     // Foto ruim é recusada ANTES de gravar: a pessoa tira de novo e não fica um registro pela metade.
-    const foto = dados.foto ? this.lerFoto(dados.foto) : null;
+    const recebidas = [...(dados.fotos ?? (dados.foto ? [dados.foto] : []))].slice(0, FOTOS_MAXIMAS_POR_REGISTRO);
+    const fotos = recebidas.map((f) => this.lerFoto(f));
     const posicao = { lat: dados.lat, lng: dados.lng };
     // Se a lista de talhões não abrir agora, o registro não se perde: fica sem talhão, com o lugar.
     const talhao = (await this.talhoes.listar(orgId).catch(() => [])).find((t) => pontoNoPoligono(posicao, t.contorno)) ?? null;
     const criado = await this.registros.criar(orgId, { usuarioId, categoria: dados.categoria, texto: dados.texto, lat: dados.lat, lng: dados.lng, precisaoM: dados.precisaoM ?? null, talhaoId: talhao?.id ?? null, talhaoNome: talhao?.nome ?? null });
-    if (!foto) return this.paraQuem(usuarioId)(criado);
+    if (fotos.length === 0) return this.paraQuem(usuarioId)(criado);
     // O armazém falhou (bucket fora do ar, permissão): o registro NÃO pode ficar sem a foto que a pessoa mandou sem ela
     // saber. Desfaz e devolve o erro; o aplicativo mantém o texto e a foto na tela para tentar de novo.
-    const fotoChave = `${orgId}/${criado.id}.jpg`;
+    const chaves = fotos.map((_, n) => this.chaveDaFoto(orgId, criado.id, n));
     try {
-      await this.fotos.guardar(fotoChave, foto);
-      await this.registros.guardarFoto(orgId, criado.id, fotoChave);
+      for (const [n, bytes] of fotos.entries()) await this.fotos.guardar(chaves[n]!, bytes);
+      await this.registros.guardarFotos(orgId, criado.id, chaves[0]!, fotos.length);
     } catch (erro) {
-      this.log.error(`não guardou a foto do registro ${criado.id}: ${erro instanceof Error ? erro.message : String(erro)}`);
+      this.log.error(`não guardou as fotos do registro ${criado.id}: ${erro instanceof Error ? erro.message : String(erro)}`);
       await this.registros.apagar(orgId, criado.id).catch(() => undefined);
-      await this.fotos.apagar(fotoChave).catch(() => undefined);
+      await Promise.all(chaves.map((c) => this.fotos.apagar(c).catch(() => undefined)));
       throw new ServiceUnavailableException({ codigo: 'FOTO_NAO_GUARDADA', mensagem: 'Não consegui guardar a foto agora. Tente de novo, ou salve sem a foto.' });
     }
-    return this.paraQuem(usuarioId)({ ...criado, fotoChave });
+    return this.paraQuem(usuarioId)({ ...criado, fotoChave: chaves[0]!, fotosQtd: fotos.length });
   }
 
   /** O JPEG da foto de um registro DESTA fazenda (a chave nunca vem de fora: sai do registro). */
-  async foto(orgId: string, id: string): Promise<Uint8Array> {
+  async foto(orgId: string, id: string, n = 0): Promise<Uint8Array> {
     const registro = await this.registros.buscar(orgId, id);
-    const bytes = registro?.fotoChave ? await this.fotos.ler(registro.fotoChave) : null;
+    const bytes = registro && n >= 0 && n < registro.fotosQtd ? await this.fotos.ler(this.chaveDaFoto(orgId, id, n)) : null;
     if (!bytes) throw new NotFoundException({ codigo: 'FOTO_NAO_ENCONTRADA', mensagem: 'Este registro não tem foto.' });
     return bytes;
   }
@@ -87,7 +93,10 @@ export class RegistrosService {
     if (registro.usuarioId !== usuarioId && papel !== 'admin') throw new ForbiddenException({ codigo: 'REGISTRO_DE_OUTRA_PESSOA', mensagem: 'Só quem fez o registro ou o administrador pode apagar.' });
     await this.registros.apagar(orgId, id);
     // A foto vai junto. Se o armazém falhar aqui, sobra um arquivo sem dono (fica no log), mas o registro some.
-    if (registro.fotoChave) await this.fotos.apagar(registro.fotoChave).catch((erro) => this.log.warn(`foto ${registro.fotoChave} não foi apagada: ${erro instanceof Error ? erro.message : String(erro)}`));
+    for (let n = 0; n < registro.fotosQtd; n++) {
+      const chave = this.chaveDaFoto(orgId, id, n);
+      await this.fotos.apagar(chave).catch((erro) => this.log.warn(`foto ${chave} não foi apagada: ${erro instanceof Error ? erro.message : String(erro)}`));
+    }
   }
 
   /**
@@ -109,7 +118,7 @@ export class RegistrosService {
         ondeFoi: r.talhaoNome ?? 'fora dos talhões',
         quemRegistrou: r.autorNome,
         observacao: r.texto,
-        ...(r.fotoChave ? { foto: 'tem foto no aplicativo' } : {}),
+        ...(r.fotosQtd > 0 ? { foto: r.fotosQtd === 1 ? 'tem foto no aplicativo' : `tem ${r.fotosQtd} fotos no aplicativo` } : {}),
       })),
       ...(lidos.length > LIMITE_DA_IA ? { aviso: `Há mais registros neste período do que os ${LIMITE_DA_IA} mostrados (os mais recentes). Peça um período menor para ver os outros.` } : {}),
     };

@@ -8,12 +8,21 @@ import type { PropriedadesDoTalhao, RotuloDeTalhao } from '@/mapa-motor';
 import { siglaTalhao } from '@/shared/lib/format';
 
 import { useFiltrosDoMapa } from '../filtros';
+import { grupoDoTalhao, nomeCurtoDoTalhao } from '../rotulos';
 
 /** Centro aproximado do talhão, para posicionar a etiqueta. */
 function centro(talhao: Talhao): [number, number] {
   const anel = (talhao.contorno.coordinates[0] ?? []).slice(0, -1);
   const n = anel.length || 1;
   return [anel.reduce((s, p) => s + p[0], 0) / n, anel.reduce((s, p) => s + p[1], 0) / n];
+}
+
+/** Largura e altura da caixa do talhão, em graus. */
+function tamanhoDe(talhoes: Talhao[]): [number, number] {
+  const pontos = talhoes.flatMap((t) => t.contorno.coordinates[0] ?? []);
+  const lngs = pontos.map((p) => p[0]);
+  const lats = pontos.map((p) => p[1]);
+  return [Math.max(...lngs) - Math.min(...lngs), Math.max(...lats) - Math.min(...lats)];
 }
 
 export type Selecao = { tipo: 'talhao'; talhao: Talhao; maquinasNoTalhao: number; linhas: LinhasDoTalhao } | { tipo: 'maquina'; maquina: Maquina } | null;
@@ -56,14 +65,38 @@ export function useMapaDaFazenda() {
   );
   // A etiqueta leva a porcentagem feita, para ler a fazenda inteira sem tocar em nenhum talhão.
   // Do maior para o menor: com muitos talhões só cabem alguns nomes na tela, e os grandes têm a vez (`useRotulosQueCabem`).
+  // O mapa mostra só o nome curto (o que muda dentro do grupo); a porcentagem e o nome inteiro ficam para o talhão
+  // selecionado e para a ficha dele. Com centenas de quarteirões, nome + porcentagem em todos era o que poluía.
+  const talhaoSelecionadoId = selecionado?.tipo === 'talhao' ? selecionado.id : null;
   const rotulos = useMemo<RotuloDeTalhao[]>(
     () =>
       [...talhoes].sort((a, b) => b.areaHa - a.areaHa).map((t) => {
         const feito = feitoPorTalhao.get(t.id);
-        return { id: t.id, texto: feito ? `${siglaTalhao(t.nome)} · ${feito.pct}%` : siglaTalhao(t.nome), descricao: feito ? `${t.nome}, ${feito.pct}% feito` : t.nome, centro: centro(t) };
+        const curto = siglaTalhao(nomeCurtoDoTalhao(t.nome, t.grupo));
+        const comPorcentagem = feito && t.id === talhaoSelecionadoId;
+        return { id: t.id, texto: comPorcentagem ? `${curto} · ${feito.pct}%` : curto, descricao: feito ? `${t.nome}, ${feito.pct}% feito` : t.nome, centro: centro(t), tamanho: tamanhoDe([t]) };
       }),
-    [talhoes, feitoPorTalhao],
+    [talhoes, feitoPorTalhao, talhaoSelecionadoId],
   );
+  // Um nome por grupo, no meio dos talhões dele (só para o mapa afastado). Grupos de um talhão só não entram.
+  const grupos = useMemo(() => {
+    const porGrupo = new Map<string, Talhao[]>();
+    for (const t of talhoes) {
+      const g = grupoDoTalhao(t.nome, t.grupo);
+      if (g) porGrupo.set(g, [...(porGrupo.get(g) ?? []), t]);
+    }
+    return [...porGrupo].filter(([, membros]) => membros.length > 1).sort((a, b) => b[1].length - a[1].length);
+  }, [talhoes]);
+  const rotulosDeGrupo = useMemo<RotuloDeTalhao[]>(
+    () =>
+      grupos.map(([nome, membros]) => {
+        const centros = membros.map(centro);
+        return { id: `grupo:${nome}`, texto: nome, descricao: `${nome}, ${membros.length} talhões`, centro: [centros.reduce((s, c) => s + c[0], 0) / centros.length, centros.reduce((s, c) => s + c[1], 0) / centros.length] as [number, number], grupo: true, tamanho: tamanhoDe(membros) };
+      }),
+    [grupos],
+  );
+  /** Os limites de um grupo, para enquadrar ao tocar no nome dele. */
+  const limitesDoGrupo = (rotuloId: string) => limitesDosTalhoes(grupos.find(([nome]) => `grupo:${nome}` === rotuloId)?.[1] ?? []);
   const maquinasGeo = usePontosDasMaquinas();
   const rastrosDoServidor = useRastrosDasMaquinas();
   const paradasGeo = useParadasDasMaquinas();
@@ -128,6 +161,8 @@ export function useMapaDaFazenda() {
     areaFeitaGeo: linhas.areaFeitaGeo,
     limites,
     rotulos,
+    rotulosDeGrupo,
+    limitesDoGrupo,
     talhaoSelecionadoId: selecionado?.tipo === 'talhao' ? selecionado.id : null,
     maquinaSelecionadaId: selecionado?.tipo === 'maquina' ? selecionado.id : null,
     selecao,

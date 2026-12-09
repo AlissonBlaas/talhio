@@ -1097,6 +1097,39 @@ Backend (`apps/api/src`)
   Equipamento" à parte; plano criado pela API fica em "Planejado" e só desce ao trator quando alguém envia. O preparo
   NÃO foi testado contra a John Deere real nem visto num aparelho.
 
+- Pedidos do Maurício de 07/12: linha AB no plano, % de plantio, implementos e planejamento por escolha (07/12, depois
+  do primeiro envio real ao trator: "as áreas chegaram, a linha AB não foi compatível"). (1) LINHA AB. Causa achada no
+  código: a linha criada quando o talhão só existia no Talhio ficava `so-no-talhio` e NUNCA era enviada depois; ao
+  mandar o plano o talhão era criado lá, `enviarPlano` procurava a linha pelo nome no talhão de lá, não achava e a
+  tirava em silêncio (o mesmo com a linha padrão da fazenda e com nome repetido). Agora `linhaDoPlano`
+  (`planos.service.ts`) escolhe a MESMA linha que o app mostra (própria do Talhio -> a que o talhão já tem lá -> padrão
+  da fazenda pelo centro do talhão) e manda os pontos em `PlanoExterno.linha`; `enviarPlano` cria a linha no talhão de
+  lá se faltar (`POST guidanceLines`), escolhe a mais perto do ponto A se o nome se repete, e o aviso diz quando o
+  plano foi sem linha. Máquina e linha saem do plano UMA de cada vez (completo -> sem dados -> só máquina -> só linha
+  -> só talhão): a recusa de uma não tira a outra e o log mostra qual não passou. NÃO conferido com a John Deere real:
+  o formato de `guidanceSettings` e do POST da linha continuam os da documentação; se o monitor ainda recusar, olhar
+  no log a linha `tentativa N de M (...) RECUSADA`. (2) % DE PLANTIO. Toda passada de trator contava como plantio
+  (`OPERACAO_DA_CATEGORIA`), inclusive gradeando ou adubando. Agora `operacaoDaPassada` (`talhoes.service.ts`) usa o
+  IMPLEMENTO que estava na máquina NAQUELE DIA; preparo do solo e adubação não são nenhuma das três operações do mapa
+  (contam no total do talhão, não como plantio; ainda NÃO são pintados por operação no mapa: `OperacaoNoMapa` é lista
+  fechada). Sem implemento escolhido, segue o tipo da máquina, e a tela da máquina diz isso. Dias anteriores à
+  primeira escolha de implemento continuam pelo tipo. (3) IMPLEMENTOS (`apps/api/src/implementos`, migração 0048:
+  `implementos` e `implementos_das_maquinas`, uma linha por troca com `desde`). `GET/POST /v1/implementos`,
+  `PUT/DELETE /v1/implementos/:id`, `POST /v1/implementos/maquinas/:maquinaId {implementoId|null}` (só admin).
+  Implemento = nome, operação (as cinco do plano) e largura OPCIONAL, informada uma vez. Pôr na máquina grava a troca
+  de hoje, tira o implemento da máquina em que estava e, se ele tem largura, ela vira a da máquina (mesma tabela e
+  mesmo refazer de antes). `Maquina.implemento` (nome), `implementoId` e `operacaoDoImplemento`. No app: a tela
+  Máquinas tem as abas "Máquinas | Implementos" (`ListaDeImplementos`, `FormularioDeImplemento`) e a tela da máquina
+  troca a linha "Implemento" por um seletor (`ImplementoDaMaquina`); a largura digitada continua existindo. Limite: a
+  largura é UMA por máquina, sem histórico; trocar de implemento refaz os hectares dos últimos 45 dias com a nova.
+  WEB ainda não tem implementos. (4) PLANEJAMENTO. `GET /v1/planos/opcoes` (`OpcoesDoPlano`): variedades, defensivos
+  e fertilizantes do cadastro da John Deere (`DeereProvedor.insumos`, só leitura) + o que a fazenda já usou, e os
+  números já usados. No app, variedade e produto são ESCOLHIDOS (`CampoDeNome`, `Autocompletar` com `aoCriar`: nome
+  novo é digitado uma vez na busca e passa a aparecer), os números têm os valores já usados para tocar
+  (`ValoresUsados`) e "Aplicar o mesmo plano também em" virou `SeletorDeTalhoes` (uma linha de resumo que abre a
+  tabela com nome, grupo, área, busca e marcar por grupo) no lugar da parede de siglas. Nada disso foi visto num
+  aparelho: só typecheck e os testes da API.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o
@@ -1128,10 +1161,21 @@ em `apps/site`, depois `aws s3 sync build/client s3://www.talhio.com.br --delete
 E2FN50GAC4A7IH --paths "/*"` (sem isso o CloudFront guarda a versão antiga por até 24 h). O vídeo é referido como `/media/hero/1-soja.*`
 (`vite.config.ts`). Só a abertura e a troca do menu ao rolar têm animação; o resto da página é parado de propósito (público do campo).
 
+- Implemento é criado na John Deere e vai no plano (07/12, decisão do Alisson, confirmada no fim do dia; a anotação anterior, que dizia "fica só no Talhio", estava errada): cadastrar um implemento cria também no cadastro de equipamentos da John Deere (`DeereProvedor.criarImplemento`, corpo `@type` + `name` + `model`, escopo `eq2`, id guardado em `implementos.externo_id`), e o plano, que segue sendo enviado só pelo botão, leva o implemento que está em cada máquina (`CAMPOS_DO_IMPLEMENTO`: tenta `equipmentImplementUris`, depois `implementUris`, depois sem implemento; nenhum dos dois nomes foi provado num envio real). NÃO tirar isso. O que o Talhio cria lá não dá para apagar pela API (DELETE devolve 400 "has a Controlling Organization", PATCH devolve 403): só arquivando ou removendo no Operations Center.
+- Várias fotos por registro (07/12, pedido do agrônomo da Mangueira): `NovoRegistro.fotos` (até `FOTOS_MAXIMAS_POR_REGISTRO` = 5; `foto` única segue valendo para app antigo), `RegistroDeCampo.qtdFotos`, `GET /v1/registros/:id/foto?n=` (0 = primeira). Coluna `fotos_qtd` (migração 0050, preenche 1 onde já havia foto); chave da primeira `<org>/<id>.jpg`, das outras `<org>/<id>-<n>.jpg`. Foto ruim recusa o registro todo; falha no armazém desfaz tudo. Limite do corpo de `/v1/registros` subiu para 20 MB. App: miniaturas com × na tela de novo registro; cartão do mapa mostra a primeira com "+N"; tocar abre a galeria (passa de foto em foto).
+- Implementos no app (07/12): sem botão "Sincronizar" (os da John Deere entram sozinhos, ver commit fc736c6). A tela da máquina não tem mais o campo "Largura do implemento": a largura vem do implemento escolhido. O passo 5 do onboarding virou "Confira os implementos" (`PassoImplementos`: lista com a largura editável de cada um). Registro aberto no mapa = folha embaixo (`PainelDoRegistro`) por cima do painel, com "Ver detalhes" para `/registro/[id]`. Ao escolher o implemento da máquina, o cache da máquina é atualizado na hora (`useMudarImplementos.colocar`).
+- Editar plano salvo (07/12, pedido do Alisson: voltar nos passos do plano): `PUT /v1/planos/:id` (`@SoAdmin`, mesmo corpo do POST; refaz a tarefa na escala do dia de início; 409 `PLANO_JA_ENVIADO` se algum talhão já foi enviado à John Deere; envios recusados antes são apagados). No app, `/planejar?talhaoId=&planoId=` abre o formulário preenchido ("Salvar alterações"); o botão "Editar plano" fica na escala do plano e "Editar este plano" no plano recém-salvo. O formulário recebe o plano em `useFormularioDoPlano(..., inicial)`.
+- Mapa menos poluído (07/12, retorno do agrônomo da Mangueira: "nomes dos quarteirões e das áreas poluem"): o mapa mostra o NOME CURTO do talhão (`nomeCurtoDoTalhao`: tira o grupo do começo, "POTREIRO 12 - Q9" vira "Q9"); a porcentagem feita só no talhão selecionado; afastado (menos de `ESCALA_DOS_GRUPOS` pontos por 0,01° de longitude, medido pela projeção em `useRotulosQueCabem`) mostra um rótulo por GRUPO no lugar dos talhões, e tocar nele enquadra o grupo (`rotulosDeGrupo`, id `grupo:<nome>`). Rótulos menores (24 pt, no máximo 24 ao mesmo tempo) e contornos mais finos e translúcidos nos talhões não selecionados. "Novo plano" e "Registrar" somem com cartão de registro ou painel de seleção aberto. Falta: botão para escolher nome, área ou nenhum.
 - Texto do microfone no iPhone (04/12, a Apple recusou o envio 1.0.0 (27), erro 90683): `microphonePermission: false` no
   plugin do `expo-image-picker` APAGA `NSMicrophoneUsageDescription` (e bloqueia `RECORD_AUDIO` no Android), mesmo com o
   `expo-speech-recognition` e o `infoPlist` pedindo. O plugin leva o mesmo texto do microfone; nunca voltar para `false`.
   Conferir com `npx expo config --type introspect`.
+
+- Ritmo das leituras na John Deere (05/12 à noite, decisão do Alisson, substitui os 2 min do mesmo dia): com alguém
+  olhando a máquina, posição (andando ou parada há pouco), caminho de hoje e estado do aparelho a cada 30 s (é o ritmo
+  em que a Deere entrega posição nova); sem rastro há mais de 5 min o caminho vai a 1 min; sem sinal há mais de 30 min,
+  posição a 60 s, caminho e estado a 5 min. Horas com a chave ligada (10 min) e horímetro (15 min) NÃO aceleram com
+  plateia. Estimativa para a Mangueira: cerca de 2 milhões de chamadas por mês (o sandbox permite 150 mil).
 
 ## Referências
 
