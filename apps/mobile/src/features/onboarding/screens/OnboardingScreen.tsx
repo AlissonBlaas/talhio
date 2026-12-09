@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrecoDoDiesel, useAjustes } from '@/features/ajustes';
 import { adiarOnboarding, PassoConexao, useConexaoDeere } from '@/features/conexao';
 import { PassoImportar } from '@/features/importacao';
-import { PassoLarguras, useMaquinas } from '@/features/maquinas';
+import { PassoImplementos, useImplementos } from '@/features/maquinas';
 import { useTalhoes } from '@/features/talhoes';
 import { PassoWhatsapp, useWhatsapp } from '@/features/whatsapp';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
@@ -23,7 +23,7 @@ const TITULOS: Record<Passo, { titulo: string; apoio: string }> = {
   2: { titulo: 'Traga os talhões', apoio: 'Com os contornos, o relatório sabe onde cada máquina trabalhou.' },
   3: { titulo: 'Ligue o WhatsApp da fazenda', apoio: 'O relatório e a escala chegam direto no grupo da equipe.' },
   4: { titulo: 'Informe o preço do diesel', apoio: 'É o preço que transforma os litros do relatório em reais.' },
-  5: { titulo: 'Informe a largura dos implementos', apoio: 'É a largura que transforma os metros andados em hectares.' },
+  5: { titulo: 'Confira os implementos', apoio: 'Os da John Deere já vieram. Informe a largura de cada um: é ela que transforma os metros andados em hectares.' },
 };
 
 /**
@@ -37,7 +37,7 @@ export function OnboardingScreen() {
   const { conexao } = useConexaoDeere();
   const { talhoes } = useTalhoes();
   const { whatsapp } = useWhatsapp();
-  const { maquinas } = useMaquinas();
+  const { implementos } = useImplementos();
   const { ajustes } = useAjustes();
   const nome = sessao.status === 'logado' ? sessao.usuario.nome.split(' ')[0] : '';
 
@@ -45,9 +45,9 @@ export function OnboardingScreen() {
   const deerePronta = conexao?.estado === 'pronto' || conexao?.modo === 'demonstracao';
   const temTalhoes = talhoes.length > 0;
   const whatsappPronto = whatsapp?.estado === 'conectado' && !!whatsapp.grupo;
-  const comLargura = maquinas.filter((m) => m.larguraImplementoM !== null).length;
+  const comLargura = implementos.filter((i) => i.larguraM !== null).length;
   const temPreco = (ajustes?.precoDoDiesel ?? null) !== null;
-  const feitos: Record<Passo, boolean> = { 1: !!deerePronta, 2: temTalhoes, 3: !!whatsappPronto, 4: temPreco, 5: maquinas.length > 0 && comLargura === maquinas.length };
+  const feitos: Record<Passo, boolean> = { 1: !!deerePronta, 2: temTalhoes, 3: !!whatsappPronto, 4: temPreco, 5: implementos.length > 0 && comLargura === implementos.length };
 
   // Quem abre com a John Deere já ligada começa no segundo passo.
   const [escolhido, setEscolhido] = useState<Passo | null>(null);
@@ -164,11 +164,11 @@ export function OnboardingScreen() {
                   'O Talhio calcula os hectares com a largura das linhas do talhão ou, sem elas, com 12 m para toda máquina.',
                   'Se o implemento for mais estreito ou mais largo que isso, a área trabalhada e o consumo por hectare saem errados.',
                   'A cobertura dos talhões e o planejado contra realizado só aparecem para máquina com largura informada.',
-                  comLargura > 0 ? `Faltam ${maquinas.length - comLargura} de ${maquinas.length} máquinas.` : 'Vale informar pelo menos as máquinas que estão trabalhando agora.',
+                  comLargura > 0 ? `Faltam ${implementos.length - comLargura} de ${implementos.length} implementos.` : 'Vale informar pelo menos os implementos das máquinas que estão trabalhando agora.',
                 ]}
               />
               <Cartao>
-                <PassoLarguras />
+                <PassoImplementos />
               </Cartao>
               {pendentes.length > 0 ? <Text style={styles.pendentes}>Ficou para depois: {pendentes.length > 1 ? `${pendentes.slice(0, -1).join(', ')} e ${pendentes.at(-1)}` : pendentes[0]}. Dá para fazer em Configurações, em "Rever os primeiros passos".</Text> : null}
               <Principal rotulo={feitos[5] ? 'Entrar no app' : comLargura > 0 ? 'Entrar no app' : 'Entrar sem informar as larguras'} aoTocar={entrar} />

@@ -10,7 +10,8 @@ import { decimal, diaPorExtenso, hectares, hoje, horas, litros, reais, somarDias
 import { useEnviarAoGrupo } from "~/features/whatsapp";
 
 import { consultaDoRelatorio } from "../api/relatoriosApi";
-import { CartaoCobertura, CartaoCusto, CartaoOperacoes, CartaoOperadores, CartaoParado, CartaoPlanos, CartaoPorDia, CartaoTalhoes, CartaoTurnos } from "../components/Cartoes";
+import { CartaoCobertura, CartaoCusto, CartaoEvolucao, CartaoOperacoes, CartaoOperadores, CartaoParado, CartaoPlanos, CartaoPorMaquina, CartaoTalhoes, CartaoTurnos } from "../components/Cartoes";
+import { comparar, referenciaDe, Variacao, type Melhor } from "../components/graficos";
 import { SeletorDeMaquinas } from "../components/SeletorDeMaquinas";
 import { useArquivosDoRelatorio, useRelatorio } from "../hooks/useRelatorio";
 
@@ -22,13 +23,6 @@ const PERIODOS: { valor: Periodo; rotulo: string; passo: number }[] = [
 ];
 const diasEntre = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 86_400_000) + 1;
 const duracao = (minutos: number) => (minutos < 60 ? `${Math.round(minutos)} min` : `${Math.floor(minutos / 60)} h ${String(Math.round(minutos % 60)).padStart(2, "0")}`);
-
-/** Variação contra o período anterior ("+12%"), ou nada quando não dá para comparar. */
-function contraAntes(valor: number | null, anterior: number | null): string | null {
-  if (valor === null || anterior === null || anterior === 0) return null;
-  const pct = Math.round(((valor - anterior) / anterior) * 100);
-  return `${pct > 0 ? "+" : ""}${pct}% contra o período anterior`;
-}
 
 /**
  * O relatório da fazenda na tela grande: os números do período, o que vale olhar primeiro, os mesmos cartões do
@@ -131,15 +125,15 @@ export function RelatoriosScreen() {
 
 function Conteudo({ relatorio, esmaecido }: { relatorio: Relatorio; esmaecido: boolean }) {
   const i = relatorio.indicadores;
-  const numeros = [
-    { rotulo: "Área trabalhada", valor: hectares(i.areaHa.valor), apoio: contraAntes(i.areaHa.valor, i.areaHa.anterior) },
-    { rotulo: "Horas de máquina", valor: horas(i.horas.valor), apoio: contraAntes(i.horas.valor, i.horas.anterior) },
-    { rotulo: "Diesel", valor: litros(i.litros.valor), apoio: i.custo.diesel !== null ? reais(i.custo.diesel) : contraAntes(i.litros.valor, i.litros.anterior) },
-    { rotulo: "Litros por hora", valor: decimal(i.consumoLPorHora.valor), apoio: i.consumoLPorHora.valor === null ? "Sem medição no período" : contraAntes(i.consumoLPorHora.valor, i.consumoLPorHora.anterior) },
-    { rotulo: "Litros por hectare", valor: decimal(i.consumoLPorHa.valor), apoio: i.custo.porHectare !== null ? `${reais(i.custo.porHectare)} por hectare` : contraAntes(i.consumoLPorHa.valor, i.consumoLPorHa.anterior) },
-    { rotulo: "Motor ligado, parada", valor: duracao(i.paradoMin.valor), apoio: contraAntes(i.paradoMin.valor, i.paradoMin.anterior) },
+  const numeros: { rotulo: string; valor: string; apoio: string | null; cmp: { valor: number | null; anterior: number | null; melhor: Melhor } }[] = [
+    { rotulo: "Área trabalhada", valor: hectares(i.areaHa.valor), apoio: null, cmp: { ...i.areaHa, melhor: "sobe" } },
+    { rotulo: "Horas de máquina", valor: horas(i.horas.valor), apoio: null, cmp: { ...i.horas, melhor: "neutro" } },
+    { rotulo: "Diesel", valor: litros(i.litros.valor), apoio: i.custo.diesel !== null ? reais(i.custo.diesel) : null, cmp: { ...i.litros, melhor: "desce" } },
+    { rotulo: "Litros por hora", valor: decimal(i.consumoLPorHora.valor), apoio: i.consumoLPorHora.valor === null ? "Sem medição no período" : null, cmp: { ...i.consumoLPorHora, melhor: "desce" } },
+    { rotulo: "Litros por hectare", valor: decimal(i.consumoLPorHa.valor), apoio: i.custo.porHectare !== null ? `${reais(i.custo.porHectare)} por hectare` : null, cmp: { ...i.consumoLPorHa, melhor: "desce" } },
+    { rotulo: "Motor ligado, parada", valor: duracao(i.paradoMin.valor), apoio: null, cmp: { ...i.paradoMin, melhor: "desce" } },
   ];
-  const semTrabalho = i.horas.valor <= 0;
+  const referencia = referenciaDe(relatorio.periodo);
   return (
     <div className={esmaecido ? "pilha pilha--esmaecida" : "pilha"}>
       <div className="numeros">
@@ -148,6 +142,7 @@ function Conteudo({ relatorio, esmaecido }: { relatorio: Relatorio; esmaecido: b
             <span className="numero__rotulo">{n.rotulo}</span>
             <strong>{n.valor}</strong>
             {n.apoio ? <span className="numero__apoio">{n.apoio}</span> : null}
+            <Variacao comparado={comparar(n.cmp.valor, n.cmp.anterior, n.cmp.melhor)} referencia={referencia} />
           </div>
         ))}
       </div>
@@ -174,52 +169,14 @@ function Conteudo({ relatorio, esmaecido }: { relatorio: Relatorio; esmaecido: b
         <CartaoCusto relatorio={relatorio} />
         <CartaoParado relatorio={relatorio} />
       </div>
-      <CartaoPorDia relatorio={relatorio} />
+      <CartaoEvolucao relatorio={relatorio} />
+      <CartaoPorMaquina relatorio={relatorio} />
+      <CartaoTurnos relatorio={relatorio} />
+      <CartaoOperacoes relatorio={relatorio} />
       <CartaoPlanos relatorio={relatorio} />
       <CartaoTalhoes relatorio={relatorio} />
       <CartaoCobertura relatorio={relatorio} />
-      <div className="cartao">
-        <h2>Por máquina</h2>
-        {semTrabalho || relatorio.porMaquina.length === 0 ? (
-          <p className="apoio">Nenhuma máquina trabalhou neste período.</p>
-        ) : (
-          <div className="tabela-rolavel">
-            <table className="tabela">
-              <thead>
-                <tr>
-                  <th>Máquina</th>
-                  <th className="tabela__numero">Área</th>
-                  <th className="tabela__numero">Horas</th>
-                  <th className="tabela__numero">Diesel</th>
-                  <th className="tabela__numero">L/h</th>
-                  <th className="tabela__numero">L/ha</th>
-                  <th className="tabela__numero">Parada</th>
-                </tr>
-              </thead>
-              <tbody>
-                {relatorio.porMaquina.map((m) => (
-                  <tr key={m.maquinaId}>
-                    <td className="tabela__nome">{m.nome}</td>
-                    <td className="tabela__numero">{hectares(m.areaHa)}</td>
-                    <td className="tabela__numero">{horas(m.horas)}</td>
-                    <td className="tabela__numero">
-                      {litros(m.litros)}
-                      {m.litrosEstimados ? "*" : ""}
-                    </td>
-                    <td className="tabela__numero">{decimal(m.consumoLPorHora)}</td>
-                    <td className="tabela__numero">{decimal(m.consumoLPorHa)}</td>
-                    <td className="tabela__numero">{duracao(m.paradoMin)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="nota">"—" quer dizer que não houve leitura (não é zero){relatorio.porMaquina.some((m) => m.litrosEstimados) ? "; * é estimado pela queda do nível do tanque" : ""}. O relatório completo, com gráficos e talhões, está no PDF.</p>
-      </div>
-      <CartaoOperacoes relatorio={relatorio} />
       <CartaoOperadores relatorio={relatorio} />
-      <CartaoTurnos relatorio={relatorio} />
       <Link to={`/relatorios/diesel?de=${relatorio.inicio}&ate=${relatorio.fim}`} className="cartao cartao--elo cartao--linha">
         <span>
           <strong>Fechamento de diesel</strong>

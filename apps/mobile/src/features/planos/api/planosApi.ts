@@ -13,4 +13,6 @@ export const planosApi = {
   enviar: async (id: string): Promise<Plano> => PlanoSchema.parse(await apiClient.post(`/planos/${encodeURIComponent(id)}/envio`, {})),
   apagar: async ({ id, naDeere }: { id: string; naDeere: boolean }): Promise<PlanoApagado> => PlanoApagadoSchema.parse(await apiClient.apagar(`/planos/${encodeURIComponent(id)}${naDeere ? '?naDeere=1' : ''}`)),
   criar: async (dados: NovoPlano): Promise<Plano> => PlanoSchema.parse(await apiClient.post('/planos', dados)),
+  /** Muda um plano salvo que ainda não foi enviado à John Deere. */
+  editar: async ({ id, dados }: { id: string; dados: NovoPlano }): Promise<Plano> => PlanoSchema.parse(await apiClient.put(`/planos/${encodeURIComponent(id)}`, dados)),
 };

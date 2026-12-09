@@ -1,4 +1,4 @@
-import type { Implemento, NovoImplemento } from '@talhio/shared';
+import type { Implemento, Maquina, NovoImplemento } from '@talhio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { implementosApi } from '../api/implementosApi';
@@ -23,6 +23,21 @@ export function useMudarImplementos() {
   const apagar = useMutation({ mutationFn: (id: string) => implementosApi.apagar(id), onSuccess: reler });
   const colocar = useMutation({
     mutationFn: ({ maquinaId, implementoId }: { maquinaId: string; implementoId: string | null }) => implementosApi.colocarNaMaquina(maquinaId, implementoId),
+    // Otimista: a tela da máquina já mostra o implemento escolhido ao tocar; se o servidor recusar, volta como estava.
+    onMutate: async ({ maquinaId, implementoId }) => {
+      await queryClient.cancelQueries({ queryKey: maquinasKeys.todas });
+      const lista = queryClient.getQueryData<Implemento[]>(maquinasKeys.implementos());
+      const escolhido = implementoId ? lista?.find((i) => i.id === implementoId) ?? null : null;
+      const trocar = (m: Maquina): Maquina => (m.id === maquinaId ? { ...m, implementoId: escolhido?.id ?? null, implemento: escolhido?.nome ?? null, ...(escolhido ? { larguraImplementoM: escolhido.larguraM } : {}) } : m);
+      const antes = { detalhe: queryClient.getQueryData<Maquina>(maquinasKeys.detalhe(maquinaId)), lista: queryClient.getQueryData<Maquina[]>(maquinasKeys.lista()) };
+      queryClient.setQueryData<Maquina>(maquinasKeys.detalhe(maquinaId), (m) => (m ? trocar(m) : m));
+      queryClient.setQueryData<Maquina[]>(maquinasKeys.lista(), (ms) => ms?.map(trocar));
+      return antes;
+    },
+    onError: (_erro, { maquinaId }, antes) => {
+      if (antes?.detalhe) queryClient.setQueryData(maquinasKeys.detalhe(maquinaId), antes.detalhe);
+      if (antes?.lista) queryClient.setQueryData(maquinasKeys.lista(), antes.lista);
+    },
     onSuccess: (lista) => {
       queryClient.setQueryData(maquinasKeys.implementos(), lista);
       reler();

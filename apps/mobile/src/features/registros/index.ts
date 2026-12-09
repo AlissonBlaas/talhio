@@ -3,3 +3,5 @@ export { CartaoDoRegistro } from './components/CartaoDoRegistro';
 export { useRegistros } from './hooks/useRegistros';
 export { NovoRegistroScreen } from './screens/NovoRegistroScreen';
 export { RegistrosScreen } from './screens/RegistrosScreen';
+export { PainelDoRegistro } from './components/PainelDoRegistro';
+export { RegistroScreen } from './screens/RegistroScreen';

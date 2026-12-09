@@ -13,7 +13,7 @@ import { useEventoEstavel } from '../useEventoEstavel';
  * de 0 a 100. Com as duas, o talhão é pintado na cor da operação, mais forte quanto mais foi feito.
  */
 export type PropriedadesDoTalhao = { id: string; operacao: string; feita?: string; feito?: number };
-export type RotuloDeTalhao = { id: string; texto: string; descricao: string; centro: LngLat };
+export type RotuloDeTalhao = { id: string; texto: string; descricao: string; centro: LngLat; /** Nome de um grupo (vários talhões): visto de longe. */ grupo?: boolean; /** Largura e altura do talhão (ou grupo), em graus: o nome só aparece quando cabe dentro dele. */ tamanho?: [number, number] };
 
 type Props = {
   /** Contornos. Cada item com `id` e `operacao` nas propriedades. */
@@ -64,7 +64,7 @@ const Interna = memo(function CamadaTalhoesInterna({ geo, selecionadoId = null, 
           layout={{ 'line-join': 'round' }}
           // Mais fino de longe. A conta pelo zoom TEM de ser a expressão de fora: o MapLibre nativo derruba o app
           // (exceção em setLineWidth) se o `interpolate` de zoom vier dentro de um `case`.
-          paint={{ 'line-color': ['case', ativo, '#FFFFFF', cores.talhaoContorno], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ativo, 4, 0.8], 14, ['case', ativo, 4, 2.5]] }}
+          paint={{ 'line-color': ['case', ativo, '#FFFFFF', cores.talhaoContorno], 'line-opacity': ['case', ativo, 1, 0.7], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ativo, 4, 0.5], 14, ['case', ativo, 4, 1.4]] }}
         />
       </GeoJSONSource>
 
@@ -77,7 +77,7 @@ const Interna = memo(function CamadaTalhoesInterna({ geo, selecionadoId = null, 
               accessibilityLabel={rotulo.descricao}
               hitSlop={8}
               onPress={() => aoTocar(rotulo.id)}
-              style={[styles.rotulo, selecionado ? styles.rotuloAtivo : styles.rotuloInativo]}>
+              style={[styles.rotulo, selecionado ? styles.rotuloAtivo : rotulo.grupo ? styles.rotuloGrupo : styles.rotuloInativo]}>
               <Text numberOfLines={1} style={[styles.rotuloTexto, { color: selecionado ? cores.texto : cores.sobreEscuro }]}>
                 {rotulo.texto}
               </Text>
@@ -90,8 +90,9 @@ const Interna = memo(function CamadaTalhoesInterna({ geo, selecionadoId = null, 
 });
 
 const styles = StyleSheet.create({
-  rotulo: { height: 30, minWidth: 44, maxWidth: 170, paddingHorizontal: 10, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  rotuloInativo: { backgroundColor: 'rgba(18,32,26,0.82)' },
+  rotulo: { height: 24, minWidth: 34, maxWidth: 130, paddingHorizontal: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  rotuloInativo: { backgroundColor: 'rgba(18,32,26,0.7)' },
+  rotuloGrupo: { backgroundColor: 'rgba(18,32,26,0.85)' },
   rotuloAtivo: { backgroundColor: cores.cartao },
-  rotuloTexto: { fontFamily: fontes.semi, fontSize: 13 },
+  rotuloTexto: { fontFamily: fontes.semi, fontSize: 12 },
 });

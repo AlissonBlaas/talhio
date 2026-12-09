@@ -119,13 +119,14 @@ export const AVISO_DA_FOTO: Record<Recusa, { titulo: string; texto: string }> =
  * A foto de um registro, como arquivo no aparelho (`uri`). Baixa uma vez com o login e guarda no cache do aparelho:
  * a foto de um registro não muda, então da segunda vez abre sem internet.
  */
-export function useFotoDoRegistro(id: string) {
+export function useFotoDoRegistro(id: string, n = 0) {
   const consulta = useQuery({
-    queryKey: registrosKeys.foto(id),
+    queryKey: registrosKeys.foto(id, n),
     queryFn: async () => {
-      const arquivo = new File(Paths.cache, `registro-${id}.jpg`);
+      // A primeira mantém o nome de arquivo de antes (quem já baixou não baixa de novo).
+      const arquivo = new File(Paths.cache, n === 0 ? `registro-${id}.jpg` : `registro-${id}-${n}.jpg`);
       if (arquivo.exists && arquivo.size > 0) return arquivo.uri;
-      const bytes = await registrosApi.foto(id);
+      const bytes = await registrosApi.foto(id, n);
       if (arquivo.exists) arquivo.delete();
       arquivo.create();
       arquivo.write(bytes);

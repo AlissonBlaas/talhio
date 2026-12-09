@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LarguraNoMapa, StatusPill } from '@/features/maquinas';
+import { ImplementoDaMaquina, StatusPill } from '@/features/maquinas';
 import { ArquivarTalhao, CriarNaDeere } from '@/features/talhoes';
 import { Icone } from '@/shared/components/Icone';
 import { hectares, horaDoDia, horasMinutos, minusculaInicial, siglaTalhao } from '@/shared/lib/format';
@@ -81,8 +81,8 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
                   .filter(Boolean)
                   .join(' · ')}
           </Text>
-          {/* Sem largura a máquina não tem hectares: o aviso e o campo ficam aqui, antes de entrar nos detalhes. */}
-          <LarguraNoMapa key={selecao.maquina.id} maquina={selecao.maquina} />
+          {/* Qual implemento está na máquina, e trocar ali mesmo: a largura vem do cadastro dele. */}
+          <ImplementoDaMaquina key={selecao.maquina.id} maquina={selecao.maquina} compacto />
           <Botao rotulo="Ver máquina" onPress={() => aoVerMaquina(selecao.maquina.id)} />
         </View>
       ) : (

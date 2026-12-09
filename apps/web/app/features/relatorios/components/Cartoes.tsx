@@ -5,6 +5,7 @@ import { decimal, diaPorExtenso, hectares, horas, litros, reais } from "~/shared
 import { duracao } from "~/shared/lib/tempo";
 
 import { DesenhoDoTalhao } from "./DesenhoDoTalhao";
+import { Anel, BarraDividida, BarrasHorizontais, GraficoPorDia, Progresso } from "./graficos";
 
 /**
  * Os cartões do relatório, os mesmos do aplicativo. Regra de todos: uma ideia por cartão, número com a unidade
@@ -60,52 +61,49 @@ export function CartaoCusto({ relatorio }: Props) {
 export function CartaoParado({ relatorio }: Props) {
   const m = relatorio.indicadores.marchaLenta;
   if (m.litrosOciosos === null || m.litrosOciosos <= 0) return null;
-  const quem = relatorio.porMaquina.filter((x) => (x.litrosOciosos ?? 0) > 0).sort((a, b) => (b.litrosOciosos ?? 0) - (a.litrosOciosos ?? 0)).slice(0, 5);
+  const quem = relatorio.porMaquina.filter((x) => (x.litrosOciosos ?? 0) > 0);
   const custo = relatorio.indicadores.custo.marchaLenta;
   return (
     <div className="cartao">
       <h2>Diesel com a máquina parada</h2>
-      <p>
-        <strong>{litros(m.litrosOciosos)}</strong>
-        {custo !== null ? ` (${reais(custo)})` : ""} foram gastos com o motor ligado e a máquina parada
-        {m.horasOciosas !== null ? `, em ${horas(m.horasOciosas)}` : ""}
-        {m.parteDoConsumoPct !== null ? `: ${pct(m.parteDoConsumoPct)} do diesel` : ""}.
-      </p>
-      {quem.length > 0 ? (
-        <>
-          <h3>Quem mais gastou assim</h3>
-          <ul className="barras">
-            {quem.map((x) => (
-              <li key={x.maquinaId}>
-                <span>{x.nome}</span>
-                <span className="barra"><span style={{ width: `${((x.litrosOciosos ?? 0) / (quem[0]!.litrosOciosos ?? 1)) * 100}%` }} /></span>
-                <strong>{litros(x.litrosOciosos)}</strong>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+      <div className="parado">
+        <Anel pct={m.parteDoConsumoPct} rotulo="do diesel" />
+        <p>
+          <strong>{litros(m.litrosOciosos)}</strong>
+          {custo !== null ? ` (${reais(custo)})` : ""} foram gastos com o motor ligado e a máquina parada
+          {m.horasOciosas !== null ? `, em ${horas(m.horasOciosas)}` : ""}.
+        </p>
+      </div>
+      {quem.length > 0 ? <BarrasHorizontais titulo="Quem mais gastou assim" quantos={5} itens={quem.map((x) => ({ id: x.maquinaId, nome: x.nome, valor: x.litrosOciosos, texto: litros(x.litrosOciosos) }))} /> : null}
       <p className="nota">A porcentagem vale para os dias em que a máquina informou o consumo separado por estado.</p>
     </div>
   );
 }
 
-export function CartaoPorDia({ relatorio }: Props) {
-  if (relatorio.porDia.length < 2) return null;
-  const maior = Math.max(...relatorio.porDia.map((d) => d.areaHa), 0);
-  if (maior <= 0) return null;
+/** Evolução por dia: uma medida por gráfico (área, horas, diesel, parado), cada uma com o próprio eixo. */
+export function CartaoEvolucao({ relatorio }: Props) {
+  const dias = relatorio.porDia;
+  if (dias.length < 2) return null;
+  const medidas = [
+    { chave: "area", titulo: "Área trabalhada", pontos: dias.map((d) => ({ dia: d.dia, valor: d.areaHa as number | null })), formatar: (v: number) => hectares(v) },
+    { chave: "horas", titulo: "Horas de máquina", pontos: dias.map((d) => ({ dia: d.dia, valor: d.horas as number | null })), formatar: (v: number) => horas(v) },
+    { chave: "diesel", titulo: "Diesel", pontos: dias.map((d) => ({ dia: d.dia, valor: d.litros })), formatar: (v: number) => litros(v) },
+    { chave: "parado", titulo: "Motor ligado, parada", pontos: dias.map((d) => ({ dia: d.dia, valor: d.paradoMin as number | null })), formatar: (v: number) => duracao(v) },
+  ].filter((m) => m.pontos.some((p) => (p.valor ?? 0) > 0));
+  if (medidas.length === 0) return null;
+  const semDiesel = medidas.some((m) => m.chave === "diesel" && m.pontos.some((p) => p.valor === null));
   return (
     <div className="cartao">
-      <h2>Área por dia</h2>
-      <div className="colunas-do-grafico" role="img" aria-label="Hectares trabalhados em cada dia do período">
-        {relatorio.porDia.map((d) => (
-          <div key={d.dia} title={`${diaPorExtenso(d.dia)}: ${hectares(d.areaHa)}`}>
-            <span style={{ height: `${(d.areaHa / maior) * 100}%` }} />
-            {relatorio.porDia.length <= 14 ? <small>{d.dia.slice(8)}</small> : null}
-          </div>
+      <h2>Evolução por dia</h2>
+      <div className="graficos-dia">
+        {medidas.map((m) => (
+          <figure key={m.chave} className="grafico">
+            <figcaption>{m.titulo}</figcaption>
+            <GraficoPorDia titulo={m.titulo} dias={m.pontos} formatar={m.formatar} />
+          </figure>
         ))}
       </div>
-      <p className="nota">Maior dia: {hectares(maior)}.</p>
+      <p className="nota">O dia mais alto fica em amarelo; passe o mouse (ou toque) para ver o valor de cada dia.{semDiesel ? " Dia com um traço na base é dia sem leitura de diesel, não é zero litro." : ""}</p>
     </div>
   );
 }
@@ -116,17 +114,17 @@ export function CartaoOperacoes({ relatorio }: Props) {
   return (
     <div className="cartao">
       <h2>Por operação, pelos planos</h2>
-      <Tabela cabecalho={["Operação", "Área", "Diesel", "L/ha", "R$/ha"]}>
-        {relatorio.porOperacao.map((o) => (
-          <tr key={tipoDe(o) ?? "sem"}>
-            <td className="tabela__nome">{tipoDe(o) ? OPERACAO[tipoDe(o) as keyof typeof OPERACAO] ?? tipoDe(o) : "Sem plano"}</td>
-            <td className="tabela__numero">{hectares(o.areaHa)}</td>
-            <td className="tabela__numero">{litros(o.litros)}</td>
-            <td className="tabela__numero">{decimal(o.consumoLPorHa)}</td>
-            <td className="tabela__numero">{reais(o.custoPorHectare)}</td>
-          </tr>
-        ))}
-      </Tabela>
+      <BarrasHorizontais
+        titulo="Hectares de cada operação"
+        quantos={8}
+        itens={relatorio.porOperacao.map((o) => ({
+          id: tipoDe(o) ?? "sem",
+          nome: tipoDe(o) ? (OPERACAO[tipoDe(o) as keyof typeof OPERACAO] ?? tipoDe(o)!) : "Sem plano",
+          valor: o.areaHa,
+          texto: hectares(o.areaHa),
+          detalhe: [o.litros !== null ? litros(o.litros) : null, o.consumoLPorHa !== null ? `${decimal(o.consumoLPorHa)} L/ha` : null, o.custoPorHectare !== null ? `${reais(o.custoPorHectare)}/ha` : null].filter(Boolean).join(" · ") || "sem leitura de diesel",
+        }))}
+      />
     </div>
   );
 }
@@ -166,18 +164,26 @@ export function CartaoTurnos({ relatorio }: Props) {
   return (
     <div className="cartao">
       <h2>Por turno</h2>
-      <Tabela cabecalho={["Turno", "Trabalhando", "Parada", "Área", "ha/h", "% parada"]}>
+      <ul className="turnos-barras">
         {relatorio.porTurno.map((t) => (
-          <tr key={t.turno}>
-            <td className="tabela__nome">{TURNO[t.turno]}</td>
-            <td className="tabela__numero">{horas(t.trabalhandoH)}</td>
-            <td className="tabela__numero">{horas(t.ociosoH)}</td>
-            <td className="tabela__numero">{hectares(t.areaHa)}</td>
-            <td className="tabela__numero">{decimal(t.rendimento)}</td>
-            <td className="tabela__numero">{pct(t.parteOciosaPct)}</td>
-          </tr>
+          <li key={t.turno}>
+            <div className="turnos-barras__topo">
+              <strong>{TURNO[t.turno]}</strong>
+              <span className="apoio">
+                {hectares(t.areaHa)} · {t.rendimento === null ? "—" : `${decimal(t.rendimento)} ha/h`} · {pct(t.parteOciosaPct)} parada
+              </span>
+            </div>
+            <BarraDividida
+              descricao={`${TURNO[t.turno]}: ${horas(t.trabalhandoH)} trabalhando, ${horas(t.ociosoH)} parada, ${horas(t.transporteH)} em transporte`}
+              partes={[
+                { rotulo: "Trabalhando", valor: t.trabalhandoH, texto: horas(t.trabalhandoH), tom: "folha" },
+                { rotulo: "Parada", valor: t.ociosoH, texto: horas(t.ociosoH), tom: "milho" },
+                { rotulo: "Transporte", valor: t.transporteH, texto: horas(t.transporteH), tom: "neutro" },
+              ]}
+            />
+          </li>
         ))}
-      </Tabela>
+      </ul>
       <p className="nota">Manhã das 5h às 12h, tarde até as 18h, noite no resto. A soma dos turnos pode ser menor que o total do relatório.</p>
     </div>
   );
@@ -190,21 +196,25 @@ export function CartaoPlanos({ relatorio }: Props) {
   return (
     <div className="cartao">
       <h2>Planejado e realizado</h2>
-      <ul className="turnos">
+      <ul className="planos-progresso">
         {planos.map((p) => (
           <li key={p.planoId}>
-            <div>
-              <strong>
-                {OPERACAO[p.operacao]}
-                {p.cultura ? ` de ${p.cultura.toLowerCase()}` : ""} · {p.talhoes.join(", ")}
-              </strong>
-              <span className="barra" aria-hidden><span style={{ width: `${Math.min(100, p.feitoPct ?? 0)}%` }} /></span>
-              <span className="apoio">
-                {p.feitaHa === null ? `Planejado ${hectares(p.planejadaHa)} · sem medição do que foi feito` : `${hectares(p.feitaHa)} de ${hectares(p.planejadaHa)} (${pct(p.feitoPct)})`}
-                {p.ritmoDiarioHa !== null ? ` · ${hectares(p.ritmoDiarioHa)} por dia trabalhado` : ""}
-                {p.previsaoDeTermino ? ` · no ritmo atual termina em ${diaPorExtenso(p.previsaoDeTermino)}` : ""}
-              </span>
-            </div>
+            <strong>
+              {OPERACAO[p.operacao]}
+              {p.cultura ? ` de ${p.cultura.toLowerCase()}` : ""} · {p.talhoes.join(", ")}
+            </strong>
+            <Progresso
+              pct={p.feitoPct}
+              feito={p.feitaHa === null ? `Planejado ${hectares(p.planejadaHa)} · sem medição do que foi feito` : `${hectares(p.feitaHa)} de ${hectares(p.planejadaHa)}`}
+              falta={p.faltamHa !== null ? (p.faltamHa > 0 ? `faltam ${hectares(p.faltamHa)}` : "completo") : null}
+            >
+              {p.ritmoDiarioHa !== null || p.previsaoDeTermino ? (
+                <span className="nota">
+                  {p.ritmoDiarioHa !== null ? `${hectares(p.ritmoDiarioHa)} por dia trabalhado` : ""}
+                  {p.previsaoDeTermino ? `${p.ritmoDiarioHa !== null ? " · " : ""}no ritmo atual termina em ${diaPorExtenso(p.previsaoDeTermino)}` : ""}
+                </span>
+              ) : null}
+            </Progresso>
           </li>
         ))}
       </ul>
@@ -286,6 +296,50 @@ function Tabela({ cabecalho, children }: { cabecalho: string[]; children: ReactN
         </thead>
         <tbody>{children}</tbody>
       </table>
+    </div>
+  );
+}
+
+/** Por máquina: barras de horas, área e diesel (quem fez mais) e, embaixo, a tabela com o detalhe. */
+export function CartaoPorMaquina({ relatorio }: Props) {
+  const lista = relatorio.porMaquina;
+  const semTrabalho = relatorio.indicadores.horas.valor <= 0 || lista.length === 0;
+  const colunas = [
+    { titulo: "Horas", itens: lista.map((m) => ({ id: m.maquinaId, nome: m.nome, valor: m.horas as number | null, texto: horas(m.horas) })) },
+    { titulo: "Área", itens: lista.map((m) => ({ id: m.maquinaId, nome: m.nome, valor: m.areaHa as number | null, texto: hectares(m.areaHa) })) },
+    { titulo: "Diesel", itens: lista.map((m) => ({ id: m.maquinaId, nome: m.nome, valor: m.litros, texto: `${litros(m.litros)}${m.litrosEstimados ? "*" : ""}` })) },
+  ].filter((c) => c.itens.some((i) => (i.valor ?? 0) > 0));
+  return (
+    <div className="cartao">
+      <h2>Por máquina</h2>
+      {semTrabalho ? (
+        <p className="apoio">Nenhuma máquina trabalhou neste período.</p>
+      ) : (
+        <>
+          <div className="rank-colunas">
+            {colunas.map((c) => (
+              <BarrasHorizontais key={c.titulo} titulo={c.titulo} itens={c.itens} />
+            ))}
+          </div>
+          <Tabela cabecalho={["Máquina", "Área", "Horas", "Diesel", "L/h", "L/ha", "Parada"]}>
+            {lista.map((m) => (
+              <tr key={m.maquinaId}>
+                <td className="tabela__nome">{m.nome}</td>
+                <td className="tabela__numero">{hectares(m.areaHa)}</td>
+                <td className="tabela__numero">{horas(m.horas)}</td>
+                <td className="tabela__numero">
+                  {litros(m.litros)}
+                  {m.litrosEstimados ? "*" : ""}
+                </td>
+                <td className="tabela__numero">{decimal(m.consumoLPorHora)}</td>
+                <td className="tabela__numero">{decimal(m.consumoLPorHa)}</td>
+                <td className="tabela__numero">{duracao(m.paradoMin)}</td>
+              </tr>
+            ))}
+          </Tabela>
+        </>
+      )}
+      <p className="nota">"—" quer dizer que não houve leitura (não é zero){lista.some((m) => m.litrosEstimados) ? "; * é estimado pela queda do nível do tanque" : ""}. O relatório completo, com talhões, está no PDF.</p>
     </div>
   );
 }

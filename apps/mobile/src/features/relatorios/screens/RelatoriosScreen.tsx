@@ -14,7 +14,9 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 import { BarrasPorMaquina } from '../components/BarrasPorMaquina';
 import { CalendarioDePeriodo } from '../components/CalendarioDePeriodo';
 import { CartaoCobertura } from '../components/CartaoCobertura';
+import { CartaoEvolucao } from '../components/CartaoEvolucao';
 import { CartaoDiesel } from '../components/CartaoDiesel';
+import { CartaoOperacoes } from '../components/CartaoOperacoes';
 import { CartaoOperadores } from '../components/CartaoOperadores';
 import { CartaoPlanos } from '../components/CartaoPlanos';
 import { Destaques } from '../components/Destaques';
@@ -103,9 +105,11 @@ export function RelatoriosScreen() {
             </Surgir>
             <Destaques key={`destaques-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <GradeIndicadores key={`indicadores-${relatorio.periodo}-${maquinaIds.join(',')}`} indicadores={indicadoresDe(relatorio)} />
+            <CartaoEvolucao key={`evolucao-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <Surgir key={`barras-${relatorio.periodo}-${maquinaIds.join(',')}`} ordem={5}>
               <BarrasPorMaquina maquinas={relatorio.porMaquina} />
             </Surgir>
+            <CartaoOperacoes key={`operacoes-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoTalhoes key={`talhoes-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoDiesel key={`diesel-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             {/* A conta que se fazia na mão: cada máquina, dia a dia, com planilha para conferir e guardar. */}

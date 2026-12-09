@@ -13,7 +13,6 @@ import { MapaDaMaquina } from '../components/MapaDaMaquina';
 import { AnaliseDaMaquina } from '../components/AnaliseDaMaquina';
 import { FalhasDaMaquina } from '../components/FalhasDaMaquina';
 import { ImplementoDaMaquina } from '../components/ImplementoDaMaquina';
-import { LarguraDoImplemento } from '../components/LarguraDoImplemento';
 import { ManutencaoDaMaquina } from '../components/ManutencaoDaMaquina';
 import { BarraNivel, LinhaDado, SecaoDados } from '../components/SecaoDados';
 import { StatusPill } from '../components/StatusPill';
@@ -125,7 +124,6 @@ export function MaquinaScreen() {
             <LinhaDado rotulo="Horímetro" valor={maquina.horimetro === null ? '—' : `${numero(maquina.horimetro, 0)} h`} />
             <ImplementoDaMaquina maquina={maquina} />
             <ManutencaoDaMaquina key={`manutencao-${maquina.id}-${maquina.manutencao?.intervaloH ?? ''}`} maquina={maquina} />
-            <LarguraDoImplemento key={`${maquina.id}-${maquina.larguraImplementoM ?? ''}`} maquina={maquina} />
             <LinhaDado rotulo="Tipo" valor={TIPO[maquina.tipo]} />
             <LinhaDado rotulo="Modelo" valor={[maquina.modelo, maquina.ano].filter(Boolean).join(' · ') || '—'} />
             <LinhaDado rotulo="Número de série" valor={maquina.numeroSerie ?? '—'} />

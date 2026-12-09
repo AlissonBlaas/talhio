@@ -1,4 +1,4 @@
-import type { Maquina, Talhao } from '@talhio/shared';
+import type { Maquina, Plano, Talhao } from '@talhio/shared';
 import { useMemo } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -27,6 +27,7 @@ import { ValoresUsados } from '../components/ValoresUsados';
 import { useCriarPlano } from '../hooks/useCriarPlano';
 import { useFormularioDoPlano } from '../hooks/useFormularioDoPlano';
 import { useOpcoesDoPlano } from '../hooks/useOpcoesDoPlano';
+import { usePlano } from '../hooks/usePlano';
 import { nomeDaOperacao, PRODUTO } from '../textos';
 
 /** Até quantos talhões a escolha é um botão por talhão; acima disso vira uma linha que abre a lista com busca. */
@@ -41,17 +42,20 @@ const TEXTOS_DA_VARIEDADE = { titulo: 'Variedade / híbrido', buscar: 'Buscar ou
 const TEXTOS_DO_PRODUTO = { titulo: 'Produto', buscar: 'Buscar ou digitar o produto', escolher: 'Escolher o produto' };
 
 export function PlanejarScreen() {
-  const { talhaoId } = useLocalSearchParams<{ talhaoId: string }>();
+  // Com `planoId` a tela EDITA o plano já salvo (voltar do passo da escala), com tudo preenchido.
+  const { talhaoId, planoId } = useLocalSearchParams<{ talhaoId: string; planoId?: string }>();
   const talhoes = useTalhoes();
   const maquinas = useMaquinas();
+  const edicao = usePlano(planoId ?? '');
   const talhao = talhoes.talhoes.find((t) => t.id === talhaoId);
 
-  if (talhoes.carregando || maquinas.carregando) return <View style={styles.espera}><Carregando /></View>;
-  const erro = talhoes.erro ?? maquinas.erro;
+  if (talhoes.carregando || maquinas.carregando || edicao.carregando) return <View style={styles.espera}><Carregando /></View>;
+  const erro = talhoes.erro ?? maquinas.erro ?? (planoId ? edicao.erro : null);
   if (erro || !talhao) {
     const tentar = () => {
       talhoes.atualizar();
       maquinas.atualizar();
+      edicao.atualizar();
     };
     return (
       <View style={styles.espera}>
@@ -59,16 +63,16 @@ export function PlanejarScreen() {
       </View>
     );
   }
-  return <Formulario talhao={talhao} outros={talhoes.talhoes.filter((t) => t.id !== talhao.id)} maquinas={maquinas.maquinas} />;
+  return <Formulario key={edicao.plano?.id ?? 'novo'} talhao={talhao} outros={talhoes.talhoes.filter((t) => t.id !== talhao.id)} maquinas={maquinas.maquinas} plano={planoId ? edicao.plano : null} />;
 }
 
-function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talhao[]; maquinas: Maquina[] }) {
+function Formulario({ talhao, outros, maquinas, plano }: { talhao: Talhao; outros: Talhao[]; maquinas: Maquina[]; plano: Plano | null }) {
   const { top, bottom } = useSafeAreaInsets();
-  const form = useFormularioDoPlano(talhao.id, maquinas, [talhao, ...outros]);
+  const form = useFormularioDoPlano(talhao.id, maquinas, [talhao, ...outros], plano);
   // O MESMO objeto enquanto a lista não muda: a folha de busca não refaz o filtro à toa.
   const opcoesDeTalhao = useMemo<OpcaoDeBusca[]>(() => outros.map((t) => ({ chave: t.id, rotulo: t.nome, outrosNomes: t.grupo ? [t.grupo] : undefined, detalhe: hectares(t.areaHa) })), [outros]);
   const linhas = useLinhasDoTalhao(talhao);
-  const { criar, salvando, salvo, erro, recomecar } = useCriarPlano();
+  const { criar, salvando, salvo, erro, recomecar } = useCriarPlano(plano?.id);
   const { opcoes, carregando: opcoesCarregando } = useOpcoesDoPlano();
   const produto = PRODUTO[form.operacao];
   const plantio = form.operacao === 'plantio';
@@ -83,7 +87,7 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.tela}>
-      <CabecalhoTela voltar titulo={`${talhao.nome} · ${hectares(talhao.areaHa)}`} subtitulo="Passo 2 de 4 · Planejar e enviar ao trator" progresso={[true, true, false, false]} />
+      <CabecalhoTela voltar titulo={`${talhao.nome} · ${hectares(talhao.areaHa)}`} subtitulo={plano ? 'Passo 2 de 4 · Editando o plano salvo' : 'Passo 2 de 4 · Planejar e enviar ao trator'} progresso={[true, true, false, false]} />
       <ScrollView contentContainerStyle={[styles.conteudo, { paddingTop: 16, paddingBottom: Math.max(bottom, 16) + 20 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
 
         <MapaDoTalhao talhao={talhao} altura={150} />
@@ -94,9 +98,14 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
             <Pressable accessibilityRole="button" onPress={() => router.navigate({ pathname: '/escala-do-plano', params: { planoId: salvo.id } })} style={styles.botao}>
               <Text style={styles.botaoTexto}>Próximo: enviar a escala</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={recomecar} style={styles.botaoSecundario}>
-              <Text style={styles.botaoSecundarioTexto}>Fazer outro plano para este talhão</Text>
+            <Pressable accessibilityRole="button" onPress={() => router.setParams({ planoId: salvo.id })} style={styles.botaoSecundario}>
+              <Text style={styles.botaoSecundarioTexto}>Editar este plano</Text>
             </Pressable>
+            {plano ? null : (
+              <Pressable accessibilityRole="button" onPress={recomecar} style={styles.botaoSecundario}>
+                <Text style={styles.botaoSecundarioTexto}>Fazer outro plano para este talhão</Text>
+              </Pressable>
+            )}
           </>
         ) : (
           <>
@@ -210,7 +219,7 @@ function Formulario({ talhao, outros, maquinas }: { talhao: Talhao; outros: Talh
 
             <Pressable accessibilityRole="button" disabled={salvando} onPress={salvar} style={[styles.botao, salvando && styles.botaoEsperando]}>
               <Icone nome="confere" cor={cores.sobreMilho} tamanho={18} espessura={2.2} />
-              <Text style={styles.botaoTexto}>{salvando ? 'Salvando...' : 'Salvar plano'}</Text>
+              <Text style={styles.botaoTexto}>{salvando ? 'Salvando...' : plano ? 'Salvar alterações' : 'Salvar plano'}</Text>
             </Pressable>
           </>
         )}

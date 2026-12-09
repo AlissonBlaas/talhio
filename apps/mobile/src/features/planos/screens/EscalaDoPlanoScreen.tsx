@@ -46,6 +46,16 @@ function Escala({ plano }: { plano: Plano }) {
             {quandoComeca(plano.dataInicio)} · {plano.maquinas.map((m) => m.nome).join(' e ')}
           </Text>
           <EnvioAoMonitor plano={plano} />
+          {/* Voltar ao passo 2 com tudo preenchido. Depois de enviado à John Deere o plano não muda por aqui. */}
+          {!plano.envioDeere?.talhoes.some((t) => t.estado === 'enviado') ? (
+            <Pressable
+              accessibilityRole="button"
+              // Sem talhão (apagado ou reimportado), o plano volta pela escolha do talhão.
+              onPress={() => router.navigate(talhao ? { pathname: '/planejar', params: { talhaoId: talhao.id, planoId: plano.id } } : { pathname: '/novo-plano', params: { planoId: plano.id } })}
+              style={styles.editarPlano}>
+              <Text style={styles.editarPlanoTexto}>Editar plano</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {escala.carregando ? (
@@ -201,6 +211,8 @@ const styles = StyleSheet.create({
   botaoEsperando: { opacity: 0.6 },
   botaoTexto: { fontFamily: fontes.rotulo, fontSize: 17, color: cores.sobreMilho },
   botaoTextoEnviado: { color: cores.primario },
+  editarPlano: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: 1, borderColor: cores.textoSobreEscuro, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  editarPlanoTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.textoSobreEscuro },
   proximo: { height: 52, borderRadius: 999, backgroundColor: cores.escuro, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   pontoAoVivo: { width: 8, height: 8, borderRadius: 4, backgroundColor: cores.aoVivo },
   proximoTexto: { fontFamily: fontes.rotulo, fontSize: 17, color: cores.sobreMilho },

@@ -1,6 +1,6 @@
 import { NOME_DA_OPERACAO_DO_IMPLEMENTO, OPERACOES_DO_IMPLEMENTO, type Implemento, type NovoImplemento, type OperacaoDoImplemento } from '@talhio/shared';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icone } from '@/shared/components/Icone';
@@ -33,21 +33,24 @@ export function FormularioDeImplemento({ implemento, ocupado, erro, aoSalvar, ao
 
   const larguraM = largura.trim() === '' ? null : Number(largura.replace(',', '.'));
   const larguraValida = larguraM === null || (Number.isFinite(larguraM) && larguraM >= 0.5 && larguraM <= 60);
+  // Qual botão espera: o círculo aparece no que foi tocado, e a folha toda fica travada até o servidor responder.
+  const [apagando, setApagando] = useState(false);
   const salvar = () => {
+    setApagando(false);
     setTentou(true);
     if (nome.trim() && operacao && larguraValida) aoSalvar({ nome: nome.trim(), operacao, larguraM });
   };
   const apagar = () =>
     Alert.alert('Apagar este implemento?', 'Ele sai do cadastro. A máquina que está com ele fica sem implemento; o que já foi feito continua como está.', [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Apagar', style: 'destructive', onPress: aoApagar },
+      { text: 'Apagar', style: 'destructive', onPress: () => { setApagando(true); aoApagar(); } },
     ]);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.folha}>
       <View style={styles.topo}>
         <Text style={styles.titulo}>{implemento ? 'Implemento' : 'Novo implemento'}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Fechar" hitSlop={10} onPress={aoFechar} style={styles.fechar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Fechar" disabled={ocupado} hitSlop={10} onPress={aoFechar} style={styles.fechar}>
           <Icone nome="fechar" cor={cores.texto} tamanho={20} espessura={2.2} />
         </Pressable>
       </View>
@@ -73,11 +76,11 @@ export function FormularioDeImplemento({ implemento, ocupado, erro, aoSalvar, ao
         </View>
         {erro ? <Text accessibilityRole="alert" style={styles.falha}>{erro}</Text> : null}
         <Pressable accessibilityRole="button" disabled={ocupado} onPress={salvar} style={[styles.botao, ocupado && styles.esperando]}>
-          <Text style={styles.botaoTexto}>{ocupado ? 'Salvando…' : 'Salvar implemento'}</Text>
+          {ocupado && !apagando ? <ActivityIndicator color={cores.sobreMilho} /> : <Text style={styles.botaoTexto}>{ocupado ? 'Aguarde…' : 'Salvar implemento'}</Text>}
         </Pressable>
         {implemento ? (
           <Pressable accessibilityRole="button" disabled={ocupado} onPress={apagar} style={styles.apagar}>
-            <Text style={styles.apagarTexto}>Apagar implemento</Text>
+            {ocupado && apagando ? <ActivityIndicator color={cores.perigo} /> : <Text style={styles.apagarTexto}>Apagar implemento</Text>}
           </Pressable>
         ) : null}
       </ScrollView>

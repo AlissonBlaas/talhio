@@ -1,7 +1,7 @@
 import type { Relatorio } from '@talhio/shared';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { BarraAnimada, Surgir } from '@/shared/components/animacoes';
+import { Surgir } from '@/shared/components/animacoes';
 import { hectares, horasMinutos } from '@/shared/lib/format';
 import { cores, fontes } from '@/shared/theme/tokens';
 
@@ -16,11 +16,11 @@ const numero = (valor: number) => valor.toLocaleString('pt-BR', { minimumFractio
 export function CartaoTurnos({ relatorio }: { relatorio: Relatorio }) {
   const turnos = relatorio.porTurno;
   if (turnos.length === 0) return null;
-  const maior = Math.max(0.1, ...turnos.map((t) => t.trabalhandoH));
+  const total = (t: (typeof turnos)[number]) => t.trabalhandoH + t.ociosoH + t.transporteH;
   return (
     <Surgir ordem={8} style={styles.cartao}>
       <Text style={styles.titulo}>Por turno</Text>
-      {turnos.map((t, indice) => (
+      {turnos.filter((t) => total(t) > 0).map((t) => (
         <View key={t.turno} style={styles.bloco} accessible accessibilityLabel={`${NOME[t.turno]}: ${horasMinutos(t.trabalhandoH)} trabalhando, ${hectares(t.areaHa)}`}>
           <View style={styles.topo}>
             <Text style={styles.nome}>
@@ -29,14 +29,19 @@ export function CartaoTurnos({ relatorio }: { relatorio: Relatorio }) {
             <Text style={styles.valor}>{horasMinutos(t.trabalhandoH)}</Text>
           </View>
           <View style={styles.trilho}>
-            <BarraAnimada percentual={Math.max(2, Math.round((t.trabalhandoH / maior) * 100))} cor={cores.folha} altura={10} atrasoMs={120 + indice * 70} />
+            <View style={{ flex: Math.max(t.trabalhandoH, 0.001), backgroundColor: cores.folha }} />
+            <View style={{ flex: Math.max(t.ociosoH, 0.001), backgroundColor: cores.milho }} />
+            <View style={{ flex: Math.max(t.transporteH, 0.001), backgroundColor: cores.semSinal }} />
           </View>
+          <Text style={styles.legenda}>
+            Trabalhando {horasMinutos(t.trabalhandoH)} · parada {horasMinutos(t.ociosoH)} · transporte {horasMinutos(t.transporteH)}
+          </Text>
           <Text style={styles.apoio}>
             {[t.areaHa > 0 ? hectares(t.areaHa) : null, t.rendimento !== null ? `${numero(t.rendimento)} ha/h` : null, t.parteOciosaPct !== null ? `${t.parteOciosaPct}% do tempo ligada e parada` : null].filter(Boolean).join(' · ')}
           </Text>
         </View>
       ))}
-      <Text style={styles.nota}>Pelo caminho das máquinas, nos dias que têm essa separação guardada. A barra é o tempo trabalhando.</Text>
+      <Text style={styles.nota}>Pelo caminho das máquinas, nos dias que têm essa separação guardada. Barra: verde trabalhando, amarelo parada, cinza transporte.</Text>
     </Surgir>
   );
 }
@@ -49,7 +54,8 @@ const styles = StyleSheet.create({
   nome: { fontFamily: fontes.semi, fontSize: 15, lineHeight: 20, color: cores.texto },
   horario: { fontFamily: fontes.regular, fontSize: 12, color: cores.textoSuave },
   valor: { fontFamily: fontes.semi, fontSize: 14, lineHeight: 20, color: cores.texto },
-  trilho: { height: 10, borderRadius: 5, backgroundColor: cores.divisor, overflow: 'hidden' },
+  trilho: { height: 10, borderRadius: 5, backgroundColor: cores.divisor, overflow: 'hidden', flexDirection: 'row' },
+  legenda: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 16, color: cores.textoSuave },
   apoio: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoMedio },
   nota: { fontFamily: fontes.regular, fontSize: 11, lineHeight: 15, color: cores.textoSuave },
 });

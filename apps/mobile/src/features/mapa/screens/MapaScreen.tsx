@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CartaoDoRegistro, useRegistros } from '@/features/registros';
+import { PainelDoRegistro, useRegistros } from '@/features/registros';
 import { limitesDosTalhoes } from '@/features/talhoes';
 import { BotaoDeRumo, BotaoOndeEstou, BotoesDeZoom, CamadaOndeEstou, CamadaRegistros, useOndeEstou, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
@@ -71,7 +71,7 @@ export function MapaScreen() {
     { esquerda: largura - 135, topo: top + 105, direita: largura, baixo: top + 280 },
   );
   // Com muitos talhões, só os nomes que cabem na tela sem se cobrir; a conta é refeita quando a câmera para.
-  const nomes = useRotulosQueCabem(controle, mapa.rotulos, mapa.talhaoSelecionadoId);
+  const nomes = useRotulosQueCabem(controle, mapa.rotulos, mapa.talhaoSelecionadoId, mapa.rotulosDeGrupo);
   const aoParar = () => {
     foraDaTela.recalcular();
     nomes.recalcular();
@@ -91,14 +91,21 @@ export function MapaScreen() {
 
   /** Seleciona a máquina e aproxima o mapa até ela (sem afastar, se já estiver mais perto). */
   const irParaMaquina = (id: string) => {
+    setRegistroId(null);
     mapa.selecionarMaquina(id);
     const posicao = mapa.maquinas.find((m) => m.id === id)?.posicao;
     // O painel de detalhes cobre a parte de baixo: a máquina fica centrada na área visível.
     if (posicao) controle.current?.irPara([posicao.lng, posicao.lat], { zoomMinimo: ZOOM_NA_MAQUINA, margem: { top: top + 60, right: 0, bottom: 260, left: 0 } });
   };
 
-  /** Seleciona o talhão e enquadra o contorno dele, com folga para o painel de baixo. */
+  /** Seleciona o talhão e enquadra o contorno dele, com folga para o painel de baixo. Tocar no nome de um grupo enquadra o grupo. */
   const irParaTalhao = (id: string) => {
+    if (id.startsWith('grupo:')) {
+      const limitesDoGrupo = mapa.limitesDoGrupo(id);
+      if (limitesDoGrupo) controle.current?.enquadrar(limitesDoGrupo, { margem: { top: top + 90, right: 40, bottom: 230, left: 40 } });
+      return;
+    }
+    setRegistroId(null);
     mapa.selecionarTalhao(id);
     const talhao = mapa.talhoes.find((t) => t.id === id);
     const limites = talhao ? limitesDosTalhoes([talhao]) : null;
@@ -109,7 +116,10 @@ export function MapaScreen() {
   const aoTocarNoFundo = (posicao: LngLat) => {
     const id = idDoPoligonoNoPonto(mapa.talhoesGeo, posicao);
     if (id) irParaTalhao(id);
-    else mapa.limparSelecao();
+    else {
+      mapa.limparSelecao();
+      setRegistroId(null);
+    }
   };
 
   if (mapa.carregando) return <View style={styles.espera}><Carregando /></View>;
@@ -130,7 +140,15 @@ export function MapaScreen() {
         <CamadaAreaFeita geo={mapa.areaFeitaGeo} />
         <CamadaPassadas geo={mapa.linhaGeo} />
         <CamadaRastros geo={filtros.caminhoDeHoje ? mapa.rastrosGeo : SEM_RASTROS} paradas={filtros.caminhoDeHoje ? mapa.paradasGeo : SEM_PARADAS} selecionadaId={mapa.maquinaSelecionadaId} />
-        <CamadaRegistros geo={campo.pontos} selecionadoId={registroId} aoTocar={setRegistroId} />
+        <CamadaRegistros
+          geo={campo.pontos}
+          selecionadoId={registroId}
+          aoTocar={(id) => {
+            // Um de cada vez: o registro aberto fecha o painel do talhão ou da máquina.
+            mapa.limparSelecao();
+            setRegistroId(id);
+          }}
+        />
         {onde.mostrar ? <CamadaOndeEstou /> : null}
         <CamadaMaquinas geo={maquinasNoMapa} selecionadaId={mapa.maquinaSelecionadaId} aoTocar={irParaMaquina} aoTocarGrupo={setGrupo} />
       </MapaBase>
@@ -156,25 +174,18 @@ export function MapaScreen() {
 
       <MaquinasForaDaTela indicadores={foraDaTela.indicadores} aoTocar={irParaMaquina} />
 
-      {registroAberto ? (
-        <View style={[styles.registro, { top: top + 57 }]}>
-          <CartaoDoRegistro registro={registroAberto}>
-            <Pressable accessibilityRole="button" onPress={() => setRegistroId(null)} style={styles.registroFechar}>
-              <Text style={styles.registroFecharTexto}>Fechar</Text>
-            </Pressable>
-          </CartaoDoRegistro>
-        </View>
-      ) : null}
-
       <View style={[styles.lateral, { top: top + 57 }]}>
         <BotoesDeZoom controle={controle} />
         <BotaoDeRumo controle={controle} />
         <BotaoOndeEstou controle={controle} onde={onde} />
-        <Pressable accessibilityRole="button" onPress={() => router.navigate('/novo-plano')} style={styles.novoTalhao}>
-          <Icone nome="mais" cor={cores.sobreEscuro} tamanho={16} espessura={2.4} />
-          <Text style={styles.novoTalhaoTexto}>Novo plano</Text>
-        </Pressable>
-        {campo.disponivel ? (
+        {/* Com um cartão ou um painel aberto, os atalhos saem da frente (o painel já tem "Planejar e enviar"). */}
+        {!registroAberto && !mapa.selecao ? (
+          <Pressable accessibilityRole="button" onPress={() => router.navigate('/novo-plano')} style={styles.novoTalhao}>
+            <Icone nome="mais" cor={cores.sobreEscuro} tamanho={16} espessura={2.4} />
+            <Text style={styles.novoTalhaoTexto}>Novo plano</Text>
+          </Pressable>
+        ) : null}
+        {campo.disponivel && !registroAberto && !mapa.selecao ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Registrar o que estou vendo, no lugar onde estou" onPress={() => router.navigate('/novo-registro')} style={[styles.novoTalhao, styles.importar]}>
             <Icone nome="atencao" cor={cores.sobreEscuro} tamanho={16} espessura={2.2} />
             <Text style={styles.novoTalhaoTexto}>Registrar</Text>
@@ -195,6 +206,8 @@ export function MapaScreen() {
         aoLinhaAb={(talhaoId) => router.navigate({ pathname: '/linha-ab', params: { talhaoId } })}
         aoEditarTalhao={(talhaoId) => router.navigate({ pathname: '/novo-talhao', params: { id: talhaoId } })}
       />
+
+      {registroAberto ? <PainelDoRegistro registro={registroAberto} aoFechar={() => setRegistroId(null)} aoAbrir={() => router.navigate({ pathname: '/registro/[id]', params: { id: registroAberto.id } })} /> : null}
     </View>
   );
 }
@@ -230,9 +243,5 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   importar: { backgroundColor: cores.controleMapa },
-  // À esquerda da coluna de botões (zoom, bússola): deixa 76 pt livres para ela.
-  registro: { position: 'absolute', left: 16, right: 76 },
-  registroFechar: { minHeight: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: cores.campoBorda, alignItems: 'center', justifyContent: 'center' },
-  registroFecharTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
   novoTalhaoTexto: { fontFamily: fontes.semi, fontSize: 13, color: cores.sobreEscuro },
 });

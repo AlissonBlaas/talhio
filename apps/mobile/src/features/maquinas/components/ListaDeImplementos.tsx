@@ -63,10 +63,6 @@ export function ListaDeImplementos({ maquinas }: { maquinas: Maquina[] }) {
                 <Icone nome="mais" cor={cores.sobreMilho} tamanho={16} espessura={2.4} />
                 <Text style={styles.novoTexto}>Novo implemento</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityState={{ busy: mudar.trazendo }} disabled={mudar.trazendo} onPress={() => mudar.trazer()} style={[styles.trazer, mudar.trazendo ? styles.trazendo : null]}>
-                <Text style={styles.trazerTexto}>{mudar.trazendo ? 'Sincronizando com a John Deere...' : 'Sincronizar com a John Deere'}</Text>
-              </Pressable>
-              {mudar.erroAoTrazer ? <Text style={styles.aviso}>Não deu para ler os implementos da John Deere agora. Tente de novo em instantes.</Text> : mudar.trazidos ? <Text style={styles.aviso}>{resumoDoQueVeio(mudar.trazidos)}</Text> : null}
             </View>
           ) : undefined
         }
@@ -74,7 +70,7 @@ export function ListaDeImplementos({ maquinas }: { maquinas: Maquina[] }) {
           <View style={styles.vazio}>
             <Text style={styles.vazioTitulo}>Nenhum implemento cadastrado</Text>
             <Text style={styles.vazioTexto}>
-              Cadastre a plantadeira, a grade, a barra do pulverizador, a plataforma, ou traga os que a fazenda já tem na John Deere. Depois, na tela de cada máquina, é só escolher qual está nela: a largura e o tipo de operação vêm do cadastro, sem digitar de novo.
+              Cadastre a plantadeira, a grade, a barra do pulverizador, a plataforma. Depois, na tela de cada máquina, é só escolher qual está nela: a largura e o tipo de operação vêm do cadastro, sem digitar de novo.
             </Text>
           </View>
         }
