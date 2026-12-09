@@ -332,13 +332,14 @@ describe('conferência dos números', () => {
     const ia: ModeloIa = {
       responder: async (_instrucoes, conversa) => {
         recebido.push(conversa);
-        return recebido.length === 1 ? 'O total do ano foi 17.485 ha.\nSUGESTOES: E o mês?' : 'Hoje foram 342 ha.\nSUGESTOES: E a semana?';
+        // A segunda chamada só reescreve a linha recusada ("número: texto novo"), em vez da resposta inteira.
+        return recebido.length === 1 ? 'O total do ano foi 17.485 ha.\nSUGESTOES: E o mês?' : '1: Hoje foram 342 ha.';
       },
     };
     const servico = await montar(ia);
     const vistos: string[] = [];
     const r = await servico.responderEmFluxo(ANA, null, 'Quanto fizemos no ano?', (t) => vistos.push(t), AGORA);
-    expect(r).toMatchObject({ texto: 'Hoje foram 342 ha.', sugestoes: ['E a semana?'] });
+    expect(r).toMatchObject({ texto: 'Hoje foram 342 ha.', sugestoes: ['E o mês?'] });
     expect(vistos.join('')).toBe('Hoje foram 342 ha.');
     // A segunda chamada recebe a resposta barrada e a lista do que não tem fonte.
     expect(recebido).toHaveLength(2);
@@ -497,6 +498,21 @@ describe('soOQueConfere', () => {
     const conferir = (t: string) => (t.includes('999') ? ['999'] : []);
     expect(soOQueConfere('Certo: 10 ha.\n\n## Detalhe\nErrado: 999 ha.\n\n## Outro\nCerto de novo.', conferir)).toBe('Certo: 10 ha.\n\n## Outro\nCerto de novo.');
     expect(soOQueConfere('| Máquina | Horas |\n|---|---|\n| A | 999 |', conferir)).toBe('');
+  });
+});
+
+describe('remendo das linhas recusadas', () => {
+  it('acha só as linhas sem fonte e troca só elas', async () => {
+    const { linhasQueNaoConferem, remendar } = await import('./assistente.service.js');
+    const conferir = (t: string) => (t.includes('999') ? ['999'] : []);
+    const texto = 'A fazenda fez **10 ha**.\n\n| Máquina | Horas |\n|---|---|\n| A | 999 |\n| B | 5 |';
+    const ruins = linhasQueNaoConferem(texto, conferir);
+    expect(ruins).toEqual([{ n: 5, linha: '| A | 999 |' }]);
+    expect(remendar(texto, '5: | A | 7 |\nSUGESTOES: x', ruins)).toBe('A fazenda fez **10 ha**.\n\n| Máquina | Horas |\n|---|---|\n| A | 7 |\n| B | 5 |');
+    expect(remendar(texto, '5:', ruins)).toBe('A fazenda fez **10 ha**.\n\n| Máquina | Horas |\n|---|---|\n| B | 5 |');
+    // Linha que não foi recusada não é trocada, e resposta fora do formato não vale.
+    expect(remendar(texto, '1: Outra coisa', ruins)).toBeNull();
+    expect(remendar(texto, 'Desculpe, corrigindo tudo.', ruins)).toBeNull();
   });
 });
 
