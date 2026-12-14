@@ -8,7 +8,7 @@ export const site = {
   nome: "Talhio",
   titulo: "Talhio · Da telemetria das máquinas ao relatório pronto no WhatsApp",
   descricao:
-    "O Talhio lê a telemetria das máquinas John Deere, cria os talhões e calcula hectares, horas e diesel. A escala e os relatórios chegam prontos no grupo da fazenda no WhatsApp, e o serviço vai para o monitor do trator.",
+    "Compatível com o John Deere Operations Center, o Talhio lê a telemetria das máquinas, cria os talhões e calcula hectares, horas e diesel. A escala e os relatórios chegam prontos no grupo da fazenda no WhatsApp, e o serviço vai para o monitor do trator.",
   /** Endereço público, sem barra no fim. Nulo enquanto o domínio não estiver definido. */
   url: semBarra(env.VITE_URL_DO_SITE),
   /** Endereço do painel no navegador (apps/web). Nulo = o site não mostra "Entrar" nem o botão do painel. */

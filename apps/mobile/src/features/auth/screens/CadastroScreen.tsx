@@ -4,6 +4,7 @@ import { useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LinksLegais } from '@/features/legal';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
@@ -163,6 +164,7 @@ export function CadastroScreen() {
         <Pressable accessibilityRole="button" accessibilityState={{ busy: cadastrando }} disabled={cadastrando} onPress={enviar} style={styles.botao}>
           {cadastrando ? <ActivityIndicator color={cores.sobreMilho} /> : <Text style={styles.botaoTexto}>Criar conta</Text>}
         </Pressable>
+        <LinksLegais aviso="Ao criar a conta, você concorda com:" />
       </ScrollView>
     </KeyboardAvoidingView>
   );

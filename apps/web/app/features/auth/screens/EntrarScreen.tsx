@@ -2,6 +2,7 @@ import { EntrarSchema } from "@talhio/shared";
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 
+import { LinksLegais } from "~/features/legal";
 import { Marca } from "~/shared/components/Marca";
 import { useSessao } from "~/shared/lib/sessao";
 
@@ -72,6 +73,7 @@ export function EntrarScreen() {
           {entrando ? "Entrando…" : "Entrar"}
         </button>
         <p className="apoio">Ainda não tem conta ou recebeu um convite? Isso é feito pelo aplicativo no celular.</p>
+        <LinksLegais />
       </form>
     </main>
   );

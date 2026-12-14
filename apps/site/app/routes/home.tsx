@@ -107,7 +107,7 @@ export default function Home() {
             <a href="#relatorios">Relatórios</a>
             <a href="#monitor">No monitor</a>
             <a href="#computador">No computador</a>
-            <a href="#john-deere">John Deere</a>
+            <a href="#john-deere">Compatibilidade</a>
             <a href="#perguntas">Perguntas</a>
           </nav>
           <div className="topo-acoes">
@@ -159,7 +159,7 @@ export default function Home() {
           <div className="largura produto-grade">
             <h2 className="gigante produto-titulo">Suas máquinas trabalham. O Talhio lê, calcula e entrega pronto no WhatsApp.</h2>
             <div className="produto-texto">
-              <p>Lemos a telemetria das máquinas John Deere e criamos os talhões. Com esses dados, hectares, relatórios e escala chegam no grupo da fazenda, e o plano vai para o trator: o operador não precisa fazer curso, só trabalhar.</p>
+              <p>O Talhio é compatível com o John Deere Operations Center: lemos a telemetria das máquinas da fazenda e criamos os talhões. Com esses dados, hectares, relatórios e escala chegam no grupo da fazenda, e o plano vai para o trator: o operador não precisa fazer curso, só trabalhar.</p>
             </div>
             <div className="produto-cena">
               <svg className="produto-arcos" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMax slice" fill="none" strokeLinecap="round" aria-hidden="true">
@@ -322,9 +322,9 @@ export default function Home() {
         <section id="john-deere" className="integracao">
           <div className="largura integracao-grade">
             <div className="integracao-texto">
-              <h2 className="grande">Os dados vêm das suas máquinas John Deere.</h2>
+              <h2 className="grande">Os dados vêm da conta da própria fazenda.</h2>
               <p className="apoio">
-                O Talhio conversa com o John Deere Operations Center com a autorização da fazenda, dada na página da própria John Deere. Nenhuma senha passa pelo Talhio, e a fazenda cancela o acesso quando quiser.
+                O Talhio é compatível com o John Deere Operations Center e só lê a conta da fazenda com a autorização dela, dada na página de login da John Deere. Nenhuma senha passa pelo Talhio, e a fazenda cancela o acesso quando quiser.
               </p>
             </div>
             <ul className="etapas">
@@ -359,7 +359,7 @@ export default function Home() {
           <div className="largura">
             <div className="contato-caixa">
               <h2 className="gigante">Pronto para evoluir a gestão da sua fazenda?</h2>
-              <p>Veja na prática como o Talhio funciona na sua operação. Conte quantas máquinas John Deere você tem e a gente combina uma demonstração.</p>
+              <p>Veja na prática como o Talhio funciona na sua operação. Conte quantas máquinas você tem e a gente combina uma demonstração.</p>
               <a className="botao botao-escuro botao-grande" href={contato.href} {...destino}>
                 {contato.rotulo}
               </a>
@@ -382,7 +382,7 @@ export default function Home() {
             <a href="#recursos">Como funciona</a>
             <a href="#relatorios">Relatórios</a>
             <a href="#computador">No computador</a>
-            <a href="#john-deere">John Deere</a>
+            <a href="#john-deere">Compatibilidade</a>
             <a href="#perguntas">Perguntas</a>
             <a href="#contato">Contato</a>
             {site.painel ? <a href={site.painel}>Entrar no painel</a> : null}
@@ -391,9 +391,11 @@ export default function Home() {
         <div className="largura rodape-legal">
           <p className="rodape-email">
             <a href={`mailto:${site.email}`}>{site.email}</a>
+            <a href="/privacidade">Privacidade</a>
+            <a href="/termos">Termos de uso</a>
           </p>
           <p>
-            © {new Date().getFullYear()} Talhio. John Deere, Operations Center e JDLink são marcas da Deere &amp; Company. O Talhio é um produto independente, sem vínculo com a Deere &amp; Company.
+            © {new Date().getFullYear()} Talhio. O Talhio é compatível com o John Deere Operations Center. É um produto independente: não é feito, patrocinado nem endossado pela Deere &amp; Company. John Deere e Operations Center são marcas da Deere &amp; Company.
           </p>
         </div>
       </footer>
