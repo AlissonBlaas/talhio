@@ -1144,8 +1144,9 @@ Backend (`apps/api/src`)
   `docs/RESPOSTA-A-INCIDENTES.md` (John Deere em até 24 h por apidevsupport@johndeere.com, chamado 4734914). (3) Marca
   (cláusula 6.2): o site só se refere à John Deere como "compatível com o John Deere Operations Center" e em texto
   corrido, sem logo; o menu diz "Compatibilidade"; o rodapé diz que não é feito, patrocinado nem endossado pela Deere.
-  O VÍDEO da abertura (`1-soja`, pulverizador verde e amarelo) foi DESLIGADO no `vite.config.ts` e a abertura usa as
-  fileiras animadas em tons claros; para voltar, só vídeo sem máquina de marca. App e web: a Config diz o mesmo. FALTA:
+  O vídeo da abertura (`1-soja`, pulverizador verde e amarelo que lembra máquina John Deere) foi tirado e VOLTOU no
+  mesmo dia por decisão do Alisson ("vamos manter o pulverizador"), sabendo do risco com a cláusula 6.2. Sem vídeo, o
+  fundo de fileiras agora é claro (a marca da abertura é escura). App e web: a Config diz o mesmo. FALTA:
   `public/og.png` ainda diz "Máquinas John Deere" e o lema antigo; a ficha das lojas (texto e capturas) não está no
   repositório e precisa da mesma revisão. Segurança conferida na produção em 14/12 (só leitura): ver a memória do projeto.
 
