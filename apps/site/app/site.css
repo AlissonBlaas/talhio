@@ -573,7 +573,7 @@ h1 {
   grid-column: 1 / -1;
   justify-content: center;
   align-items: flex-start;
-  height: clamp(300px, 36vw, 480px);
+  height: clamp(300px, 40vw, 600px);
   overflow: hidden;
 }
 
@@ -584,10 +584,72 @@ h1 {
   height: 100%;
 }
 
-.produto-cena .celular {
+/* O painel web e o aplicativo juntos: o navegador atrás, o celular na frente, à direita. */
+.produto-telas {
   position: relative;
-  width: clamp(230px, 21vw, 310px);
+  width: min(1040px, 100%);
   margin-top: clamp(16px, 2.4vw, 36px);
+}
+
+.produto-cena .navegador {
+  width: 82%;
+}
+
+.produto-cena .celular {
+  position: absolute;
+  top: clamp(28px, 4vw, 64px);
+  right: 0;
+  width: clamp(150px, 19vw, 270px);
+  padding: clamp(6px, 0.6vw, 9px);
+  border-radius: clamp(30px, 3.2vw, 48px);
+}
+
+.produto-cena .celular img {
+  border-radius: clamp(25px, 2.7vw, 40px);
+}
+
+/* O painel web: a captura dentro de uma janela de navegador simples, de cantos redondos. */
+.navegador {
+  overflow: hidden;
+  border-radius: clamp(14px, 1.4vw, 22px);
+  background: #fff;
+  box-shadow: 0 30px 60px -24px rgba(21, 50, 31, 0.45);
+}
+
+.navegador-barra {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: clamp(7px, 0.8vw, 12px) clamp(10px, 1.2vw, 18px);
+  background: #e3e6da;
+}
+
+.navegador-barra i {
+  width: clamp(7px, 0.7vw, 11px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #d5d8cc;
+}
+
+.navegador-barra span {
+  flex: 0 1 46%;
+  height: clamp(14px, 1.5vw, 22px);
+  margin-inline: auto;
+  padding: 3px 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #fff;
+  color: #6f766c;
+  font-size: clamp(0.62rem, 0.75vw, 0.8rem);
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.navegador img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 /* ---------- O que o Talhio faz: faixa verde, frase gigante e a lista ---------- */
