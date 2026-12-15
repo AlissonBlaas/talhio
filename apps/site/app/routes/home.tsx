@@ -3,7 +3,7 @@ import { Celular } from "../componentes/Celular";
 import { Navegador } from "../componentes/Navegador";
 import { FundoDoCampo } from "../componentes/FundoDoCampo";
 import { Marca } from "../componentes/Icone";
-import { conversa, perguntas, recursos, relatorio, sobreORelatorio } from "../conteudo";
+import { conversa, escala, integracao, noComputador, noMonitor, paraQuem, perguntas, recursos, registro, relatorio, sobreORelatorio } from "../conteudo";
 import { contato, site } from "../site";
 import type { CSSProperties } from "react";
 import type { Route } from "./+types/home";
@@ -106,6 +106,9 @@ export default function Home() {
           <nav aria-label="Seções da página">
             <a href="#recursos">Como funciona</a>
             <a href="#relatorios">Relatórios</a>
+            <a href="#monitor">No monitor</a>
+            <a href="#computador">No computador</a>
+            <a href="#john-deere">Compatibilidade</a>
             <a href="#perguntas">Perguntas</a>
           </nav>
           <div className="topo-acoes">
@@ -157,7 +160,7 @@ export default function Home() {
           <div className="largura produto-grade">
             <h2 className="gigante produto-titulo">Suas máquinas trabalham. O Talhio lê, calcula e entrega pronto no WhatsApp.</h2>
             <div className="produto-texto">
-              <p>Compatível com o John Deere Operations Center. No celular e no computador.</p>
+              <p>O Talhio é compatível com o John Deere Operations Center: lemos a telemetria das máquinas da fazenda e criamos os talhões. Com esses dados, hectares, relatórios e escala chegam no grupo da fazenda, e o plano vai para o trator: o operador não precisa fazer curso, só trabalhar.</p>
             </div>
             <div className="produto-cena">
               <svg className="produto-arcos" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMax slice" fill="none" strokeLinecap="round" aria-hidden="true">
@@ -192,8 +195,10 @@ export default function Home() {
         <section id="relatorios" className="relatorios">
           <div className="largura relatorios-grade">
             <div>
-              <h2 className="grande">O relatório do dia chega pronto.</h2>
-              <p className="apoio">Ninguém preenche nada: os números saem do que as máquinas registraram.</p>
+              <h2 className="grande">O relatório do dia já chega pronto.</h2>
+              <p className="apoio">
+                Ninguém preenche nada. Os números saem do que as máquinas registraram e chegam com um resumo escrito.
+              </p>
               <Lista itens={sobreORelatorio} />
             </div>
             <div className="relatorios-papel">
@@ -207,8 +212,30 @@ export default function Home() {
           <div className="largura">
             <div className="linha-demo">
               <div className="texto">
+                <h3 className="medio">Escala por turno, no WhatsApp.</h3>
+                <p className="apoio">
+                  Escolha quem opera cada máquina em cada turno. A escala e as trocas chegam no grupo da equipe.
+                </p>
+              </div>
+              <div className="demo">
+                <div className="mensagem" role="img" aria-label="Exemplo de mensagem de escala no grupo da equipe, com dados de demonstração">
+                  <strong>{escala.titulo}</strong>
+                  {escala.linhas.map((linha) => (
+                    <span key={linha}>
+                      {linha}
+                    </span>
+                  ))}
+                  <small>{escala.hora}</small>
+                </div>
+              </div>
+            </div>
+
+            <div className="linha-demo inversa">
+              <div className="texto">
                 <h3 className="medio">Pergunte à IA, por texto ou por voz.</h3>
-                <p className="apoio">Ela responde com os números da sua fazenda, calculados pelo sistema.</p>
+                <p className="apoio">
+                  Ela responde com os dados da sua fazenda e ensina a usar o aplicativo. Os números vêm do sistema: a IA não faz conta de cabeça.
+                </p>
               </div>
               <div className="demo">
                 <div className="chat" role="img" aria-label="Exemplo de conversa com a IA do Talhio, com dados de demonstração">
@@ -221,6 +248,100 @@ export default function Home() {
               </div>
             </div>
 
+            <div className="linha-demo">
+              <div className="texto">
+                <h3 className="medio">O que você viu na lavoura, com foto e lugar.</h3>
+                <p className="apoio">
+                  Planta daninha, praga, doença ou fitotoxidade: anote no lugar onde você está e junte a foto. A equipe vê o ponto no mapa, e a IA lembra quando alguém perguntar.
+                </p>
+              </div>
+              <div className="demo">
+                <div className="registro" role="img" aria-label="Exemplo de registro de campo no Talhio, com dados de demonstração">
+                  <strong>
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5c0 5.3 7 11.5 7 11.5z" />
+                      <path d="M12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
+                    </svg>
+                    {registro.tipo}
+                  </strong>
+                  <p>{registro.texto}</p>
+                  <small>
+                    {registro.onde}, registrado por {registro.quem}, {registro.quando}
+                  </small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="monitor" className="monitor">
+          <div className="largura monitor-grade">
+            <div className="monitor-mapa">
+              <img src="/mapa-app.jpg" width={1358} height={672} alt="Mapa do aplicativo Talhio: imagem de satélite da fazenda com as máquinas marcadas como trabalhando, paradas ou sem sinal" loading="lazy" decoding="async" />
+            </div>
+            <div className="monitor-texto">
+              <h2 className="grande">O que você planeja chega ao monitor da máquina.</h2>
+              <p className="apoio">
+                O operador liga o trator e o serviço do dia já está lá. Tudo sai do nosso aplicativo, sem pendrive, sem papel e sem treinamento.
+              </p>
+              <Lista itens={noMonitor} />
+            </div>
+          </div>
+        </section>
+
+        <section id="computador" className="computador">
+          <div className="largura computador-grade">
+            <div className="computador-texto">
+              <h2 className="grande">No computador, a fazenda inteira na tela grande.</h2>
+              <p className="apoio">
+                O painel abre no navegador com o mesmo e-mail e a mesma senha do aplicativo. A IA, a conexão do WhatsApp e o envio do plano ficam no aplicativo.
+              </p>
+              <Lista itens={noComputador} />
+              {site.painel ? (
+                <a className="botao" href={site.painel}>
+                  Abrir o painel
+                </a>
+              ) : null}
+            </div>
+            <div className="computador-tela">
+              <img src="/painel-relatorios.webp" width={1600} height={1000} alt="Painel do Talhio no navegador, na tela Relatórios: área trabalhada, horas de máquina, diesel, custo e rendimento dos últimos 7 dias, com dados de demonstração" loading="lazy" decoding="async" />
+            </div>
+          </div>
+        </section>
+
+        <section className="publico">
+          <div className="largura publico-grade">
+            <h2 className="grande publico-titulo">Para quem decide no campo e para quem acompanha de longe.</h2>
+            <ul>
+              {paraQuem.map((item) => (
+                <li key={item.titulo}>
+                  <h3>{item.titulo}</h3>
+                  <p>{item.texto}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section id="john-deere" className="integracao">
+          <div className="largura integracao-grade">
+            <div className="integracao-texto">
+              <h2 className="grande">Os dados vêm da conta da própria fazenda.</h2>
+              <p className="apoio">
+                O Talhio é compatível com o John Deere Operations Center e só lê a conta da fazenda com a autorização dela, dada na página de login da John Deere. Nenhuma senha passa pelo Talhio, e a fazenda cancela o acesso quando quiser.
+              </p>
+            </div>
+            <ul className="etapas">
+              {integracao.map((item) => (
+                <li key={item.titulo}>
+                  <span className={`situacao situacao-${item.estado === "Pronto" ? "pronto" : "andamento"}`}>{item.estado}</span>
+                  <div>
+                    <h3>{item.titulo}</h3>
+                    <p>{item.texto}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
 
@@ -242,7 +363,7 @@ export default function Home() {
           <div className="largura">
             <div className="contato-caixa">
               <h2 className="gigante">Pronto para evoluir a gestão da sua fazenda?</h2>
-              <p>Conte quantas máquinas você tem e a gente combina uma demonstração.</p>
+              <p>Veja na prática como o Talhio funciona na sua operação. Conte quantas máquinas você tem e a gente combina uma demonstração.</p>
               <a className="botao botao-escuro botao-grande" href={contato.href} {...destino}>
                 {contato.rotulo}
               </a>
@@ -264,6 +385,8 @@ export default function Home() {
           <nav aria-label="Seções da página">
             <a href="#recursos">Como funciona</a>
             <a href="#relatorios">Relatórios</a>
+            <a href="#computador">No computador</a>
+            <a href="#john-deere">Compatibilidade</a>
             <a href="#perguntas">Perguntas</a>
             <a href="#contato">Contato</a>
             {site.painel ? <a href={site.painel}>Entrar no painel</a> : null}
