@@ -1208,6 +1208,15 @@ Backend (`apps/api/src`)
   fundo de fileiras agora é claro (a marca da abertura é escura). App e web: a Config diz o mesmo. FALTA:
   `public/og.png` ainda diz "Máquinas John Deere" e o lema antigo; a ficha das lojas (texto e capturas) não está no
   repositório e precisa da mesma revisão. Segurança conferida na produção em 14/12 (só leitura): ver a memória do projeto.
+- Tela de importação depois de conectar a John Deere (18/12, pedido do Alisson: "uma tela de loading com um tratorzinho e
+  embaixo as frases de importando informações, talhões etc., até a gente ter todos os dados"). Rota `/importando`
+  (`ImportandoScreen`, feature `onboarding`; sem voltar por gesto). Abre quando a ligação fica `pronto` depois de uma ação
+  da pessoa (`useAbrirImportacao` em `features/conexao`: concluir o login, escolher organizações ou "Já liberei"; nunca na
+  demonstração), que antes invalida TODAS as consultas. `useImportacaoDaFazenda` espera as consultas de verdade das telas
+  (máquinas com posição, talhões, implementos e o relatório de hoje) e cada frase vira check com o que chegou ("12
+  máquinas, 9 com posição"); etapa que falha não segura a tela. Sai sozinha 1,4 s depois de tudo chegar (o onboarding cai
+  no passo 2); depois de 60 s aparece "Entrar enquanto termina". `TratorAndando`: trator na passada, linha cheia atrás e
+  tracejada na frente. O histórico de 12 meses NÃO é esperado (vem por trás; a tela diz isso). Não visto num aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

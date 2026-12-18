@@ -73,6 +73,8 @@ export default function RootLayout() {
           <Stack.Screen name="caminho-da-maquina" />
           <Stack.Screen name="importar" />
           <Stack.Screen name="onboarding" />
+          {/* Depois de conectar a John Deere: sem voltar por gesto, sai sozinha quando os dados chegam. */}
+          <Stack.Screen name="importando" options={{ gestureEnabled: false, animation: 'fade' }} />
           <Stack.Screen name="config" />
           <Stack.Screen name="equipe" />
           <Stack.Screen name="talhoes" />
