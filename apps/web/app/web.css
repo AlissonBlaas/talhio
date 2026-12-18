@@ -2090,3 +2090,294 @@ input[type="date"] {
     transition: none;
   }
 }
+
+/* Links da política de privacidade e dos termos (tela de entrar e Config). */
+.links-legais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.links-legais a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Gestão da safra (18/12): custos, caderno do talhão, estoque e formulários. */
+.rotulo {
+  font: 600 0.8rem var(--titulo);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tinta-suave);
+}
+.gestao__topo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 18px;
+}
+.gestao__lado {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+.gestao__caderno {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.gestao__custo {
+  position: sticky;
+  top: 110px;
+}
+@media (max-width: 900px) {
+  .gestao__topo,
+  .gestao__caderno {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gestao__custo {
+    position: static;
+  }
+}
+.custos {
+  display: grid;
+  gap: 10px;
+}
+.custos__barra {
+  display: flex;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  gap: 2px;
+}
+.custos__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.custos__lista li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+}
+.custos__ponto {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.tabela__linha--elo {
+  cursor: pointer;
+}
+.tabela__nome a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+.linha-do-tempo {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.manejo {
+  position: relative;
+  padding: 0 0 16px 34px;
+}
+/* O fio liga uma bolinha à seguinte: cheio no que foi feito, tracejado no que falta. */
+.manejo::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 22px;
+  bottom: 0;
+  border-left: 3px solid var(--cor);
+}
+.manejo--planejado::before,
+.manejo--em-andamento::before {
+  border-left-style: dashed;
+}
+.manejo:last-child::before {
+  display: none;
+}
+.manejo__bolinha {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 3px solid var(--cor);
+  background: var(--cor);
+  box-sizing: border-box;
+}
+.manejo--planejado .manejo__bolinha {
+  background: var(--algodao);
+}
+.manejo--em-andamento .manejo__bolinha {
+  background: var(--milho);
+}
+.manejo--planejado .manejo__cartao {
+  border-style: dashed;
+  background: transparent;
+}
+.manejo__cartao {
+  gap: 6px;
+  padding: 16px 18px;
+}
+.manejo__cabeca {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.manejo__titulo {
+  margin: 0;
+  font-weight: 700;
+}
+.manejo__insumos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.manejo__insumos li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.manejo__andamento {
+  display: grid;
+  gap: 4px;
+}
+.manejo__andamento p,
+.manejo__cartao p {
+  margin: 0;
+}
+.manejo__destaque {
+  font: 700 1.05rem var(--titulo);
+}
+.manejo__observacao {
+  font-style: italic;
+}
+.manejo__pe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+.insumo {
+  align-content: start;
+}
+.insumo p {
+  margin: 0;
+}
+.insumo--falta {
+  border-color: var(--alerta);
+  background: var(--alerta-fundo);
+}
+.insumo__topo {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.insumo__saldo {
+  display: grid;
+  text-align: right;
+}
+.insumo__saldo strong {
+  font: 700 1.2rem var(--titulo);
+}
+.insumo__alerta {
+  color: var(--alerta);
+  font-weight: 700;
+}
+.insumo__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.formulario {
+  max-width: 860px;
+  gap: 18px;
+}
+.formulario p {
+  margin: 0;
+}
+.campo input[type="text"],
+.campo textarea,
+.insumo-do-manejo input[type="text"] {
+  font: inherit;
+  font-weight: 400;
+  color: var(--tinta);
+}
+.campo textarea {
+  padding: 12px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--borda);
+  background: var(--papel);
+  resize: vertical;
+}
+.segmentos--claro {
+  flex-wrap: wrap;
+  border-radius: 24px;
+}
+.segmentos--claro .segmento:disabled:not(.segmento--ativo) {
+  opacity: 0.4;
+  cursor: default;
+}
+.insumos-do-manejo {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.insumos-do-manejo legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.insumo-do-manejo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--borda);
+  border-radius: 18px;
+  font-weight: 400;
+}
+.insumo-do-manejo--marcado {
+  border-color: var(--folha);
+  background: var(--broto);
+}
+.insumo-do-manejo label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.insumo-do-manejo label .apoio {
+  margin-left: auto;
+}
+.insumo-do-manejo input[type="text"] {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--borda);
+  background: var(--papel);
+}
+.tela__topo > .segmentos {
+  justify-self: start;
+}
+
+/* Gestão da safra: páginas da lista de talhões. */
+.paginas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 12px;
+}

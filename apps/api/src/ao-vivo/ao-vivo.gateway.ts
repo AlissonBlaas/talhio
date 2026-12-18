@@ -55,6 +55,9 @@ export class ResumoDoCanal {
 }
 /** Perguntas à IA por minuto, por pessoa (cada uma é uma chamada paga). Igual ao limite do POST. */
 const PERGUNTAS_POR_MINUTO = 15;
+/** Silêncio máximo numa resposta antes do sinal de vida (o app desiste com 45 s): já com texto na tela, e antes dele. */
+const SILENCIO_COM_TEXTO_MS = 20_000;
+const SILENCIO_SEM_TEXTO_MS = 30_000;
 
 interface Cliente {
   socket: WebSocket;
@@ -214,10 +217,24 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
     cliente.pergunta = true;
     const inicioDaPergunta = Date.now();
     this.log.log(`Chat: pergunta recebida (${pergunta.texto.length} caracteres)`);
+    // Sinal de vida: o app desiste depois de 45 s sem nenhum quadro desta pergunta, e o modelo pode ficar calado mais que
+    // isso (consultas, contas, conferência). Vai um trecho VAZIO, que o app só usa para zerar o relógio. O app instalado
+    // até 09/12 desenha um balão vazio se ele chega antes de qualquer texto: por isso, antes do primeiro texto, só depois
+    // de 30 s de silêncio (melhor um balão vazio por instantes do que "demorou demais").
+    let ultimoQuadro = Date.now();
+    let mandouTexto = false;
+    const sinalDeVida = setInterval(() => {
+      const calado = Date.now() - ultimoQuadro;
+      if (calado < (mandouTexto ? SILENCIO_COM_TEXTO_MS : SILENCIO_SEM_TEXTO_MS)) return;
+      ultimoQuadro = Date.now();
+      this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.trecho', id, texto: '' });
+    }, 5_000);
     try {
-      const resposta = await this.assistente.responderEmFluxo({ orgId: dados.orgId, usuarioId: dados.usuarioId, papel: dados.papel }, pergunta.conversaId, pergunta.texto, (texto) =>
-        this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.trecho', id, texto }),
-      );
+      const resposta = await this.assistente.responderEmFluxo({ orgId: dados.orgId, usuarioId: dados.usuarioId, papel: dados.papel }, pergunta.conversaId, pergunta.texto, (texto) => {
+        ultimoQuadro = Date.now();
+        if (texto) mandouTexto = true;
+        this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.trecho', id, texto });
+      });
       const entregue = this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.fim', id, resposta });
       this.log.log(`Chat: respondido em ${Date.now() - inicioDaPergunta} ms${entregue === 'mesma' ? '' : entregue === 'outra' ? ' (entregue na conexão nova: a da pergunta caiu)' : ' (NÃO entregue: quem perguntou não está conectado; a resposta ficou gravada na conversa)'}`);
     } catch (erro) {
@@ -225,6 +242,7 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
       const corpo = (erro as { getResponse?: () => unknown }).getResponse?.() as { codigo?: string; mensagem?: string } | undefined;
       this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.erro', id, codigo: corpo?.codigo ?? 'ERRO', mensagem: corpo?.mensagem ?? 'O assistente não respondeu agora. Tente de novo em instantes.' });
     } finally {
+      clearInterval(sinalDeVida);
       cliente.pergunta = false;
     }
   }

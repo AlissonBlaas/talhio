@@ -9,6 +9,7 @@ import { RelatoriosEnvioService } from '../relatorios/relatorios-envio.service.j
 import { RegistrosService } from '../registros/registros.service.js';
 import { RelatoriosService } from '../relatorios/relatorios.service.js';
 import { diaLocal } from '../shared/dia.js';
+import { consultaPrevia } from './consulta-previa.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { ConversasRepository, type Dono } from './conversas.repository.js';
 import { calcular, ContaInvalida, ehConstante } from './calculo.js';
@@ -71,6 +72,44 @@ export function soOQueConfere(texto: string, conferir: (texto: string) => string
 }
 
 /**
+ * As linhas que a conferência recusa, com o número de cada uma (a partir de 1). Cada linha é conferida junto com as
+ * que já passaram antes dela (título e cabeçalho da tabela dão o contexto), como em `soOQueConfere`.
+ */
+export function linhasQueNaoConferem(texto: string, conferir: (texto: string) => string[]): { n: number; linha: string }[] {
+  const aceitas: string[] = [];
+  const ruins: { n: number; linha: string }[] = [];
+  texto.split('\n').forEach((linha, i) => {
+    if (conferir([...aceitas, linha].join('\n')).length === 0) aceitas.push(linha);
+    else ruins.push({ n: i + 1, linha });
+  });
+  return ruins;
+}
+
+/**
+ * Troca as linhas recusadas pelas que o modelo reescreveu ("3: texto novo"; "3:" sem nada tira a linha). Linha que o
+ * modelo não devolveu fica como estava (e a conferência final decide). Devolve null se a resposta não tem nenhuma linha
+ * no formato.
+ */
+export function remendar(texto: string, correcao: string, ruins: { n: number }[]): string | null {
+  const permitidas = new Set(ruins.map((r) => r.n));
+  const novas = new Map<number, string>();
+  for (const linha of correcao.split('\n')) {
+    const achado = /^\s*(\d+)\s*:\s?(.*)$/.exec(linha);
+    if (achado && permitidas.has(Number(achado[1]))) novas.set(Number(achado[1]), achado[2].trimEnd());
+  }
+  if (novas.size === 0) return null;
+  const linhas = texto.split('\n').flatMap((linha, i) => {
+    const nova = novas.get(i + 1);
+    if (nova === undefined) return [linha];
+    return nova.trim() ? [nova] : [];
+  });
+  return linhas.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Acima disso, reescrever linha a linha não compensa: vai a resposta inteira de novo. */
+const LINHAS_PARA_REMENDAR = 8;
+
+/**
  * Deixa a resposta sair para o app linha a linha, e só linha conferida. Recebe o texto como o modelo escreve; a cada
  * linha completa confere tudo que chegou até ali e solta a parte nova. Na primeira linha que não confere, fecha.
  */
@@ -95,6 +134,22 @@ class PortaDeLinhas {
       return;
     }
     this.soltar(completo);
+  }
+
+  /**
+   * O modelo pediu uma consulta e vai escrever de novo: o que veio antes era rascunho. Se nada dele chegou ao app, a
+   * porta recomeça do zero (e reabre, se o rascunho a fechou); se já saiu alguma coisa, segue como está e o texto final
+   * substitui o da tela no fim.
+   */
+  novaRodada(): void {
+    if (this.enviado > 0) return;
+    this.recebido = '';
+    this.fechada = false;
+  }
+
+  /** Já saiu algum texto para o app? */
+  get comecou(): boolean {
+    return this.enviado > 0;
   }
 
   /** Fim: `final` é o texto conferido que fica valendo. Sai o que faltava dele, se o que já saiu é o começo dele. */
@@ -218,6 +273,22 @@ export class AssistenteService {
       // (basta o número existir), e não como dado calculado.
       const anotacoes: string[] = [];
       const ferramentas: Ferramentas = { ...this.ferramentasDa(dono.orgId, agora, (resultado) => consultas.push(resultado), fazerConta, (texto) => anotacoes.push(texto)), ...this.envioDa(dono, texto, agora, (resultado) => consultas.push(resultado)) };
+      // "Como foi novembro?", "e o mês?", "e ontem?" pedem UM relatório: o servidor busca JÁ, em vez de esperar o modelo
+      // pedir (uma volta inteira ao modelo a menos). O resultado entra nas consultas (conferência) e vai ao modelo depois
+      // dos DADOS. Na dúvida (`consultaPrevia` null), o modelo escolhe a consulta, como sempre.
+      let previa = '';
+      const provavel = consultaPrevia(texto, diaLocal(agora));
+      if (provavel && ferramentas.consultarRelatorio) {
+        try {
+          const pedidoPrevio = { periodo: provavel.periodo, ...(provavel.data ? { data: provavel.data } : {}) };
+          const relatorio = await ferramentas.consultarRelatorio(pedidoPrevio);
+          previa = `\n\nCONSULTA JÁ FEITA NESTA RESPOSTA, consultar_relatorio ${JSON.stringify(pedidoPrevio)} (${provavel.rotulo}). Se a pergunta é sobre esse período, use estes números direto, sem consultar de novo:\n${JSON.stringify(relatorio)}`;
+          etapa(`consulta prévia (${provavel.rotulo})`);
+        } catch {
+          // Sem a consulta prévia, o modelo pede sozinho, como sempre.
+        }
+      }
+      const instrucoesDaResposta = instrucoes + previa;
       // As regras (sem os DADOS) e o que a pessoa escreveu: ali basta o número existir. Nos dados, ele tem que estar no lugar certo.
       const regras = instrucoes.slice(0, instrucoes.indexOf(MARCA_DOS_DADOS));
       // Pergunta de continuação não repete a máquina nem o dia: o que a conversa vinha dizendo serve de contexto.
@@ -228,21 +299,45 @@ export class AssistenteService {
       // Em fluxo, cada linha completa é conferida e sai na hora; a que não confere fecha a porta.
       const porta = aoTrecho ? new PortaDeLinhas(conferir, aoTrecho) : null;
       if (porta && this.ia.transmitir) {
-        const corte = new CortaSugestoes();
-        const bruto = await this.ia.transmitir(instrucoes, conversa, ferramentas, (t) => porta.empurrar(corte.empurrar(t)));
+        let corte = new CortaSugestoes();
+        const bruto = await this.ia.transmitir(
+          instrucoesDaResposta,
+          conversa,
+          ferramentas,
+          (t) => porta.empurrar(corte.empurrar(t)),
+          () => {
+            corte = new CortaSugestoes();
+            porta.novaRodada();
+          },
+        );
         porta.empurrar(corte.terminar());
         resposta = separarSugestoes(bruto);
       } else {
-        resposta = separarSugestoes(await this.ia.responder(instrucoes, conversa, ferramentas));
+        resposta = separarSugestoes(await this.ia.responder(instrucoesDaResposta, conversa, ferramentas));
       }
       etapa('1ª resposta');
       if (!resposta.texto) throw new Error('Resposta vazia');
       let semFonte = conferir(resposta.texto);
       if (semFonte.length > 0) {
         etapas.push(`a conferência recusou ${semFonte.length} número(s)`);
-        // Uma segunda chance, dizendo exatamente quais números não têm fonte. A primeira resposta não é mostrada nem guardada.
-        const aviso = `[Conferência automática] A resposta acima NÃO foi mostrada. Estes números não conferem com os DADOS nem com as consultas: ${semFonte.slice(0, 12).join('; ')}. Responda de novo à minha última pergunta. Consulte o que faltar e use só números que vierem dos DADOS ou das consultas, escritos como vieram (pode arredondar), cada um na frase (ou na linha da tabela) que cita a máquina e o período a que ele pertence. Número da fazenda inteira: escreva "a fazenda" ou "no total" na mesma frase. Conta só com a ferramenta calcular, nunca de cabeça. O que não tiver, diga em uma frase que não tem. Não mencione esta conferência.`;
-        const segunda = separarSugestoes(await this.ia.responder(instrucoes, [...conversa, { papel: 'assistente', texto: resposta.texto }, { papel: 'usuario', texto: aviso }], ferramentas));
+        const ruins = linhasQueNaoConferem(resposta.texto, conferir);
+        // Poucas linhas com problema: o modelo reescreve SÓ elas (uns poucos tokens, em vez da resposta inteira de novo, que
+        // custava uns 15 s). Muitas, ou nenhuma linha sozinha com culpa: a resposta inteira de novo, como antes.
+        const remendo = ruins.length > 0 && ruins.length <= LINHAS_PARA_REMENDAR;
+        // A primeira resposta não é mostrada nem guardada enquanto não conferir.
+        const aviso = remendo
+          ? `[Conferência automática] A resposta acima NÃO foi mostrada. Os números destas linhas não conferem com os DADOS nem com as consultas (${semFonte.slice(0, 12).join('; ')}):\n${ruins.map((r) => `${r.n}: ${r.linha}`).join('\n')}\nReescreva SÓ essas linhas, com números que vierem dos DADOS ou das consultas (consulte ou use calcular se precisar; conta de cabeça não vale), cada número na linha que cita a máquina e o período dele. Número da fazenda inteira: escreva "a fazenda" ou "no total" na linha. Mantenha a forma da linha (linha de tabela continua linha de tabela, com as mesmas colunas; sem dado, "—"). Responda apenas com as linhas, uma por linha, no formato "número: texto novo". Para tirar uma linha, escreva "número:" sem nada. Não escreva mais nada.`
+          : `[Conferência automática] A resposta acima NÃO foi mostrada. Estes números não conferem com os DADOS nem com as consultas: ${semFonte.slice(0, 12).join('; ')}. Responda de novo à minha última pergunta. Consulte o que faltar e use só números que vierem dos DADOS ou das consultas, escritos como vieram (pode arredondar), cada um na frase (ou na linha da tabela) que cita a máquina e o período a que ele pertence. Número da fazenda inteira: escreva "a fazenda" ou "no total" na mesma frase. Conta só com a ferramenta calcular, nunca de cabeça. O que não tiver, diga em uma frase que não tem. Não mencione esta conferência.`;
+        const pedido = [...conversa, { papel: 'assistente' as const, texto: resposta.texto }, { papel: 'usuario' as const, texto: aviso }];
+        let segunda: typeof resposta;
+        if (remendo) {
+          const correcao = await this.ia.responder(instrucoesDaResposta, pedido, ferramentas);
+          const remendado = remendar(resposta.texto, correcao, ruins);
+          etapas.push(`remendo de ${ruins.length} linha(s)${remendado === null ? ' sem nenhuma linha no formato' : ''}`);
+          segunda = { ...resposta, texto: remendado ?? '' };
+        } else {
+          segunda = separarSugestoes(await this.ia.responder(instrucoesDaResposta, pedido, ferramentas));
+        }
         etapa('2ª resposta');
         semFonte = segunda.texto ? conferir(segunda.texto) : semFonte;
         if (segunda.texto && semFonte.length === 0) resposta = segunda;
@@ -335,7 +430,7 @@ export class AssistenteService {
       consultarRelatorio: async (pedido) => {
         const lido = Pedido.safeParse(pedido);
         if (!lido.success) return { erro: 'Pedido inválido: informe periodo (dia, semana, mes ou intervalo) e, se quiser, data no formato AAAA-MM-DD, de (primeiro dia, só no intervalo) e maquinas (lista de ids).' };
-        return semDesenhos(await this.relatorios.montar(orgId, lido.data.periodo, lido.data.data, agora, lido.data.maquinas, lido.data.de));
+        return semDesenhos(await this.relatorios.montar(orgId, lido.data.periodo, lido.data.data, agora, lido.data.maquinas, lido.data.de, true));
       },
       consultarHistoricoMensal: async (pedido) => {
         const lido = PedidoDeHistorico.safeParse(pedido ?? {});
@@ -413,7 +508,7 @@ export class AssistenteService {
 
     // Três meses de cada vez: cada relatório de mês lê centenas de dias de máquina.
     const relatorios: Awaited<ReturnType<RelatoriosService['montar']>>[] = [];
-    for (let i = 0; i < lista.length; i += 3) relatorios.push(...(await Promise.all(lista.slice(i, i + 3).map((m) => this.relatorios.montar(orgId, 'mes', m.ultimoDia, agora)))));
+    for (let i = 0; i < lista.length; i += 3) relatorios.push(...(await Promise.all(lista.slice(i, i + 3).map((m) => this.relatorios.montar(orgId, 'mes', m.ultimoDia, agora, undefined, undefined, true)))));
     const doMotor = new Map<string, ConsumoDoMes[]>();
     for (const linha of await this.consumo.porMes(orgId, desde).catch(() => [] as ConsumoDoMes[])) doMotor.set(linha.mes, [...(doMotor.get(linha.mes) ?? []), linha]);
     const somaDoMotor = (linhas: ConsumoDoMes[], campo: 'litrosTrabalhando' | 'litrosOcioso' | 'litrosTransporte' | 'horasTrabalhando' | 'horasOcioso' | 'horasTransporte') => casas(linhas.reduce((soma, l) => soma + l[campo], 0));

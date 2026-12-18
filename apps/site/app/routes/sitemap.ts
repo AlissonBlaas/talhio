@@ -1,6 +1,6 @@
 import { site } from "../site";
 
-const PAGINAS = ["/"];
+const PAGINAS = ["/", "/privacidade", "/termos"];
 
 export function loader() {
   const base = site.url ?? "";

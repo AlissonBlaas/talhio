@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LinksLegais } from '@/features/legal';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
@@ -113,6 +114,7 @@ export function ConviteScreen() {
             <Pressable accessibilityRole="button" disabled={c.aceitando} onPress={c.trocarCodigo} style={styles.outro}>
               <Text style={styles.outroTexto}>Usar outro código</Text>
             </Pressable>
+            <LinksLegais aviso="Ao entrar na fazenda, você concorda com:" />
           </>
         )}
       </ScrollView>

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSair } from '@/features/auth';
 import { PrecoDoDiesel, ResumoSemanal } from '@/features/ajustes';
 import { PassoConexao, useConexaoDeere, useMudarConexao } from '@/features/conexao';
+import { LinksLegais } from '@/features/legal';
 import { PassoWhatsapp } from '@/features/whatsapp';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
@@ -63,6 +64,9 @@ export function ConfigScreen() {
                 <Text style={styles.perigoTexto}>{desconectando ? 'Desconectando…' : 'Desconectar a John Deere'}</Text>
               </Pressable>
             ) : null}
+            <Text style={styles.passosApoio}>
+              O Talhio é compatível com o John Deere Operations Center. É um produto independente, sem patrocínio nem endosso da Deere & Company.
+            </Text>
           </Secao>
 
           {admin ? (
@@ -81,6 +85,8 @@ export function ConfigScreen() {
             <Icone nome="sair" cor={cores.mata} tamanho={20} />
             <Text style={styles.sairTexto}>Sair da conta</Text>
           </Pressable>
+
+          <LinksLegais aviso="Para pedir uma cópia ou a exclusão dos seus dados, escreva para suporte@talhio.com.br." />
         </View>
       </ScrollView>
     </View>
