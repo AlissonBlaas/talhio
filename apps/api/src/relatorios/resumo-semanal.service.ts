@@ -1,10 +1,11 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
 import { CONFIG, type Config } from '../core/config.js';
 import { DemonstracaoService } from '../demonstracao/demonstracao.service.js';
 import { WhatsappService } from '../whatsapp/whatsapp.service.js';
 import { somarDias } from './periodos.js';
 import { gerarPdfDoRelatorio, nomeDoArquivoPdf } from './relatorio-pdf.js';
+import { RelatoriosEnvioService } from './relatorios-envio.service.js';
 import { RelatoriosService } from './relatorios.service.js';
 import { textoDoRelatorioParaWhatsapp } from './texto-whatsapp.js';
 
@@ -40,6 +41,7 @@ export class ResumoSemanalService implements OnApplicationBootstrap, OnApplicati
     @Inject(WhatsappService) private readonly whatsapp: WhatsappService,
     @Inject(AjustesRepository) private readonly ajustes: AjustesRepository,
     @Inject(DemonstracaoService) private readonly demonstracao: DemonstracaoService,
+    @Optional() @Inject(RelatoriosEnvioService) private readonly envio?: RelatoriosEnvioService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -89,6 +91,7 @@ export class ResumoSemanalService implements OnApplicationBootstrap, OnApplicati
     const arquivo = await gerarPdfDoRelatorio(relatorio);
     await this.whatsapp.notificarGrupo(orgId, `${textoDoRelatorioParaWhatsapp(relatorio)}\n\n${RODAPE}`, { arquivo, nome: nomeDoArquivoPdf(relatorio), tipo: 'application/pdf' });
     await this.ajustes.marcarResumoSemanal(orgId, segunda);
+    await this.envio?.enviarInsumos(orgId, relatorio);
     this.log.log(`Resumo semanal enviado: fazenda ${orgId}, semana até ${somarDias(segunda, -1)}`);
     return true;
   }

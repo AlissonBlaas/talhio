@@ -6,5 +6,5 @@ import { GestaoController } from './gestao.controller.js';
 import { GestaoRepository } from './gestao.repository.js';
 import { GestaoService } from './gestao.service.js';
 
-@Module({ imports: [TalhoesModule, AjustesModule], controllers: [GestaoController], providers: [GestaoService, GestaoRepository, PlanosRepository] })
+@Module({ imports: [TalhoesModule, AjustesModule], controllers: [GestaoController], providers: [GestaoService, GestaoRepository, PlanosRepository], exports: [GestaoService] })
 export class GestaoModule {}

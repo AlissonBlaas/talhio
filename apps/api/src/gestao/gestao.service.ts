@@ -23,6 +23,7 @@ import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repos
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { PlanosRepository, type PlanoGravado } from '../planos/planos.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
+import { textoDosInsumosParaWhatsapp } from './texto-insumos.js';
 import { GestaoRepository, nomeDeBusca, type GrupoDoEstoque, type InsumoGuardado, type ManejoGuardado } from './gestao.repository.js';
 
 const DIA_MS = 86_400_000;
@@ -284,6 +285,11 @@ export class GestaoService {
   async estoque(orgId: string, agora = Date.now()): Promise<InsumoDoEstoque[]> {
     const { insumos, compras, montados, talhoes, precos } = await this.montar(orgId, agora);
     return estoqueDe(insumos, compras, montados, talhoes, precos);
+  }
+
+  /** O estoque em texto para o grupo do WhatsApp (vai depois do relatório); nulo sem insumo com compra. */
+  async textoParaWhatsapp(orgId: string, inicio: string, fim: string, agora = Date.now()): Promise<string | null> {
+    return textoDosInsumosParaWhatsapp(await this.estoque(orgId, agora), inicio, fim);
   }
 
   /** O que as máquinas cobriram no talhão num dia (só passada com largura), para o "Lançar manejo" já vir preenchido. */

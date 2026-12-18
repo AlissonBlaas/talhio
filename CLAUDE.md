@@ -1149,7 +1149,10 @@ Backend (`apps/api/src`)
   custo da safra (não do talhão) com os litros do monitor desde o início da safra x preço da Config. App:
   `features/gestao` (rotas `/gestao`, `/gestao/[id]`, `/gestao/estoque`, `/gestao/lancar?talhaoId=&planoId=`,
   `/gestao/compra?insumoId=`), entrada pelo menu da conta; "Lançar manejo" já vem com a área que as máquinas cobriram
-  no dia. FALTA: aviso de falta por push/WhatsApp (perguntado, sem resposta), web, IA. Não visto num aparelho.
+  no dia. Relatório enviado ao grupo do WhatsApp (botão, IA e resumo semanal) leva logo depois uma mensagem
+  "📦 Insumos" (`gestao/texto-insumos.ts`, `RelatoriosEnvioService.enviarInsumos`): só insumos com compra, usado no
+  período ("≈" se estimado), saldo, o que os planos ainda vão usar e quanto falta; não vai em relatório de só algumas
+  máquinas; falha nela não desfaz o relatório. FALTA: aviso de falta sozinho por push, web, IA. Não visto num aparelho.
 - Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
   (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,
   `routes/termos.tsx`, moldura `componentes/PaginaLegal.tsx` com a data da versão e o responsável: o EI do CNPJ
