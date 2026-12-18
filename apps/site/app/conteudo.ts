@@ -6,7 +6,7 @@
  * isso vão numerados. O que cada passo cita tem de existir no aplicativo.
  */
 export const recursos = [
-  { titulo: "Lemos a telemetria das máquinas", texto: "Posição, horas de motor e diesel de cada máquina John Deere, direto da conta da fazenda. Você vê tudo no mapa e recebe aviso quando uma máquina para ou fica sem sinal." },
+  { titulo: "Lemos a telemetria das máquinas", texto: "Posição, horas de motor e diesel de cada máquina, direto da conta da fazenda no John Deere Operations Center. Você vê tudo no mapa e recebe aviso quando uma máquina para ou fica sem sinal." },
   { titulo: "Criamos os talhões", texto: "Importamos do monitor, de um KML, de um Shapefile ou do CAD. Ou você desenha no mapa, com o canto encaixando no talhão vizinho e a medida de cada lado." },
   { titulo: "Calculamos o trabalho", texto: "Cruzando o caminho de cada máquina com os talhões, saem os hectares, as horas, o diesel e o tempo parado: por máquina, por operador, por turno e por talhão." },
   { titulo: "Montamos a escala e enviamos o plano ao trator", texto: "Você define quem opera cada máquina. O talhão, a linha e o plano chegam no monitor. O operador não precisa fazer curso: é só trabalhar." },
@@ -82,14 +82,14 @@ export const conversa = [
 ] as const;
 
 export const passos = [
-  { titulo: "Conecte a John Deere", texto: "A fazenda autoriza o acesso na página da própria John Deere. As máquinas e os talhões aparecem no Talhio em seguida." },
+  { titulo: "Conecte a conta da fazenda", texto: "A fazenda autoriza o acesso na página de login da John Deere. As máquinas e os talhões aparecem no Talhio em seguida." },
   { titulo: "Monte o plano e a escala", texto: "Diga o que vai ser feito no talhão e escolha o operador de cada máquina, por turno." },
   { titulo: "Avise a equipe", texto: "A escala vai para o grupo do WhatsApp da fazenda. O operador não instala nada." },
   { titulo: "Acompanhe e feche o dia", texto: "Veja o serviço avançar no mapa, pergunte à IA o que quiser saber e receba o relatório pronto." },
 ] as const;
 
 export const integracao = [
-  { estado: "Pronto", titulo: "Conexão com o Operations Center", texto: "Máquinas, posição, horas e talhões direto da conta da fazenda, com a autorização dela." },
+  { estado: "Pronto", titulo: "Conexão com a conta da fazenda", texto: "Máquinas, posição, horas e talhões direto da conta da fazenda, com a autorização dela." },
   { estado: "Pronto", titulo: "Talhões e linhas por arquivo", texto: "Importe a pasta do monitor Geração 4 (4200, 4240, 4600 e 4640), um KML ou KMZ, um Shapefile ou o DXF do CAD." },
   { estado: "Em teste", titulo: "Do Talhio para o monitor", texto: "O talhão, a linha e o plano de trabalho criados no Talhio vão para o Operations Center da fazenda. O envio do plano está em teste com as primeiras fazendas." },
 ] as const;
@@ -99,7 +99,7 @@ export const perguntas = [
   { pergunta: "Como a escala e o relatório chegam no WhatsApp?", resposta: "Você conecta o WhatsApp da fazenda uma vez e escolhe o grupo da equipe. Depois, ao tocar em enviar, a escala ou o relatório chega no grupo. Nada é enviado sem você mandar." },
   { pergunta: "A IA pode inventar um número?", resposta: "Os números (hectares, horas, paradas) são calculados pelo sistema a partir dos dados das máquinas; a IA só escreve a resposta com eles. Como toda IA, ela pode se enganar ao escrever, então o relatório é sempre a referência." },
   { pergunta: "O que a IA sabe sobre a minha fazenda?", resposta: "O que está no Talhio: máquinas, talhões, escala, andamento, os relatórios e o que a equipe anotou nos registros de campo. Ela também explica como usar o aplicativo. Cada usuário só vê as próprias conversas, e os dados de uma fazenda não aparecem para outra." },
-  { pergunta: "O Talhio funciona com quais marcas de máquina?", resposta: "Por enquanto, só John Deere. Começamos por uma marca para fazer bem feito; outras entram depois." },
+  { pergunta: "O Talhio funciona com quais marcas de máquina?", resposta: "Por enquanto, as máquinas conectadas ao John Deere Operations Center. Começamos por uma plataforma para fazer bem feito; outras entram depois." },
   { pergunta: "Preciso trocar o monitor ou instalar algum aparelho na máquina?", resposta: "Não. O Talhio usa o que a máquina já envia para o John Deere Operations Center e os arquivos do próprio monitor." },
   { pergunta: "O Talhio fica com a minha senha da John Deere?", resposta: "Não. A fazenda autoriza o acesso na página da própria John Deere e pode cancelar essa autorização quando quiser. O Talhio nunca vê a senha." },
   { pergunta: "E quando a máquina fica sem sinal no campo?", resposta: "Ela aparece como “sem sinal” no mapa e no relatório, com o horário do último dado. As informações entram quando a máquina volta a se conectar." },

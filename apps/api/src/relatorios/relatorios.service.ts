@@ -84,7 +84,11 @@ export class RelatoriosService {
   private readonly recentes = new Map<string, { ate: number; relatorio: Promise<Relatorio> }>();
 
   /** `maquinaIds`: só essas máquinas entram na conta (totais, comparação, gráficos e resumo); sem ele, a fazenda inteira. */
-  montar(orgId: string, periodo: Periodo, data?: string, agora = new Date(), maquinaIds?: string[], de?: string): Promise<Relatorio> {
+  /**
+   * `leve`: sem os desenhos dos talhões (contorno e miniatura), que só a tela e o PDF usam. Todo número sai igual; é o
+   * que a IA pede, para o período longo não esperar uma conta que ela joga fora.
+   */
+  montar(orgId: string, periodo: Periodo, data?: string, agora = new Date(), maquinaIds?: string[], de?: string, leve = false): Promise<Relatorio> {
     if (periodo === 'intervalo') {
       const fim = data ?? diaLocal(agora);
       if (!de) throw new BadRequestException({ codigo: 'PERIODO_SEM_INICIO', mensagem: 'Informe o primeiro dia do período.' });
@@ -92,11 +96,11 @@ export class RelatoriosService {
       if (diasEntre(de, fim).length > DIAS_MAXIMOS_DO_INTERVALO) throw new BadRequestException({ codigo: 'PERIODO_LONGO_DEMAIS', mensagem: `O período pode ter até ${DIAS_MAXIMOS_DO_INTERVALO} dias.` });
     }
     // A versão dos ajustes entra na chave: mudar o preço do diesel refaz o relatório na hora, sem esperar os 10 s.
-    const chave = `${orgId}|${periodo}|${de ?? ''}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}|${this.ajustes?.versao(orgId) ?? 0}`;
+    const chave = `${orgId}|${periodo}|${de ?? ''}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}|${this.ajustes?.versao(orgId) ?? 0}|${leve ? 'leve' : ''}`;
     const guardado = this.recentes.get(chave);
     if (guardado && guardado.ate > Date.now()) return guardado.relatorio;
     for (const [k, v] of this.recentes) if (v.ate <= Date.now()) this.recentes.delete(k);
-    const relatorio = this.calcular(orgId, periodo, data, agora, maquinaIds, de).catch((e) => {
+    const relatorio = this.calcular(orgId, periodo, data, agora, maquinaIds, de, leve).catch((e) => {
       this.recentes.delete(chave);
       throw e;
     });
@@ -104,7 +108,7 @@ export class RelatoriosService {
     return relatorio;
   }
 
-  private async calcular(orgId: string, periodo: Periodo, data: string | undefined, agora: Date, maquinaIds?: string[], de?: string): Promise<Relatorio> {
+  private async calcular(orgId: string, periodo: Periodo, data: string | undefined, agora: Date, maquinaIds?: string[], de?: string, leve = false): Promise<Relatorio> {
     const hoje = diaLocal(agora);
     const { atuais, anteriores, emAndamento } = intervalosDo(periodo, data ?? hoje, hoje, de);
     // Quanto cada parte demora, para o log dizer onde o relatório gasta o tempo (o Alisson: "tem que ser rápido").
@@ -244,7 +248,7 @@ export class RelatoriosService {
         const doRelatorio = new Set(maquinas.map((m) => m.id));
         const planosRecentes = (await this.planos.comecadosEntre(orgId, somarDias(fim, -PLANO_QUE_IMPORTA_DIAS), fim)).filter((p) => p.maquinaIds.some((id) => doRelatorio.has(id)));
         const desde = planosRecentes.reduce((menor, p) => (p.dataInicio < menor ? p.dataInicio : menor), inicio);
-        const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim, undefined, true).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
+        const [coberturas, talhoes] = await Promise.all([this.provedor.coberturaNoPeriodo(orgId, desde, fim, undefined, !leve).catch(() => []), this.provedor.listarTalhoes(orgId).catch(() => [])]);
         // O rastro (talhão sem largura de implemento) só entra no DESENHO dos talhões trabalhados; área e planos somam só o que tem largura.
         coberturasDoPeriodo = coberturas.filter((c) => doRelatorio.has(c.maquinaId) && c.dia >= inicio);
         const doFiltro = coberturas.filter((c) => doRelatorio.has(c.maquinaId) && temArea(c));
@@ -359,7 +363,7 @@ export class RelatoriosService {
           if (!talhao || talhao.contorno.length < 3) return [];
           const doTalhao = coberturasDoPeriodo.filter((c) => c.talhaoId === talhaoId).sort((a, b) => a.dia.localeCompare(b.dia));
           // O desenho mostra por onde passaram (rastro incluído); a área só existe com largura conhecida.
-          const desenho = unirCoberturas(doTalhao);
+          const desenho = leve ? null : unirCoberturas(doTalhao);
           const uniao = unirCoberturas(doTalhao.filter(temArea));
           const mini = desenho ? miniaturaDaCobertura(desenho) : null;
           // No máximo 80 pontos no contorno: é um desenho pequeno.

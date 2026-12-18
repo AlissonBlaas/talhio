@@ -4,5 +4,5 @@ export default {
   // O site é gerado como HTML pronto na hora do build (melhor para o Google e para abrir rápido
   // no 4G) e publicado como arquivos estáticos: não precisa de servidor Node.
   ssr: false,
-  prerender: ["/", "/sitemap.xml", "/robots.txt"],
+  prerender: ["/", "/privacidade", "/termos", "/sitemap.xml", "/robots.txt"],
 } satisfies Config;

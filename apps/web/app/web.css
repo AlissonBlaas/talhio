@@ -2090,3 +2090,16 @@ input[type="date"] {
     transition: none;
   }
 }
+
+/* Links da política de privacidade e dos termos (tela de entrar e Config). */
+.links-legais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.links-legais a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

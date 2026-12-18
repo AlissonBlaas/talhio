@@ -45,7 +45,8 @@ export interface ModeloIa {
   /** Responde à conversa seguindo as instruções. Só texto. As ferramentas, se houver, deixam o modelo buscar mais dados. */
   responder(instrucoes: string, conversa: Mensagem[], ferramentas?: Ferramentas): Promise<string>;
   /** Como `responder`, mas entrega cada pedaço do texto assim que o modelo o escreve. Devolve o texto inteiro. */
-  transmitir?(instrucoes: string, conversa: Mensagem[], ferramentas: Ferramentas | undefined, aoTrecho: (texto: string) => void): Promise<string>;
+  /** `aoNovaRodada`: o modelo vai escrever de novo depois de uma consulta; o texto que veio antes era rascunho. */
+  transmitir?(instrucoes: string, conversa: Mensagem[], ferramentas: Ferramentas | undefined, aoTrecho: (texto: string) => void, aoNovaRodada?: () => void): Promise<string>;
 }
 
 const FERRAMENTA_RELATORIO = {
@@ -207,7 +208,9 @@ const LIMITE_DE_SAIDA = 6000;
 export function blocosDasInstrucoes(instrucoes: string): Anthropic.TextBlockParam[] {
   const corte = instrucoes.lastIndexOf(`\n\n${MARCA_DO_MOMENTO}`);
   const partes = corte > 0 ? [instrucoes.slice(0, corte), instrucoes.slice(corte + 2)] : [instrucoes];
-  return partes.map((text) => ({ type: 'text' as const, text, cache_control: { type: 'ephemeral' as const } }));
+  // O fixo vale por 1 h: é igual para toda fazenda e toda pergunta, e com 5 min a primeira pergunta depois de uma pausa
+  // regravava tudo (mais lenta). O do momento muda a cada pergunta: 5 min bastam.
+  return partes.map((text, i) => ({ type: 'text' as const, text, cache_control: partes.length > 1 && i === 0 ? { type: 'ephemeral' as const, ttl: '1h' as const } : { type: 'ephemeral' as const } }));
 }
 
 /** Claude, pela API da Anthropic. A chave fica só no servidor (apps/api/.env). */
@@ -227,12 +230,12 @@ export class IaAnthropic implements ModeloIa {
     return this.executar(instrucoes, conversa, ferramentas);
   }
 
-  transmitir(instrucoes: string, conversa: Mensagem[], ferramentas: Ferramentas | undefined, aoTrecho: (texto: string) => void): Promise<string> {
-    return this.executar(instrucoes, conversa, ferramentas, aoTrecho);
+  transmitir(instrucoes: string, conversa: Mensagem[], ferramentas: Ferramentas | undefined, aoTrecho: (texto: string) => void, aoNovaRodada?: () => void): Promise<string> {
+    return this.executar(instrucoes, conversa, ferramentas, aoTrecho, aoNovaRodada);
   }
 
   /** Com `aoTrecho` cada pedaço da resposta sai na hora; sem ele, o texto é entregue inteiro no fim. */
-  private async executar(instrucoes: string, conversa: Mensagem[], ferramentas?: Ferramentas, aoTrecho?: (texto: string) => void): Promise<string> {
+  private async executar(instrucoes: string, conversa: Mensagem[], ferramentas?: Ferramentas, aoTrecho?: (texto: string) => void, aoNovaRodada?: () => void): Promise<string> {
     const etapas: string[] = [];
     const inicio = Date.now();
     try {
@@ -295,9 +298,14 @@ export class IaAnthropic implements ModeloIa {
         const ultimo = resultados[resultados.length - 1];
         if (ultimo) ultimo.cache_control = { type: 'ephemeral' };
         mensagens.push({ role: 'assistant', content: resposta.content }, { role: 'user', content: resultados });
+        aoNovaRodada?.();
         resposta = await pedir();
       }
-      const final = aoTrecho ? texto.trim() : resposta.content.map((bloco) => (bloco.type === 'text' ? bloco.text : '')).join('').trim();
+      // Vale só o texto da ÚLTIMA rodada. O que o modelo escreveu antes de pedir uma consulta ou uma conta é rascunho
+      // (muitas vezes com conta de cabeça): somado à resposta, fazia a conferência recusar números e pedir outra resposta
+      // inteira (9/12: 51 s numa pergunta sobre novembro).
+      const final = resposta.content.map((bloco) => (bloco.type === 'text' ? bloco.text : '')).join('').trim();
+      if (texto.trim().length > final.length) etapas.push(`rascunho antes das consultas descartado (${texto.trim().length - final.length} caracteres)`);
       this.log.log(`resposta em ${Date.now() - inicio} ms: ${etapas.join('; ')}`);
       if (!final || resposta.stop_reason === 'max_tokens') {
         // Resposta pela metade não vai para o usuário: melhor pedir de novo do que mostrar texto cortado.
