@@ -33,7 +33,8 @@ export function useFormularioDoManejo(talhaoId: string, inicial?: Manejo) {
   const [produtividade, setProdutividade] = useState(texto(corrigindo?.produtividadeScHa));
   const [umidade, setUmidade] = useState(texto(corrigindo?.umidadePct));
   const { medida, medindo } = useAreaFeita(talhaoId, tipo, dia);
-  const medidaHa = medida?.areaHa ?? null;
+  // Sem máquina com sinal no dia, vem a área do talhão inteiro (o caso comum do serviço à mão); a pessoa corrige se foi parte.
+  const medidaHa = medida ? (medida.areaHa ?? medida.areaDoTalhaoHa) : null;
   const area = areaDigitada ?? (medidaHa !== null ? medidaHa.toLocaleString('pt-BR') : '');
   // A dose do formulário é na unidade do estoque (semente: sementes/ha). Do plano vem convertida; sem conversão, vazia.
   const [doses, setDoses] = useState<Record<string, string>>(() =>

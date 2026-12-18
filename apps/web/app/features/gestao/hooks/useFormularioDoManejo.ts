@@ -31,7 +31,8 @@ export function useFormularioDoManejo(talhaoId: string, inicial?: Manejo) {
   );
   const [observacao, setObservacao] = useState(corrigindo?.observacao ?? "");
   const { medida, medindo } = useAreaFeita(talhaoId, dia, tipo !== "observacao");
-  const medidaHa = medida?.areaHa ?? null;
+  // Sem máquina com sinal no dia, vem a área do talhão inteiro (o caso comum do serviço à mão); a pessoa corrige se foi parte.
+  const medidaHa = medida ? (medida.areaHa ?? medida.areaDoTalhaoHa) : null;
   const area = areaDigitada ?? (medidaHa !== null ? medidaHa.toLocaleString("pt-BR") : "");
 
   const grupos = GRUPOS_DO_MANEJO[tipo];
