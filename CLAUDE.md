@@ -1150,6 +1150,25 @@ Backend (`apps/api/src`)
   `features/gestao` (rotas `/gestao`, `/gestao/[id]`, `/gestao/estoque`, `/gestao/lancar?talhaoId=&planoId=`,
   `/gestao/compra?insumoId=`), entrada pelo menu da conta; "Lançar manejo" já vem com a área que as máquinas cobriram
   no dia. FALTA: aviso de falta por push/WhatsApp (perguntado, sem resposta), web, IA. Não visto num aparelho.
+- Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
+  (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,
+  `routes/termos.tsx`, moldura `componentes/PaginaLegal.tsx` com a data da versão e o responsável: o EI do CNPJ
+  34.563.971/0001-61), no prerender, no sitemap e no rodapé. O texto só afirma o que o código faz: o que é lido e escrito
+  na John Deere, cada tabela que guarda dado de pessoa, fornecedores (AWS São Paulo, Anthropic sem treino, WhatsApp pelo
+  Baileys, Expo/Apple/Google para push, Esri para a foto de satélite), fotos no S3, localização que só sai do aparelho
+  ao salvar registro ou canto, voz pelo reconhecimento do SISTEMA do celular (o app não pede `requiresOnDeviceRecognition`:
+  Apple/Google podem processar nos servidores deles; o áudio não vem ao Talhio), sem exclusão automática (os dados
+  ficam enquanto a fazenda usar; cópias do banco somem em até 37 dias), pedido de exclusão por e-mail. Mudou coleta,
+  guarda ou fornecedor: atualizar a política e `ATUALIZADO_EM`. App: `features/legal` (`LinksLegais`) no login,
+  cadastro, convite e Config; web: `features/legal` na tela de entrar e na Config. (2) Plano de incidentes em
+  `docs/RESPOSTA-A-INCIDENTES.md` (John Deere em até 24 h por apidevsupport@johndeere.com, chamado 4734914). (3) Marca
+  (cláusula 6.2): o site só se refere à John Deere como "compatível com o John Deere Operations Center" e em texto
+  corrido, sem logo; o menu diz "Compatibilidade"; o rodapé diz que não é feito, patrocinado nem endossado pela Deere.
+  O vídeo da abertura (`1-soja`, pulverizador verde e amarelo que lembra máquina John Deere) foi tirado e VOLTOU no
+  mesmo dia por decisão do Alisson ("vamos manter o pulverizador"), sabendo do risco com a cláusula 6.2. Sem vídeo, o
+  fundo de fileiras agora é claro (a marca da abertura é escura). App e web: a Config diz o mesmo. FALTA:
+  `public/og.png` ainda diz "Máquinas John Deere" e o lema antigo; a ficha das lojas (texto e capturas) não está no
+  repositório e precisa da mesma revisão. Segurança conferida na produção em 14/12 (só leitura): ver a memória do projeto.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

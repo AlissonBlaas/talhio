@@ -26,7 +26,8 @@ function perguntarPeloCanal(pergunta: Pergunta, aoTrecho: (texto: string) => voi
       if (q.tipo === 'chat.trecho') {
         clearTimeout(relogio);
         relogio = setTimeout(() => limpar(() => falhou(new ApiErro(0, 'SEM_RESPOSTA', 'O assistente parou de responder. Tente de novo.'))), 45_000);
-        aoTrecho(q.texto);
+        // Trecho vazio é o sinal de vida do servidor (resposta demorada): só zera o relógio.
+        if (q.texto) aoTrecho(q.texto);
       } else if (q.tipo === 'chat.fim') limpar(() => ok(q.resposta));
       else if (q.tipo === 'chat.erro') limpar(() => falhou(new ApiErro(0, q.codigo, q.mensagem)));
     });
