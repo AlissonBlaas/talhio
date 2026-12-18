@@ -10,7 +10,7 @@ import { Opcoes } from '@/shared/components/Opcoes';
 import { diaIso } from '@/shared/lib/calendario';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
-import { useCadernoDoTalhao, useEstoque, useLancarManejo } from '../hooks/useGestao';
+import { useCadernoDoTalhao, useEditarManejo, useEstoque, useLancarManejo } from '../hooks/useGestao';
 import { useFormularioDoManejo } from '../hooks/useFormularioDoManejo';
 import { AjudaDaArea } from '../components/AjudaDaArea';
 import { quantidade } from '../textos';
@@ -18,14 +18,20 @@ import { quantidade } from '../textos';
 const TIPOS = TipoDeManejoSchema.options.map((valor) => ({ valor, rotulo: NOME_DO_MANEJO[valor] }));
 
 /**
- * Lançar à mão o que nenhum plano trouxe (distribuidor sem monitor, serviço terceirizado, anotação), ou CONFIRMAR um
- * plano no talhão (`?planoId=`): os números lançados passam a valer no lugar da estimativa.
+ * Lançar à mão o que nenhum plano trouxe (distribuidor sem monitor, serviço terceirizado, anotação), CONFIRMAR um
+ * plano no talhão (`?planoId=`: os números lançados passam a valer no lugar da estimativa) ou CORRIGIR um lançamento
+ * ou uma confirmação (`?manejoId=`).
  */
 export function LancarManejoScreen() {
-  const { talhaoId, planoId } = useLocalSearchParams<{ talhaoId: string; planoId?: string }>();
+  const { talhaoId, planoId, manejoId } = useLocalSearchParams<{ talhaoId: string; planoId?: string; manejoId?: string }>();
   const { caderno, carregando, erro, atualizar } = useCadernoDoTalhao(talhaoId ?? '');
   const talhao = caderno?.talhao;
-  const plano = planoId ? caderno?.manejos.find((m) => m.origem === 'plano' && m.planoId === planoId) : undefined;
+  const plano = manejoId
+    ? caderno?.manejos.find((m) => m.origem === 'manual' && m.id === manejoId)
+    : planoId
+      ? caderno?.manejos.find((m) => m.origem === 'plano' && m.planoId === planoId)
+      : undefined;
+  const procurado = !!(planoId || manejoId);
   return (
     <KeyboardAvoidingView style={styles.tela} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {carregando ? (
@@ -33,39 +39,46 @@ export function LancarManejoScreen() {
           <CabecalhoTela voltar titulo="Lançar manejo" />
           <Carregando />
         </View>
-      ) : erro || !talhao || (planoId && !plano) ? (
+      ) : erro || !talhao || (procurado && !plano) ? (
         <View style={styles.corpo}>
           <CabecalhoTela voltar titulo="Lançar manejo" />
-          <ErroComTentarDeNovo mensagem={planoId && talhao ? 'Este plano já foi confirmado ou não é deste talhão.' : 'Não consegui abrir este talhão.'} aoTentar={atualizar} />
+          <ErroComTentarDeNovo mensagem={manejoId && talhao ? 'Este lançamento não existe mais.' : planoId && talhao ? 'Este plano já foi confirmado ou não é deste talhão.' : 'Não consegui abrir este talhão.'} aoTentar={atualizar} />
         </View>
       ) : (
-        <Formulario talhao={talhao} plano={plano} />
+        <Formulario key={plano?.id ?? 'novo'} talhao={talhao} plano={plano} />
       )}
     </KeyboardAvoidingView>
   );
 }
 
-function Formulario({ talhao, plano }: { talhao: TalhaoDaSafra; plano?: Manejo }) {
+function Formulario({ talhao, plano: inicial }: { talhao: TalhaoDaSafra; plano?: Manejo }) {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const { insumos } = useEstoque();
-  const form = useFormularioDoManejo(talhao.id, plano);
-  const { lancar, salvando } = useLancarManejo();
+  const form = useFormularioDoManejo(talhao.id, inicial);
+  const { lancar, salvando: lancando } = useLancarManejo();
+  const editar = useEditarManejo();
+  const salvando = lancando || editar.salvando;
+  // Só na confirmação: o manejo do plano (na correção, `inicial` é o lançamento).
+  const plano = form.confirmando ? inicial : undefined;
   const disponiveis = insumos.filter((i) => form.grupos.includes(i.grupo) || i.id in form.doses);
+  // Dose do plano que não converte para a unidade do estoque (ex.: adubo em sacos sem o peso do saco).
+  const semConversao = plano?.insumos.filter((i) => i.insumoId && i.doseNoEstoque === null && i.dose !== null) ?? [];
 
-  const salvar = () =>
-    lancar(form.montar(), {
-      onSuccess: () => router.back(),
-      onError: (falha) => Alert.alert('Não consegui lançar', falha.message),
-    });
+  const salvar = () => {
+    const opcoes = { onSuccess: () => router.back(), onError: (falha: Error) => Alert.alert(form.corrigindo ? 'Não consegui corrigir' : 'Não consegui lançar', falha.message) };
+    if (form.corrigindo && inicial) editar.fazer({ id: inicial.id, novo: form.montar() }, opcoes);
+    else lancar(form.montar(), opcoes);
+  };
 
   return (
     <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      <CabecalhoTela voltar titulo={plano ? 'Confirmar o que foi feito' : 'Lançar manejo'} subtitulo={`${talhao.nome} · ${talhao.areaHa.toLocaleString('pt-BR')} ha`} />
+      <CabecalhoTela voltar titulo={plano ? 'Confirmar o que foi feito' : form.corrigindo ? 'Corrigir lançamento' : 'Lançar manejo'} subtitulo={`${talhao.nome} · ${talhao.areaHa.toLocaleString('pt-BR')} ha`} />
       <View style={styles.corpo}>
         {plano ? (
           <Text style={styles.ajuda}>
             {plano.titulo}: confira a área e a dose de verdade. Ao salvar, estes números entram no estoque e no custo no lugar da estimativa do plano.
+            {semConversao.length ? ` A dose do plano de ${semConversao.map((i) => i.nome).join(', ')} está em ${semConversao[0]!.unidadeDose} e o estoque em ${semConversao[0]!.unidade}: digite a dose em ${semConversao[0]!.unidade} por hectare.` : ''}
           </Text>
         ) : (
           <>
@@ -149,7 +162,7 @@ function Formulario({ talhao, plano }: { talhao: TalhaoDaSafra; plano?: Manejo }
         />
 
         <Pressable accessibilityRole="button" disabled={!form.pronto || salvando} onPress={salvar} style={[styles.principal, (!form.pronto || salvando) && styles.desligado]}>
-          <Text style={[styles.principalTexto, (!form.pronto || salvando) && styles.desligadoTexto]}>{salvando ? 'Salvando…' : plano ? 'Confirmar no caderno' : 'Salvar no caderno'}</Text>
+          <Text style={[styles.principalTexto, (!form.pronto || salvando) && styles.desligadoTexto]}>{salvando ? 'Salvando…' : plano ? 'Confirmar no caderno' : form.corrigindo ? 'Salvar correção' : 'Salvar no caderno'}</Text>
         </Pressable>
       </View>
     </ScrollView>

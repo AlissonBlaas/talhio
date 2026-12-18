@@ -72,6 +72,7 @@ export function CadernoDoTalhaoScreen() {
                     key={m.id}
                     manejo={m}
                     aoConfirmar={admin && m.origem === "plano" && m.situacao !== "planejado" && m.planoId ? () => navegar(`${lancar}?planoId=${encodeURIComponent(m.planoId!)}`) : undefined}
+                    aoCorrigir={admin && m.origem === "manual" ? () => navegar(`${lancar}?manejoId=${encodeURIComponent(m.id)}`) : undefined}
                     aoApagar={admin && m.origem === "manual" ? () => setApagando(m) : undefined}
                   />
                 ))}
@@ -81,7 +82,7 @@ export function CadernoDoTalhaoScreen() {
         </div>
       )}
       <Dialogo aberto={!!apagando} titulo="Apagar este lançamento?" aoFechar={() => setApagando(null)}>
-        <p>{apagando?.titulo}. O que ele tirou do estoque volta, e o custo sai do talhão.</p>
+        <p>{apagando?.titulo}. O que ele tirou do estoque volta, e o custo sai do talhão. Se ele confirmava um plano, volta a valer a estimativa do plano.</p>
         {apagar.erro ? <p className="aviso aviso--atencao">{apagar.erro.message}</p> : null}
         <div className="acoes">
           <button type="button" className="botao botao--neutro" onClick={() => setApagando(null)}>

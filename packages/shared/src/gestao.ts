@@ -47,6 +47,11 @@ export const InsumoUsadoSchema = z.object({
    * (manejo lançado, ou o plano confirmado no talhão).
    */
   estimado: z.boolean(),
+  /**
+   * A mesma dose na unidade do ESTOQUE por hectare (semente: sementes por hectare), que é como o "Lançar manejo" pede.
+   * Nulo = não dá para converter ainda (falta dizer quanto da dose cabe em cada unidade do estoque).
+   */
+  doseNoEstoque: z.number().nullable().optional(),
 });
 export type InsumoUsado = z.infer<typeof InsumoUsadoSchema>;
 
@@ -157,6 +162,8 @@ export const MovimentoSchema = z.object({
   automatica: z.boolean(),
   /** Saída calculada pela dose do plano x área feita, ainda sem a dose lida do monitor. */
   estimado: z.boolean(),
+  /** Só na entrada: o preço por unidade lançado na compra (para corrigir a compra). */
+  precoUnitario: z.number().nullable().optional(),
 });
 export type Movimento = z.infer<typeof MovimentoSchema>;
 
@@ -175,6 +182,15 @@ export const InsumoDoEstoqueSchema = z.object({
   precoMedio: z.number().nullable(),
   /** Só semente: quantas sementes vêm em cada unidade. Sem isso o Talhio não converte sementes/ha em sacos. */
   sementesPorUnidade: z.number().nullable(),
+  /**
+   * Fertilizante, defensivo e outro: quanto da dose do plano (em `unidadeDaDose`) cabe em uma unidade do estoque. Ex.:
+   * adubo em sacos de 50 kg = 50. Só é preciso quando a unidade não converte sozinha (kg e t, L e mL).
+   */
+  dosePorUnidade: z.number().nullable().optional(),
+  /** Em que unidade o PLANO dá a dose deste insumo: "kg" (adubo), "L" (defensivo); nulo em semente e outro. */
+  unidadeDaDose: z.string().nullable().optional(),
+  /** A unidade do estoque não converte para a do plano e falta o `dosePorUnidade`: o plano não dá baixa. */
+  semConversao: z.boolean().optional(),
   /** Quanto já saiu nesta safra. */
   usadoNaSafra: z.number(),
   /** Quanto do que saiu é estimativa pelo plano (manejo em andamento, sem a dose do monitor ainda). */
@@ -245,6 +261,35 @@ export const NovaEntradaSchema = z
     descricao: z.string().trim().max(200).nullable(),
     minimo: z.number().nonnegative().max(10_000_000).nullable().optional(),
     sementesPorUnidade: z.number().positive().max(100_000_000).nullable().optional(),
+    dosePorUnidade: z.number().positive().max(1_000_000).nullable().optional(),
   })
   .refine((e) => (e.insumoId ? !e.novo : !!e.novo), { message: 'Escolha um insumo ou cadastre um novo', path: ['insumoId'] });
 export type NovaEntrada = z.infer<typeof NovaEntradaSchema>;
+
+/**
+ * Corrigir um insumo (tudo, de uma vez). Mudando a unidade de um insumo que já tem compra ou lançamento, `fator` diz
+ * quantas unidades NOVAS há em uma antiga (de sc para kg, com sacos de 40 kg: 40): compras, preço, mínimo e doses
+ * lançadas são convertidos juntos. Nome novo: o antigo continua valendo para os planos escritos com ele.
+ */
+export const EditarInsumoSchema = z.object({
+  nome: z.string().trim().min(2).max(60),
+  grupo: GrupoDeInsumoSchema.exclude(['combustivel']),
+  unidade: z.string().trim().min(1).max(10),
+  fator: z.number().positive().max(1_000_000).nullable().optional(),
+  minimo: z.number().nonnegative().max(10_000_000).nullable(),
+  sementesPorUnidade: z.number().positive().max(100_000_000).nullable(),
+  dosePorUnidade: z.number().positive().max(1_000_000).nullable(),
+});
+export type EditarInsumo = z.infer<typeof EditarInsumoSchema>;
+
+/** Corrigir uma compra já lançada. */
+export const EditarCompraSchema = z.object({
+  dia: DiaSchema,
+  quantidade: z.number().positive().max(10_000_000),
+  precoUnitario: z.number().positive().max(1_000_000).nullable(),
+  descricao: z.string().trim().max(200).nullable(),
+});
+export type EditarCompra = z.infer<typeof EditarCompraSchema>;
+
+/** A unidade da dose do plano converte sozinha para estas unidades do estoque (quanto da dose cabe em 1 unidade). */
+export const CONVERSAO_DA_DOSE: Record<string, Record<string, number>> = { kg: { kg: 1, t: 1000, g: 0.001 }, L: { l: 1, ml: 0.001 } };

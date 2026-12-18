@@ -2372,3 +2372,12 @@ input[type="date"] {
 .tela__topo > .segmentos {
   justify-self: start;
 }
+
+/* Gestão da safra: páginas da lista de talhões. */
+.paginas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 12px;
+}

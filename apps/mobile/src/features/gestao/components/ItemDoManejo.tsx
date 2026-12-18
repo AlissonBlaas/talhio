@@ -19,11 +19,12 @@ type Props = {
   ultimo: boolean;
   /** Plano começado: abrir o lançamento que confirma o que foi feito (só administrador). */
   aoConfirmar?: () => void;
-  /** Lançado à mão: apagar (só administrador). */
+  /** Lançado à mão ou confirmado: corrigir e apagar (só administrador). */
+  aoCorrigir?: () => void;
   aoApagar?: () => void;
 };
 
-export function ItemDoManejo({ manejo, ultimo, aoConfirmar, aoApagar }: Props) {
+export function ItemDoManejo({ manejo, ultimo, aoConfirmar, aoCorrigir, aoApagar }: Props) {
   const cor = COR_DO_MANEJO[manejo.tipo];
   const planejado = manejo.situacao === 'planejado';
   const andamento = manejo.situacao === 'em-andamento';
@@ -91,11 +92,16 @@ export function ItemDoManejo({ manejo, ultimo, aoConfirmar, aoApagar }: Props) {
             {planejado ? 'Ainda não começou' : andamento ? 'Em andamento · estimado pelo plano' : manejo.origem === 'manual' && manejo.planoId ? 'Plano confirmado' : ORIGEM[manejo.origem]}
           </Text>
         </View>
-        {aoConfirmar || aoApagar ? (
+        {aoConfirmar || aoCorrigir || aoApagar ? (
           <View style={styles.acoes}>
             {aoConfirmar ? (
               <Pressable accessibilityRole="button" onPress={aoConfirmar} hitSlop={8} style={styles.acao}>
                 <Text style={styles.acaoTexto}>Confirmar o que foi feito</Text>
+              </Pressable>
+            ) : null}
+            {aoCorrigir ? (
+              <Pressable accessibilityRole="button" onPress={aoCorrigir} hitSlop={8} style={styles.acao}>
+                <Text style={styles.acaoTexto}>Corrigir</Text>
               </Pressable>
             ) : null}
             {aoApagar ? (

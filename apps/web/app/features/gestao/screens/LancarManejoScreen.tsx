@@ -6,44 +6,59 @@ import { Carregando, ErroComTentarDeNovo } from "~/shared/components/EstadoTela"
 
 import { AjudaDaArea } from "../components/AjudaDaArea";
 import { useFormularioDoManejo } from "../hooks/useFormularioDoManejo";
-import { useCadernoDoTalhao, useEstoque, useLancarManejo } from "../hooks/useGestao";
+import { useCadernoDoTalhao, useEditarManejo, useEstoque, useLancarManejo } from "../hooks/useGestao";
 import { ha, quantidade } from "../textos";
 
 /**
- * Lançar à mão o que nenhum plano trouxe (distribuidor sem monitor, serviço terceirizado, anotação), ou CONFIRMAR um
- * plano no talhão (`?planoId=`): os números lançados passam a valer no lugar da estimativa.
+ * Lançar à mão o que nenhum plano trouxe (distribuidor sem monitor, serviço terceirizado, anotação), CONFIRMAR um
+ * plano no talhão (`?planoId=`: os números lançados passam a valer no lugar da estimativa) ou CORRIGIR um lançamento
+ * ou uma confirmação (`?manejoId=`).
  */
 export function LancarManejoScreen() {
   const id = useParams().id ?? "";
-  const planoId = useSearchParams()[0].get("planoId");
+  const [busca] = useSearchParams();
+  const planoId = busca.get("planoId");
+  const manejoId = busca.get("manejoId");
   const { caderno, carregando, erro, atualizar } = useCadernoDoTalhao(id);
   const talhao = caderno?.talhao;
-  const plano = planoId ? caderno?.manejos.find((m) => m.origem === "plano" && m.planoId === planoId) : undefined;
+  const plano = manejoId
+    ? caderno?.manejos.find((m) => m.origem === "manual" && m.id === manejoId)
+    : planoId
+      ? caderno?.manejos.find((m) => m.origem === "plano" && m.planoId === planoId)
+      : undefined;
   const voltar = `/gestao/talhoes/${encodeURIComponent(id)}`;
-  if (carregando || erro || !talhao || (planoId && !plano)) {
+  if (carregando || erro || !talhao || ((planoId || manejoId) && !plano)) {
     return (
       <section className="tela">
         <Cabecalho voltar={voltar} titulo="Lançar manejo" />
-        {carregando ? <Carregando /> : <ErroComTentarDeNovo mensagem={planoId && talhao ? "Este plano já foi confirmado ou não é deste talhão." : "Não consegui abrir este talhão."} aoTentar={atualizar} />}
+        {carregando ? <Carregando /> : <ErroComTentarDeNovo mensagem={manejoId && talhao ? "Este lançamento não existe mais." : planoId && talhao ? "Este plano já foi confirmado ou não é deste talhão." : "Não consegui abrir este talhão."} aoTentar={atualizar} />}
       </section>
     );
   }
-  return <Formulario talhao={talhao} plano={plano} voltar={voltar} />;
+  return <Formulario key={plano?.id ?? "novo"} talhao={talhao} plano={plano} voltar={voltar} />;
 }
 
-function Formulario({ talhao, plano, voltar }: { talhao: TalhaoDaSafra; plano?: Manejo; voltar: string }) {
+function Formulario({ talhao, plano: inicial, voltar }: { talhao: TalhaoDaSafra; plano?: Manejo; voltar: string }) {
   const navegar = useNavigate();
   const { insumos } = useEstoque();
-  const form = useFormularioDoManejo(talhao.id, plano);
-  const lancar = useLancarManejo();
+  const form = useFormularioDoManejo(talhao.id, inicial);
+  const lancamento = useLancarManejo();
+  const correcao = useEditarManejo();
+  // Um objeto só para a tela: salvando e erro de quem estiver valendo.
+  const lancar = form.corrigindo ? correcao : lancamento;
+  // Só na confirmação: o manejo do plano (na correção, `inicial` é o lançamento).
+  const plano = form.confirmando ? inicial : undefined;
+  const semConversao = plano?.insumos.filter((i) => i.insumoId && i.doseNoEstoque === null && i.dose !== null) ?? [];
   const disponiveis = insumos.filter((i) => form.grupos.includes(i.grupo) || i.id in form.doses);
   const salvar = () => {
-    if (form.pronto) lancar.fazer(form.montar(), { onSuccess: () => navegar(voltar) });
+    if (!form.pronto) return;
+    if (form.corrigindo && inicial) correcao.fazer({ id: inicial.id, novo: form.montar() }, { onSuccess: () => navegar(voltar) });
+    else lancamento.fazer(form.montar(), { onSuccess: () => navegar(voltar) });
   };
 
   return (
     <section className="tela">
-      <Cabecalho voltar={voltar} titulo={plano ? "Confirmar o que foi feito" : "Lançar manejo"} subtitulo={`${talhao.nome} · ${ha(talhao.areaHa)}`} />
+      <Cabecalho voltar={voltar} titulo={plano ? "Confirmar o que foi feito" : form.corrigindo ? "Corrigir lançamento" : "Lançar manejo"} subtitulo={`${talhao.nome} · ${ha(talhao.areaHa)}`} />
       <form
         className="cartao formulario"
         onSubmit={(e) => {
@@ -54,6 +69,7 @@ function Formulario({ talhao, plano, voltar }: { talhao: TalhaoDaSafra; plano?: 
         {plano ? (
           <p className="apoio">
             Confirmando <strong>{plano.titulo}</strong>. Os números abaixo vêm do plano e do caminho das máquinas: corrija o que foi diferente. Depois de confirmado, o consumo deixa de ser estimativa.
+            {semConversao.length ? ` A dose do plano de ${semConversao.map((i) => i.nome).join(", ")} está em ${semConversao[0]!.unidadeDose} e o estoque em ${semConversao[0]!.unidade}: digite a dose em ${semConversao[0]!.unidade} por hectare.` : ""}
           </p>
         ) : null}
 
@@ -137,7 +153,7 @@ function Formulario({ talhao, plano, voltar }: { talhao: TalhaoDaSafra; plano?: 
             Cancelar
           </button>
           <button type="submit" className="botao botao--principal" disabled={!form.pronto || lancar.salvando}>
-            {lancar.salvando ? "Salvando…" : plano ? "Confirmar no caderno" : "Salvar no caderno"}
+            {lancar.salvando ? "Salvando…" : plano ? "Confirmar no caderno" : form.corrigindo ? "Salvar correção" : "Salvar no caderno"}
           </button>
         </div>
       </form>

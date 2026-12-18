@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { DiaSchema, NovaEntradaSchema, NovoManejoSchema, type AreaFeitaNoTalhao, type CadernoDoTalhao, type InsumoDoEstoque, type NovaEntrada, type NovoManejo, type ResumoDaSafra } from '@talhio/shared';
+import { DiaSchema, EditarCompraSchema, EditarInsumoSchema, NovaEntradaSchema, NovoManejoSchema, type AreaFeitaNoTalhao, type CadernoDoTalhao, type EditarCompra, type EditarInsumo, type InsumoDoEstoque, type NovaEntrada, type NovoManejo, type ResumoDaSafra } from '@talhio/shared';
 import { OrgAtual, SoAdmin, UsuarioAtual } from '../auth/auth.decorators.js';
 import { IdSchema, ZodPipe } from '../shared/zod.pipe.js';
 import { GestaoService } from './gestao.service.js';
@@ -42,7 +42,15 @@ export class GestaoController {
     await this.gestao.lancar(orgId, usuarioId, novo);
   }
 
-  /** Só o que foi lançado à mão (o que vem do plano sai apagando o plano). */
+  /** Corrige um lançamento à mão ou a confirmação de um plano (o talhão não muda). */
+  @Put('manejos/:id')
+  @SoAdmin()
+  @HttpCode(204)
+  async editarManejo(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Body(new ZodPipe(NovoManejoSchema)) novo: NovoManejo): Promise<void> {
+    await this.gestao.editarManejo(orgId, id, novo);
+  }
+
+  /** Só o que foi lançado à mão ou confirmado (o que vem do plano sai apagando o plano). */
   @Delete('manejos/:id')
   @SoAdmin()
   @HttpCode(204)
@@ -55,5 +63,35 @@ export class GestaoController {
   @HttpCode(204)
   async comprar(@OrgAtual() orgId: string, @Body(new ZodPipe(NovaEntradaSchema)) entrada: NovaEntrada): Promise<void> {
     await this.gestao.comprar(orgId, entrada);
+  }
+
+  @Put('compras/:id')
+  @SoAdmin()
+  @HttpCode(204)
+  async editarCompra(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Body(new ZodPipe(EditarCompraSchema)) compra: EditarCompra): Promise<void> {
+    await this.gestao.editarCompra(orgId, id, compra);
+  }
+
+  @Delete('compras/:id')
+  @SoAdmin()
+  @HttpCode(204)
+  async apagarCompra(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<void> {
+    await this.gestao.apagarCompra(orgId, id);
+  }
+
+  /** Nome, grupo, unidade (com conversão do que já foi lançado), mínimo e conversões da dose. */
+  @Put('insumos/:id')
+  @SoAdmin()
+  @HttpCode(204)
+  async editarInsumo(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string, @Body(new ZodPipe(EditarInsumoSchema)) edicao: EditarInsumo): Promise<void> {
+    await this.gestao.editarInsumo(orgId, id, edicao);
+  }
+
+  /** Apaga o insumo e as compras dele. */
+  @Delete('insumos/:id')
+  @SoAdmin()
+  @HttpCode(204)
+  async apagarInsumo(@OrgAtual() orgId: string, @Param('id', new ZodPipe(IdSchema)) id: string): Promise<void> {
+    await this.gestao.apagarInsumo(orgId, id);
   }
 }

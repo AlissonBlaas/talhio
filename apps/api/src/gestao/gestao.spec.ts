@@ -83,9 +83,9 @@ describe('Gestão da safra', () => {
     await servico.lancar(ORG, 'u1', { talhaoId: 'q2', tipo: 'plantio', dia: '2026-11-11', areaHa: 48, insumos: [{ insumoId: semente!.id, dose: 320_000 }], observacao: null, planoId: plano.id }, AGORA);
     caderno = await servico.caderno(ORG, 'q2', AGORA);
     expect(caderno.manejos).toHaveLength(1);
-    // 320 mil x 48 ha / 5 milhões por saco = 3,1 sacos.
+    // 320 mil x 48 ha / 5 milhões por saco = 3,07 sacos.
     expect(caderno.manejos[0]).toMatchObject({ origem: 'manual', planoId: plano.id, autor: 'Maurício', titulo: 'Soja TMG 7063' });
-    expect(caderno.manejos[0]!.insumos[0]).toMatchObject({ total: 3.1, estimado: false, custo: 775 });
+    expect(caderno.manejos[0]!.insumos[0]).toMatchObject({ total: 3.07, estimado: false, custo: 768 });
     await expect(servico.lancar(ORG, 'u1', { talhaoId: 'q2', tipo: 'plantio', dia: '2026-11-11', areaHa: null, insumos: [], observacao: null, planoId: plano.id }, AGORA)).rejects.toMatchObject({ response: { codigo: 'PLANO_JA_CONFIRMADO' } });
   });
 
@@ -95,5 +95,88 @@ describe('Gestão da safra', () => {
     expect(await servico.areaFeita(ORG, 'q1', '2026-12-18')).toEqual({ talhaoId: 'q1', dia: '2026-12-18', areaHa: 25, areaDoTalhaoHa: 100, maquinas: ['Pulverizador 4730'] });
     expect((await servico.areaFeita(ORG, 'q2', '2026-12-18')).areaHa).toBeNull();
     await expect(servico.lancar(ORG, 'u1', { talhaoId: 'q1', tipo: 'observacao', dia: '2026-12-25', areaHa: null, insumos: [], observacao: 'Percevejo' }, AGORA)).rejects.toMatchObject({ response: { codigo: 'MANEJO_NO_FUTURO' } });
+  });
+
+  it('adubo: a dose do plano (kg/ha) é convertida para a unidade do estoque (t direto; saco só com o peso do saco)', async () => {
+    const { servico, planos } = await montar();
+    await planos.salvar(ORG, { talhaoIds: ['q1'], operacao: 'adubacao', produto: 'MAP', doseProduto: 300, dataInicio: '2026-12-17', maquinaIds: ['tr'] } as never);
+    cobertura = [dia('q1', 'tr', '2026-12-18', 50)];
+    let [map] = await servico.estoque(ORG, AGORA);
+    // Criado pelo plano em kg: 300 kg x 50 ha.
+    expect(map).toMatchObject({ unidade: 'kg', usadoNaSafra: 15_000, unidadeDaDose: 'kg', semConversao: false });
+
+    // Mesmo nome cadastrado de novo em toneladas: recusado (seria lido em kg).
+    await expect(servico.comprar(ORG, NovaEntradaSchema.parse({ insumoId: null, novo: { nome: 'map', grupo: 'fertilizante', unidade: 't' }, quantidade: 10, precoUnitario: null, descricao: null }), AGORA)).rejects.toMatchObject({ response: { codigo: 'INSUMO_JA_EXISTE' } });
+
+    // Para toneladas: sem compra nem lançamento não precisa de fator; a baixa passa a sair em t.
+    await servico.editarInsumo(ORG, map!.id, { nome: 'MAP', grupo: 'fertilizante', unidade: 't', minimo: null, sementesPorUnidade: null, dosePorUnidade: null });
+    [map] = await servico.estoque(ORG, AGORA);
+    expect(map).toMatchObject({ unidade: 't', usadoNaSafra: 15 });
+    const caderno = await servico.caderno(ORG, 'q1', AGORA);
+    expect(caderno.manejos[0]!.insumos[0]).toMatchObject({ dose: 300, unidadeDose: 'kg/ha', total: 15, unidade: 't', doseNoEstoque: 0.3 });
+
+    // Compra de 20 t e depois troca para sacos de 50 kg: precisa do fator, e tudo é convertido junto.
+    await servico.comprar(ORG, NovaEntradaSchema.parse({ insumoId: map!.id, quantidade: 20, precoUnitario: 4000, descricao: null }), AGORA);
+    await expect(servico.editarInsumo(ORG, map!.id, { nome: 'MAP', grupo: 'fertilizante', unidade: 'sc', minimo: null, sementesPorUnidade: null, dosePorUnidade: null })).rejects.toMatchObject({ response: { codigo: 'UNIDADE_PRECISA_DE_CONVERSAO' } });
+    await servico.editarInsumo(ORG, map!.id, { nome: 'MAP', grupo: 'fertilizante', unidade: 'sc', fator: 20, minimo: null, sementesPorUnidade: null, dosePorUnidade: null });
+    [map] = await servico.estoque(ORG, AGORA);
+    // Sem o peso do saco o plano não dá baixa (nunca chuta): avisa.
+    expect(map).toMatchObject({ unidade: 'sc', saldo: 400, precoMedio: 200, usadoNaSafra: 0, semConversao: true });
+    await servico.editarInsumo(ORG, map!.id, { nome: 'MAP', grupo: 'fertilizante', unidade: 'sc', minimo: null, sementesPorUnidade: null, dosePorUnidade: 50 });
+    [map] = await servico.estoque(ORG, AGORA);
+    expect(map).toMatchObject({ saldo: 100, usadoNaSafra: 300, semConversao: false });
+  });
+
+  it('compra pode ser corrigida e apagada; insumo renomeado continua achado pelo plano', async () => {
+    const { servico, planos } = await montar();
+    await planos.salvar(ORG, { talhaoIds: ['q1'], operacao: 'pulverizacao', produto: 'Fox Xpro', doseProduto: 0.5, dataInicio: '2026-12-17', maquinaIds: ['pulv'] } as never);
+    let [fox] = await servico.estoque(ORG, AGORA);
+    await servico.comprar(ORG, NovaEntradaSchema.parse({ insumoId: fox!.id, quantidade: 1000, precoUnitario: 200, descricao: 'zero a mais' }), AGORA);
+    [fox] = await servico.estoque(ORG, AGORA);
+    const compra = fox!.movimentos.find((m) => m.tipo === 'entrada')!;
+    expect(compra).toMatchObject({ quantidade: 1000, precoUnitario: 200 });
+    await servico.editarCompra(ORG, compra.id, { dia: '2026-12-10', quantidade: 100, precoUnitario: 210, descricao: 'Nota 7710' }, AGORA);
+    [fox] = await servico.estoque(ORG, AGORA);
+    expect(fox).toMatchObject({ saldo: 100, precoMedio: 210 });
+
+    await servico.editarInsumo(ORG, fox!.id, { nome: 'Fox Xpro 1L', grupo: 'defensivo', unidade: 'L', minimo: 20, sementesPorUnidade: null, dosePorUnidade: null });
+    const estoque = await servico.estoque(ORG, AGORA);
+    // Não criou outro "Fox Xpro": o nome antigo virou apelido.
+    expect(estoque.map((i) => i.nome)).toEqual(['Fox Xpro 1L']);
+    expect(estoque[0]).toMatchObject({ minimo: 20, previsto: 50 });
+
+    await servico.apagarCompra(ORG, compra.id);
+    expect((await servico.estoque(ORG, AGORA))[0]).toMatchObject({ saldo: null });
+    await expect(servico.apagarCompra(ORG, compra.id)).rejects.toMatchObject({ response: { codigo: 'COMPRA_NAO_ENCONTRADA' } });
+  });
+
+  it('confirmação corrigida e confirmações ao mesmo tempo gravam uma só', async () => {
+    const { servico, planos } = await montar();
+    const plano = await planos.salvar(ORG, { talhaoIds: ['q1'], operacao: 'pulverizacao', produto: 'Fox Xpro', doseProduto: 0.5, dataInicio: '2026-12-17', maquinaIds: ['pulv'] } as never);
+    const [fox] = await servico.estoque(ORG, AGORA);
+    const confirmar = () => servico.lancar(ORG, 'u1', { talhaoId: 'q1', tipo: 'pulverizacao', dia: '2026-12-17', areaHa: 90, insumos: [{ insumoId: fox!.id, dose: 0.5 }], observacao: null, planoId: plano.id }, AGORA);
+    const resultados = await Promise.allSettled([confirmar(), confirmar()]);
+    expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    let caderno = await servico.caderno(ORG, 'q1', AGORA);
+    expect(caderno.manejos).toHaveLength(1);
+    const confirmacao = caderno.manejos[0]!;
+    expect(confirmacao.insumos[0]).toMatchObject({ total: 45 });
+
+    await servico.editarManejo(ORG, confirmacao.id, { talhaoId: 'q1', tipo: 'pulverizacao', dia: '2026-12-17', areaHa: 100, insumos: [{ insumoId: fox!.id, dose: 0.6 }], observacao: 'corrigido' }, AGORA);
+    caderno = await servico.caderno(ORG, 'q1', AGORA);
+    expect(caderno.manejos[0]).toMatchObject({ planoId: plano.id, observacao: 'corrigido' });
+    expect(caderno.manejos[0]!.insumos[0]).toMatchObject({ total: 60 });
+    await expect(servico.editarManejo(ORG, confirmacao.id, { talhaoId: 'q2', tipo: 'pulverizacao', dia: '2026-12-17', areaHa: 1, insumos: [], observacao: null }, AGORA)).rejects.toMatchObject({ response: { codigo: 'MANEJO_DE_OUTRO_TALHAO' } });
+  });
+
+  it('plano mais velho que a cobertura e sem medida não dá baixa nem conta custo', async () => {
+    const { servico, planos } = await montar();
+    // 2 de janeiro de 2027: o plano de julho passou dos 184 dias.
+    const depois = Date.parse('2027-01-10T18:00:00Z');
+    await planos.salvar(ORG, { talhaoIds: ['q1'], operacao: 'pulverizacao', produto: 'Fox Xpro', doseProduto: 0.5, dataInicio: '2026-07-02', maquinaIds: ['pulv'] } as never);
+    const caderno = await servico.caderno(ORG, 'q1', depois);
+    expect(caderno.manejos[0]).toMatchObject({ situacao: 'feito', areaFeitaHa: null });
+    expect(caderno.manejos[0]!.insumos[0]).toMatchObject({ total: null });
+    expect((await servico.estoque(ORG, depois))[0]).toMatchObject({ usadoNaSafra: 0, previsto: 0 });
   });
 });

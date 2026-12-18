@@ -1155,6 +1155,19 @@ Backend (`apps/api/src`)
   máquinas; falha nela não desfaz o relatório. Web (18/12, pedido do Alisson: "faça as telas para o web"): `apps/web/app/features/gestao`, mesma API e mesmas regras do app,
   rotas `/gestao`, `/gestao/estoque`, `/gestao/compra?insumoId=`, `/gestao/talhoes/:id` e `/gestao/talhoes/:id/lancar?planoId=`,
   item "Gestão da safra" no menu; talhões em tabela. FALTA: aviso de falta sozinho por push, IA. Não visto num aparelho.
+- Gestão da safra editável (18/12, revisão do PR 4; o Alisson: "tem que dar para editar tudo isso"). `PUT|DELETE
+  /v1/gestao/compras/:id`, `PUT|DELETE /v1/gestao/insumos/:id`, `PUT /v1/gestao/manejos/:id` (todas `@SoAdmin`).
+  Insumo: nome (o antigo vira `insumos.apelidos`, o plano escrito com ele continua achando), grupo, unidade, mínimo e
+  conversões; trocar a unidade de insumo com compra ou lançamento exige `fator` (unidades novas em 1 antiga) e converte
+  compras, preço e doses lançadas numa transação (`UNIDADE_PRECISA_DE_CONVERSAO` sem ele). Compra "nova" com nome que já
+  existe em outra unidade ou grupo: 409 `INSUMO_JA_EXISTE` (antes 10 t viravam 10 kg). A dose do PLANO é em kg/ha (adubo)
+  ou L/ha (defensivo) e é convertida para a unidade do estoque (`fatorDaDose`: kg/t/g e L/mL sozinhos; outra unidade, como
+  saco, só com `insumos.dose_por_unidade`, migração 0052; sem ele não baixa e o estoque mostra `semConversao`).
+  `InsumoUsado.doseNoEstoque` é a dose do plano já na unidade do estoque (o "Confirmar" vem preenchido com ela).
+  Confirmar o mesmo plano no mesmo talhão duas vezes ao mesmo tempo grava uma só (`pg_advisory_xact_lock` em
+  `GestaoRepository.lancar`). Plano mais velho que a janela da cobertura (184 dias) e sem medida NÃO baixa estoque nem conta
+  custo (antes contava o talhão inteiro). Lista de talhões da safra com busca e páginas de 20 (`useTalhoesDaSafra`, app e
+  web). Visto só no painel web com a API local de demonstração.
 - Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
   (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,
   `routes/termos.tsx`, moldura `componentes/PaginaLegal.tsx` com a data da versão e o responsável: o EI do CNPJ

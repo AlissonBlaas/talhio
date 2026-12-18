@@ -1,4 +1,4 @@
-import { AreaFeitaNoTalhaoSchema, CadernoDoTalhaoSchema, EstoqueSchema, ResumoDaSafraSchema, type AreaFeitaNoTalhao, type CadernoDoTalhao, type InsumoDoEstoque, type NovaEntrada, type NovoManejo, type ResumoDaSafra, type TipoDeManejo } from '@talhio/shared';
+import { AreaFeitaNoTalhaoSchema, CadernoDoTalhaoSchema, EstoqueSchema, ResumoDaSafraSchema, type AreaFeitaNoTalhao, type CadernoDoTalhao, type EditarCompra, type EditarInsumo, type InsumoDoEstoque, type NovaEntrada, type NovoManejo, type ResumoDaSafra, type TipoDeManejo } from '@talhio/shared';
 
 import { apiClient } from '@/shared/lib/apiClient';
 
@@ -18,5 +18,20 @@ export const gestaoApi = {
   },
   registrarEntrada: async (nova: NovaEntrada): Promise<void> => {
     await apiClient.post('/gestao/compras', nova);
+  },
+  editarManejo: async (id: string, novo: NovoManejo): Promise<void> => {
+    await apiClient.put(`/gestao/manejos/${encodeURIComponent(id)}`, novo);
+  },
+  editarCompra: async (id: string, compra: EditarCompra): Promise<void> => {
+    await apiClient.put(`/gestao/compras/${encodeURIComponent(id)}`, compra);
+  },
+  apagarCompra: async (id: string): Promise<void> => {
+    await apiClient.apagar(`/gestao/compras/${encodeURIComponent(id)}`);
+  },
+  editarInsumo: async (id: string, edicao: EditarInsumo): Promise<void> => {
+    await apiClient.put(`/gestao/insumos/${encodeURIComponent(id)}`, edicao);
+  },
+  apagarInsumo: async (id: string): Promise<void> => {
+    await apiClient.apagar(`/gestao/insumos/${encodeURIComponent(id)}`);
   },
 };

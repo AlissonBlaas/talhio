@@ -1,11 +1,14 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { somarCoberturas, type ProvedorMaquinas } from '@talhio/deere';
 import {
+  CONVERSAO_DA_DOSE,
   emFalta,
   NOME_DO_MANEJO,
   type AreaFeitaNoTalhao,
   type CadernoDoTalhao,
   type CustoDoTalhao,
+  type EditarCompra,
+  type EditarInsumo,
   type Estagio,
   type GrupoDeInsumo,
   type InsumoDoEstoque,
@@ -24,7 +27,7 @@ import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { PlanosRepository, type PlanoGravado } from '../planos/planos.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { textoDosInsumosParaWhatsapp } from './texto-insumos.js';
-import { GestaoRepository, nomeDeBusca, type GrupoDoEstoque, type InsumoGuardado, type ManejoGuardado } from './gestao.repository.js';
+import { GestaoRepository, nomeDeBusca, type CamposDoManejo, type GrupoDoEstoque, type InsumoGuardado, type ManejoGuardado } from './gestao.repository.js';
 
 const DIA_MS = 86_400_000;
 /** Dia no fuso da fazenda (America/Sao_Paulo, sem horário de verão). */
@@ -48,18 +51,34 @@ export function safraDe(hoje: string): { nome: string; inicio: string; fim: stri
   return { nome: `${comeco}/${String(comeco + 1).slice(2)}`, inicio: `${comeco}-07-01`, fim: `${comeco + 1}-06-30` };
 }
 
-/** Insumo de um manejo, por hectare: a dose da semente é em sementes; a dos outros, na unidade do estoque. */
-type Dose = { insumo: InsumoGuardado | null; nome: string; grupo: GrupoDoEstoque; dose: number | null };
+/**
+ * Em que unidade está a dose: `sementes` (por hectare), `kg` (adubo do plano), `L` (defensivo do plano) ou nulo = já
+ * na unidade do estoque (lançado à mão).
+ */
+type BaseDaDose = 'sementes' | 'kg' | 'L' | null;
+/** Insumo de um manejo, por hectare, na unidade `base`. */
+type Dose = { insumo: InsumoGuardado | null; nome: string; grupo: GrupoDoEstoque; dose: number | null; base: BaseDaDose };
+
+/** Em que unidade o PLANO dá a dose de um insumo deste grupo (semente é em sementes; outro depende da operação). */
+const BASE_DO_GRUPO: Record<GrupoDoEstoque, 'kg' | 'L' | null> = { semente: null, fertilizante: 'kg', defensivo: 'L', outro: null };
+
+/** Quanto da dose (na `base`) cabe em uma unidade do estoque. Nulo = não converte (falta a informação). */
+function fatorDaDose(insumo: InsumoGuardado | null, base: BaseDaDose): number | null {
+  if (!insumo) return null;
+  if (base === null) return 1;
+  if (base === 'sementes') return insumo.sementesPorUnidade ?? null;
+  return CONVERSAO_DA_DOSE[base]?.[insumo.unidade.trim().toLowerCase()] ?? insumo.dosePorUnidade ?? null;
+}
+const duasCasas = (n: number) => Math.round(n * 100) / 100;
 /** O manejo pronto para a tela + o que o estoque precisa saber dele. */
 type Montado = { manejo: Manejo; doses: Dose[]; areaDoPlano: number | null; areaQueConta: number | null; cultura: string | null };
 type Cobertura = Awaited<ReturnType<TalhoesService['coberturaPorDia']>>;
 
-/** Total na unidade do estoque. Semente sem "sementes por unidade" não converte: nulo (aparece, mas não baixa). */
+/** Total na unidade do estoque. Dose que não converte (semente sem "sementes por unidade", adubo em sacos sem o peso do saco): nulo (aparece, mas não baixa). */
 function totalNoEstoque(d: Dose, area: number | null): number | null {
   if (area === null || d.dose === null) return null;
-  if (d.grupo !== 'semente') return umaCasa(d.dose * area);
-  const porUnidade = d.insumo?.sementesPorUnidade ?? null;
-  return porUnidade ? umaCasa((d.dose * area) / porUnidade) : null;
+  const fator = fatorDaDose(d.insumo, d.base);
+  return fator ? duasCasas((d.dose * area) / fator) : null;
 }
 
 /**
@@ -121,7 +140,7 @@ export class GestaoService {
 
     // Todo produto e variedade escrito num plano vira insumo do estoque (sem compra, até alguém lançar uma).
     let insumos = await this.repositorio.insumos(orgId);
-    const conhecidos = new Set(insumos.map((i) => i.nomeBusca));
+    const conhecidos = new Set(insumos.flatMap((i) => [i.nomeBusca, ...i.apelidos]));
     const faltam = new Map<string, { nome: string; grupo: GrupoDoEstoque; unidade: string }>();
     for (const p of planos) {
       for (const d of dosesDoPlano(p, () => null)) {
@@ -135,7 +154,7 @@ export class GestaoService {
     }
     const porId = new Map(insumos.map((i) => [i.id, i]));
     const precos = precosMedios(compras);
-    const porNome = new Map(insumos.map((i) => [i.nomeBusca, i]));
+    const porNome = new Map(insumos.flatMap((i) => [...i.apelidos.map((a) => [a, i] as const), [i.nomeBusca, i] as const]));
     const nomeDaMaquina = new Map(maquinas.map((m) => [m.id, m.nome]));
     const doTalhio = new Map(talhoes.map((t) => [t.id, t]));
 
@@ -165,8 +184,10 @@ export class GestaoService {
         const feita = soma ? umaCasa(talhao.areaHa * soma.parteCoberta) : null;
         const antigo = p.dataInicio < limite;
         const situacao: Manejo['situacao'] = p.dataInicio > hoje ? 'planejado' : antigo || (feita !== null && feita >= talhao.areaHa * PARTE_QUE_FECHA) ? 'feito' : 'em-andamento';
-        // Plano mais velho que a cobertura guardada: sem medida, conta o talhão inteiro (continua estimado).
-        const areaQueConta = situacao === 'planejado' ? null : antigo && feita === null ? talhao.areaHa : (feita ?? 0);
+        // Plano mais velho que a cobertura guardada e sem medida: o Talhio não sabe se foi feito, então NÃO dá baixa
+        // nem conta custo (antes contava o talhão inteiro). Quem sabe confirma com "Confirmar o que foi feito".
+        const semMedida = antigo && feita === null;
+        const areaQueConta = situacao === 'planejado' || semMedida ? null : (feita ?? 0);
         const diasFeitos = [...new Set(lista.map((c) => c.dia))].sort();
         const maquinasQuePassaram = [...new Set(lista.map((c) => c.maquinaId))];
         montados.push(
@@ -188,7 +209,7 @@ export class GestaoService {
               produtividadeScHa: null,
               umidadePct: null,
               dieselL: null,
-              observacao: p.recado,
+              observacao: semMedida ? [p.recado, 'Sem medida das máquinas: confirme o que foi feito para entrar no estoque e no custo.'].filter(Boolean).join('\n') : p.recado,
               autor: null,
             },
             doses,
@@ -309,38 +330,56 @@ export class GestaoService {
     };
   }
 
-  async lancar(orgId: string, usuarioId: string, novo: NovoManejo, agora = Date.now()): Promise<void> {
-    const hoje = diaNaFazenda(agora);
-    if (novo.dia > hoje) throw new BadRequestException({ codigo: 'MANEJO_NO_FUTURO', mensagem: 'O caderno guarda o que já foi feito. Para o que vem, faça um plano.' });
+  /** Confere e monta os campos de um lançamento (o mesmo para lançar e para corrigir). */
+  private async camposDoManejo(orgId: string, novo: NovoManejo, cultura: string | null, agora: number): Promise<{ campos: CamposDoManejo; talhao: Talhao }> {
+    if (novo.dia > diaNaFazenda(agora)) throw new BadRequestException({ codigo: 'MANEJO_NO_FUTURO', mensagem: 'O caderno guarda o que já foi feito. Para o que vem, faça um plano.' });
     const talhao = (await this.talhoes.listar(orgId)).find((t) => t.id === novo.talhaoId);
     if (!talhao) throw new NotFoundException({ codigo: 'TALHAO_NAO_ENCONTRADO', mensagem: 'Talhão não encontrado.' });
     const insumos = new Map((await this.repositorio.insumos(orgId)).map((i) => [i.id, i]));
     if (novo.insumos.some((i) => !insumos.has(i.insumoId))) throw new NotFoundException({ codigo: 'INSUMO_NAO_ENCONTRADO', mensagem: 'Um dos insumos não está no estoque.' });
+    const anotacao = novo.tipo === 'observacao';
+    return {
+      talhao,
+      campos: {
+        tipo: novo.tipo,
+        dia: novo.dia,
+        areaHa: anotacao ? null : (novo.areaHa ?? talhao.areaHa),
+        insumos: anotacao ? [] : novo.insumos,
+        cultura: novo.tipo === 'plantio' ? cultura : null,
+        produtividadeScHa: novo.tipo === 'colheita' ? (novo.produtividadeScHa ?? null) : null,
+        umidadePct: novo.tipo === 'colheita' ? (novo.umidadePct ?? null) : null,
+        observacao: novo.observacao,
+      },
+    };
+  }
+
+  async lancar(orgId: string, usuarioId: string, novo: NovoManejo, agora = Date.now()): Promise<void> {
     let cultura = novo.cultura ?? null;
     if (novo.planoId) {
       const plano = await this.planos.buscar(orgId, novo.planoId);
       if (!plano || !plano.talhaoIds.includes(novo.talhaoId)) throw new NotFoundException({ codigo: 'PLANO_NAO_ENCONTRADO', mensagem: 'Este plano não é deste talhão.' });
-      const ja = await this.repositorio.manejos(orgId, '0000-01-01', '9999-12-31', novo.talhaoId);
-      if (ja.some((m) => m.planoId === novo.planoId)) throw new ConflictException({ codigo: 'PLANO_JA_CONFIRMADO', mensagem: 'Este plano já foi confirmado neste talhão.' });
       cultura ??= plano.cultura;
     }
-    const anotacao = novo.tipo === 'observacao';
-    await this.repositorio.lancar(orgId, usuarioId, {
-      talhaoId: novo.talhaoId,
-      planoId: novo.planoId ?? null,
-      tipo: novo.tipo,
-      dia: novo.dia,
-      areaHa: anotacao ? null : (novo.areaHa ?? talhao.areaHa),
-      insumos: anotacao ? [] : novo.insumos,
-      cultura: novo.tipo === 'plantio' ? cultura : null,
-      produtividadeScHa: novo.tipo === 'colheita' ? (novo.produtividadeScHa ?? null) : null,
-      umidadePct: novo.tipo === 'colheita' ? (novo.umidadePct ?? null) : null,
-      observacao: novo.observacao,
-    });
+    const { campos } = await this.camposDoManejo(orgId, novo, cultura, agora);
+    const gravado = await this.repositorio.lancar(orgId, usuarioId, { ...campos, talhaoId: novo.talhaoId, planoId: novo.planoId ?? null });
+    if (!gravado) throw new ConflictException({ codigo: 'PLANO_JA_CONFIRMADO', mensagem: 'Este plano já foi confirmado neste talhão. Para mudar os números, corrija a confirmação no caderno.' });
     this.esquecer(orgId);
   }
 
-  /** Só o que foi lançado à mão sai do caderno; o que vem do plano some apagando o plano. */
+  /**
+   * Corrige um lançamento à mão ou a confirmação de um plano. O talhão e o plano não mudam (para outro talhão, apague e
+   * lance de novo); o resto é trocado. Apagar a confirmação volta a valer a estimativa do plano.
+   */
+  async editarManejo(orgId: string, id: string, novo: NovoManejo, agora = Date.now()): Promise<void> {
+    const atual = await this.repositorio.manejo(orgId, id);
+    if (!atual) throw new NotFoundException({ codigo: 'MANEJO_NAO_ENCONTRADO', mensagem: 'Este lançamento não existe mais.' });
+    if (novo.talhaoId !== atual.talhaoId) throw new BadRequestException({ codigo: 'MANEJO_DE_OUTRO_TALHAO', mensagem: 'O lançamento não muda de talhão. Apague e lance no outro.' });
+    const { campos } = await this.camposDoManejo(orgId, novo, novo.cultura ?? atual.cultura, agora);
+    await this.repositorio.editarManejo(orgId, id, campos);
+    this.esquecer(orgId);
+  }
+
+  /** Apaga um lançamento à mão ou uma confirmação (a estimativa do plano volta); o que vem do plano some apagando o plano. */
   async apagarManejo(orgId: string, id: string): Promise<void> {
     const manejo = await this.repositorio.manejo(orgId, id);
     if (!manejo) throw new NotFoundException({ codigo: 'MANEJO_NAO_ENCONTRADO', mensagem: 'Este lançamento não existe mais.' });
@@ -349,20 +388,105 @@ export class GestaoService {
   }
 
   async comprar(orgId: string, entrada: NovaEntrada, agora = Date.now()): Promise<void> {
-    const insumo = entrada.insumoId ? await this.repositorio.insumo(orgId, entrada.insumoId) : await this.repositorio.insumoPeloNome(orgId, entrada.novo!);
+    let insumo: InsumoGuardado | null;
+    if (entrada.insumoId) {
+      insumo = await this.repositorio.insumo(orgId, entrada.insumoId);
+    } else {
+      const novo = entrada.novo!;
+      const busca = nomeDeBusca(novo.nome);
+      const existente = (await this.repositorio.insumos(orgId)).find((i) => i.nomeBusca === busca || i.apelidos.includes(busca)) ?? null;
+      // Mesmo nome com outra unidade ou grupo: a compra seria lida na unidade errada (10 t virando 10 kg). Recusa.
+      if (existente && (mesmaUnidade(existente.unidade, novo.unidade) === false || existente.grupo !== novo.grupo)) {
+        throw new ConflictException({
+          codigo: 'INSUMO_JA_EXISTE',
+          mensagem: `Já existe "${existente.nome}" no estoque, em ${existente.unidade} (${existente.grupo}). Escolha ele na lista para somar a compra, ou mude a unidade dele em "Editar insumo".`,
+        });
+      }
+      insumo = existente ?? (await this.repositorio.insumoPeloNome(orgId, novo));
+    }
     if (!insumo) throw new NotFoundException({ codigo: 'INSUMO_NAO_ENCONTRADO', mensagem: 'Este insumo não está no estoque.' });
-    await this.repositorio.acertarInsumo(orgId, insumo.id, { minimo: entrada.minimo, sementesPorUnidade: insumo.grupo === 'semente' ? entrada.sementesPorUnidade : undefined });
+    await this.repositorio.acertarInsumo(orgId, insumo.id, {
+      minimo: entrada.minimo,
+      sementesPorUnidade: insumo.grupo === 'semente' ? entrada.sementesPorUnidade : undefined,
+      dosePorUnidade: insumo.grupo !== 'semente' ? entrada.dosePorUnidade : undefined,
+    });
     await this.repositorio.comprar(orgId, { insumoId: insumo.id, dia: entrada.dia ?? diaNaFazenda(agora), quantidade: entrada.quantidade, precoUnitario: entrada.precoUnitario, descricao: entrada.descricao });
+    this.esquecer(orgId);
+  }
+
+  async editarCompra(orgId: string, id: string, compra: EditarCompra, agora = Date.now()): Promise<void> {
+    if (!(await this.repositorio.compra(orgId, id))) throw new NotFoundException({ codigo: 'COMPRA_NAO_ENCONTRADA', mensagem: 'Esta compra não existe mais.' });
+    if (compra.dia > diaNaFazenda(agora)) throw new BadRequestException({ codigo: 'COMPRA_NO_FUTURO', mensagem: 'O dia da compra não pode ser depois de hoje.' });
+    await this.repositorio.editarCompra(orgId, id, compra);
+    this.esquecer(orgId);
+  }
+
+  async apagarCompra(orgId: string, id: string): Promise<void> {
+    if (!(await this.repositorio.compra(orgId, id))) throw new NotFoundException({ codigo: 'COMPRA_NAO_ENCONTRADA', mensagem: 'Esta compra não existe mais.' });
+    await this.repositorio.apagarCompra(orgId, id);
+    this.esquecer(orgId);
+  }
+
+  /**
+   * Corrige o insumo. Mudar a unidade de um insumo que já tem compra ou lançamento exige o `fator` (unidades novas em uma
+   * antiga), para converter tudo junto; sem ele, recusa (senão 10 sacos virariam 10 kg). Mínimo e conversões que não
+   * foram mexidos (iguais aos guardados) são convertidos pelo mesmo fator.
+   */
+  async editarInsumo(orgId: string, id: string, edicao: EditarInsumo): Promise<void> {
+    const todos = await this.repositorio.insumos(orgId);
+    const atual = todos.find((i) => i.id === id);
+    if (!atual) throw new NotFoundException({ codigo: 'INSUMO_NAO_ENCONTRADO', mensagem: 'Este insumo não está no estoque.' });
+    const busca = nomeDeBusca(edicao.nome);
+    const outro = todos.find((i) => i.id !== id && (i.nomeBusca === busca || i.apelidos.includes(busca)));
+    if (outro) throw new ConflictException({ codigo: 'INSUMO_JA_EXISTE', mensagem: `Já existe outro insumo chamado "${outro.nome}".` });
+    const trocouUnidade = mesmaUnidade(atual.unidade, edicao.unidade) === false;
+    let fator: number | null = null;
+    if (trocouUnidade) {
+      const [compras, lancados] = await Promise.all([this.repositorio.compras(orgId), this.repositorio.manejos(orgId, '0000-01-01', '9999-12-31')]);
+      const temCompra = compras.some((c) => c.insumoId === id);
+      const temDose = atual.grupo !== 'semente' && lancados.some((m) => m.insumos.some((u) => u.insumoId === id));
+      fator = edicao.fator ?? null;
+      if ((temCompra || temDose) && !fator) {
+        throw new BadRequestException({ codigo: 'UNIDADE_PRECISA_DE_CONVERSAO', mensagem: `Diga quantos ${edicao.unidade} há em 1 ${atual.unidade}: as compras e os lançamentos estão em ${atual.unidade} e serão convertidos.` });
+      }
+    }
+    // Campo que a pessoa não mexeu (igual ao guardado) acompanha a conversão; o que ela digitou vale como está.
+    const converter = (novo: number | null, antigo: number | null, f: (v: number) => number) => (fator && novo !== null && novo === antigo ? duasCasas(f(novo)) : novo);
+    await this.repositorio.editarInsumo(
+      orgId,
+      atual,
+      {
+        nome: edicao.nome,
+        grupo: edicao.grupo,
+        unidade: edicao.unidade.trim(),
+        minimo: converter(edicao.minimo, atual.minimo, (v) => v * fator!),
+        sementesPorUnidade: edicao.grupo === 'semente' ? converter(edicao.sementesPorUnidade, atual.sementesPorUnidade, (v) => v / fator!) : null,
+        dosePorUnidade: edicao.grupo !== 'semente' ? converter(edicao.dosePorUnidade, atual.dosePorUnidade, (v) => v / fator!) : null,
+      },
+      fator,
+    );
+    this.esquecer(orgId);
+  }
+
+  /** Apaga o insumo e as compras dele. Se um plano da safra usa este nome, ele volta na próxima leitura, sem compra. */
+  async apagarInsumo(orgId: string, id: string): Promise<void> {
+    if (!(await this.repositorio.insumo(orgId, id))) throw new NotFoundException({ codigo: 'INSUMO_NAO_ENCONTRADO', mensagem: 'Este insumo não está no estoque.' });
+    await this.repositorio.apagarInsumo(orgId, id);
     this.esquecer(orgId);
   }
 }
 
+/** Mesma unidade, sem ligar para maiúsculas e espaços ("L" e "l"). */
+const mesmaUnidade = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /** O que o plano leva, por hectare: variedade (sementes/ha) e o produto com a dose. */
 function dosesDoPlano(p: PlanoGravado, achar: (nome: string) => InsumoGuardado | null): Dose[] {
   const doses: Dose[] = [];
-  if (p.operacao === 'plantio' && p.variedade) doses.push({ insumo: achar(p.variedade), nome: p.variedade, grupo: 'semente', dose: p.sementesPorHa });
+  if (p.operacao === 'plantio' && p.variedade) doses.push({ insumo: achar(p.variedade), nome: p.variedade, grupo: 'semente', dose: p.sementesPorHa, base: 'sementes' });
   if (p.produto && (p.operacao === 'plantio' || p.operacao === 'adubacao' || p.operacao === 'pulverizacao')) {
-    doses.push({ insumo: achar(p.produto), nome: p.produto, grupo: p.operacao === 'pulverizacao' ? 'defensivo' : 'fertilizante', dose: p.doseProduto });
+    // No plano a dose do produto é em L/ha na pulverização e em kg/ha no adubo.
+    const pulverizacao = p.operacao === 'pulverizacao';
+    doses.push({ insumo: achar(p.produto), nome: p.produto, grupo: pulverizacao ? 'defensivo' : 'fertilizante', dose: p.doseProduto, base: pulverizacao ? 'L' : 'kg' });
   }
   // O que já existe no estoque vale com o grupo de lá (a pessoa pode ter cadastrado diferente).
   return doses.map((d) => (d.insumo ? { ...d, nome: d.insumo.nome, grupo: d.insumo.grupo } : d));
@@ -375,14 +499,22 @@ function tituloDoPlano(p: PlanoGravado): string {
   return p.produto ?? NOME_DO_MANEJO[p.operacao];
 }
 
-const unidadeDaDose = (d: Dose) => (d.grupo === 'semente' ? 'sem/ha' : d.insumo ? `${d.insumo.unidade}/ha` : d.grupo === 'defensivo' ? 'L/ha' : 'kg/ha');
+const unidadeDaDose = (d: Dose) => (d.base === 'sementes' ? 'sem/ha' : d.base ? `${d.base}/ha` : `${d.insumo?.unidade ?? ''}/ha`);
+
+/** A dose na unidade do estoque por hectare (semente: sementes por hectare), como o "Lançar manejo" pede. */
+function doseNoEstoque(d: Dose): number | null {
+  if (d.dose === null) return null;
+  if (d.base === null || d.base === 'sementes') return d.dose;
+  const fator = fatorDaDose(d.insumo, d.base);
+  return fator ? Math.round((d.dose / fator) * 10_000) / 10_000 : null;
+}
 
 /** Monta o manejo com o total e o custo de cada insumo (custo = total x preço médio das compras). */
 function montado(base: Omit<Manejo, 'insumos'>, doses: Dose[], areaQueConta: number | null, estimado: boolean, precos: Precos, cultura: string | null = null): Montado {
   const insumos: InsumoUsado[] = doses.map((d) => {
     const total = totalNoEstoque(d, areaQueConta);
     const preco = d.insumo ? (precos.get(d.insumo.id) ?? null) : null;
-    return { insumoId: d.insumo?.id ?? null, nome: d.nome, grupo: d.grupo, dose: d.dose, unidadeDose: unidadeDaDose(d), total, unidade: d.insumo?.unidade ?? null, custo: total !== null && preco !== null ? Math.round(total * preco) : null, estimado };
+    return { insumoId: d.insumo?.id ?? null, nome: d.nome, grupo: d.grupo, dose: d.dose, unidadeDose: unidadeDaDose(d), total, unidade: d.insumo?.unidade ?? null, custo: total !== null && preco !== null ? Math.round(total * preco) : null, estimado, doseNoEstoque: doseNoEstoque(d) };
   });
   return { manejo: { ...base, insumos }, doses, areaDoPlano: base.areaHa, areaQueConta, cultura };
 }
@@ -402,7 +534,8 @@ function precosMedios(compras: { insumoId: string; quantidade: number; precoUnit
 function montadoDoLancado(m: ManejoGuardado, talhao: Talhao, porId: Map<string, InsumoGuardado>, precos: Precos): Montado {
   const doses: Dose[] = m.insumos.flatMap((u) => {
     const insumo = porId.get(u.insumoId);
-    return insumo ? [{ insumo, nome: insumo.nome, grupo: insumo.grupo, dose: u.dose }] : [];
+    // Lançado à mão: semente em sementes por hectare; o resto já na unidade do estoque.
+    return insumo ? [{ insumo, nome: insumo.nome, grupo: insumo.grupo, dose: u.dose, base: insumo.grupo === 'semente' ? ('sementes' as const) : null }] : [];
   });
   const nomes = doses.map((d) => d.nome);
   const titulo = m.tipo === 'observacao' ? (m.observacao?.split('\n')[0]?.slice(0, 60) ?? 'Anotação') : m.tipo === 'plantio' && m.cultura ? [m.cultura, ...nomes.filter((_, i) => doses[i]!.grupo === 'semente')].join(' ') : nomes.length ? nomes.join(' + ') : NOME_DO_MANEJO[m.tipo];
@@ -456,7 +589,7 @@ function estoqueDe(insumos: InsumoGuardado[], compras: { id: string; insumoId: s
   return insumos.map((ins) => {
     const entradas: Movimento[] = compras
       .filter((c) => c.insumoId === ins.id)
-      .map((c) => ({ id: c.id, dia: c.dia, tipo: 'entrada', quantidade: c.quantidade, descricao: c.descricao ?? 'Compra', automatica: false, estimado: false }));
+      .map((c) => ({ id: c.id, dia: c.dia, tipo: 'entrada', quantidade: c.quantidade, descricao: c.descricao ?? 'Compra', automatica: false, estimado: false, precoUnitario: c.precoUnitario }));
     const saidas: Movimento[] = [];
     let previsto = 0;
     for (const m of montados) {
@@ -481,6 +614,8 @@ function estoqueDe(insumos: InsumoGuardado[], compras: { id: string; insumoId: s
         estimado,
       });
     }
+    // Dose do plano que não converte para a unidade do estoque (adubo em sacos sem o peso do saco): avisa na tela.
+    const semConversao = montados.some((m) => m.manejo.situacao !== 'planejado' && m.doses.some((d) => d.insumo?.id === ins.id && d.base !== null && d.dose !== null && fatorDaDose(d.insumo, d.base) === null));
     const comprado = entradas.reduce((s, e) => s + e.quantidade, 0);
     const usado = saidas.reduce((s, e) => s + e.quantidade, 0);
     return {
@@ -492,10 +627,14 @@ function estoqueDe(insumos: InsumoGuardado[], compras: { id: string; insumoId: s
       minimo: ins.minimo,
       precoMedio: precos.get(ins.id) ?? null,
       sementesPorUnidade: ins.sementesPorUnidade,
+      dosePorUnidade: ins.dosePorUnidade,
+      unidadeDaDose: BASE_DO_GRUPO[ins.grupo],
+      semConversao,
       usadoNaSafra: umaCasa(usado),
       estimadoNaSafra: umaCasa(saidas.filter((e) => e.estimado).reduce((s, e) => s + e.quantidade, 0)),
       previsto: umaCasa(previsto),
-      movimentos: [...entradas, ...saidas].sort((a, b) => b.dia.localeCompare(a.dia)).slice(0, 40),
+      // Todas as compras (para poder corrigir qualquer uma) e as 40 saídas mais recentes.
+      movimentos: [...entradas, ...saidas.sort((a, b) => b.dia.localeCompare(a.dia)).slice(0, 40)].sort((a, b) => b.dia.localeCompare(a.dia)),
     };
   });
 }
