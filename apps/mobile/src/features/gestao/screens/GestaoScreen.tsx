@@ -79,6 +79,9 @@ export function GestaoScreen() {
               ))}
             </>
           )}
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/gestao/passo-a-passo', params: { rever: '1' } })} style={({ pressed }) => [styles.rever, pressed && { opacity: 0.85 }]}>
+            <Text style={styles.reverTexto}>Ver passo a passo novamente</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </View>
@@ -112,5 +115,7 @@ const styles = StyleSheet.create({
   estoqueTexto: { fontFamily: fontes.regular, fontSize: 14, lineHeight: 19, color: cores.textoMedio },
   seta: { fontFamily: fontes.titulo, fontSize: 26, color: cores.textoMedio },
   nota: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoSuave, paddingHorizontal: 4 },
+  rever: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, borderWidth: 1.5, borderColor: cores.bordaForte, marginTop: 16 },
+  reverTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.mata },
   secao: { fontFamily: fontes.titulo, fontSize: 20, color: cores.texto, marginTop: 8 },
 });
