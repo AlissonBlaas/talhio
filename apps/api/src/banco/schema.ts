@@ -1,4 +1,4 @@
-import type { FazendaImportada, MarcaDoRefeito } from '@talhio/deere';
+import type { FazendaImportada, InsumoDaOperacao, MarcaDoRefeito } from '@talhio/deere';
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 /**
@@ -742,4 +742,36 @@ export const manejos = pgTable(
     criadoEm: criadoEm(),
   },
   (t) => [index('manejos_org_talhao_idx').on(t.orgId, t.talhaoId)],
+);
+
+/**
+ * Manejos lidos das operações de campo da John Deere (Field Operations), um por operação: o que foi plantado, aplicado e
+ * colhido, com produto, variedade, dose REAL e produtividade. Entram no caderno do talhão marcados "Veio da John Deere"
+ * e dão baixa no estoque com o total aplicado no lugar da estimativa do plano. `modificado_em` é o `modifiedTime` da
+ * operação: só é relida quando muda.
+ */
+export const manejosDaDeere = pgTable(
+  'manejos_da_deere',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    operacaoId: text('operacao_id').notNull(),
+    /** Id do talhão NA John Deere (o Talhio traduz para o dele ao montar o caderno). */
+    talhaoDeereId: text('talhao_deere_id').notNull(),
+    tipo: text('tipo').$type<'preparo' | 'plantio' | 'adubacao' | 'pulverizacao' | 'colheita'>().notNull(),
+    /** AAAA-MM-DD no fuso da fazenda: primeiro e último dia da operação. */
+    dia: text('dia').notNull(),
+    diaFim: text('dia_fim'),
+    modificadoEm: text('modificado_em'),
+    cultura: text('cultura'),
+    areaHa: doublePrecision('area_ha'),
+    insumos: jsonb('insumos').$type<InsumoDaOperacao[]>().notNull(),
+    produtividadeKgHa: doublePrecision('produtividade_kg_ha'),
+    umidadePct: doublePrecision('umidade_pct'),
+    maquinaIds: jsonb('maquina_ids').$type<string[]>().notNull(),
+    operadores: jsonb('operadores').$type<string[]>().notNull(),
+    /** A medição com os totais foi lida (falso = só o nome do produto e a taxa, sem total). */
+    comTotais: boolean('com_totais').notNull(),
+    lidoEm: timestamp('lido_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.operacaoId] }), index('manejos_da_deere_org_dia_idx').on(t.orgId, t.dia)],
 );

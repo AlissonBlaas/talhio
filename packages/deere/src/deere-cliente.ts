@@ -111,8 +111,8 @@ export class ClienteDeere {
   }
 
   /** Um recurso só. `caminho` começa com "/" (ex.: "/organizations/1/fields/2"). */
-  async obter<T>(orgId: string, caminho: string): Promise<T> {
-    return this.pedir<T>(orgId, caminho.startsWith('http') ? caminho : `${this.cfg.baseUrl}${caminho}`);
+  async obter<T>(orgId: string, caminho: string, cabecalhos?: Record<string, string>): Promise<T> {
+    return this.pedir<T>(orgId, caminho.startsWith('http') ? caminho : `${this.cfg.baseUrl}${caminho}`, undefined, false, ACEITA_JSON, cabecalhos);
   }
 
   /** Como `obter`, pedindo à Deere a lista inteira numa resposta só (sem paginar). Usado nas medições da máquina. */

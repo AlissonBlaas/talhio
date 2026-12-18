@@ -33,6 +33,8 @@ export interface ProvedorMaquinas {
   consumoDiario?(orgId: string, maquinaId: string, desde: string, ate: string): Promise<import('./medicoes').ConsumoDoDia[]>;
   /** Área e horas por máquina e dia, de `de` a `ate` (AAAA-MM-DD), pelas operações de campo. Espera a John Deere. */
   areaDasOperacoes?(orgId: string, de: string, ate: string): Promise<import('./deere-provedor').AreaDoDia[]>;
+  /** Manejos (plantio, aplicação, colheita, preparo) das operações de campo desde `desde`, com produto, dose real e produtividade. */
+  manejosDasOperacoes?(orgId: string, desde: string, jaLidos: Map<string, string | null>): Promise<{ manejos: import('./manejos').ManejoDaOperacao[]; existentes: string[]; medicoesLidas: number; falhas: number; faltam: number }>;
   rastroDeHoje?(orgId: string, maquinaId: string): Promise<[number, number][][]>;
   /** Pontos do caminho de hoje, em ordem de hora (o que `rastroDeHoje` já guardou). Não consulta o fornecedor. */
   caminhoDeHoje?(orgId: string, maquinaId: string): { t: number; lng: number; lat: number; kmh: number }[];

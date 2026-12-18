@@ -17,3 +17,4 @@ export * from './marca-do-refeito';
 export * from './refazer-fila';
 export * from './shapefile';
 export * from './dxf';
+export * from './manejos';

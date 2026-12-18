@@ -651,6 +651,11 @@ export class TalhoesService {
    * Para onde mandar na John Deere o que é de um talhão (a linha AB): o id dele LÁ. Talhão desenhado no app sem cópia
    * na Deere devolve nulo (não há para onde mandar); talhão que veio da própria Deere usa o id que já tem.
    */
+  /** Id na John Deere de cada talhão do Talhio que tem cópia lá (desenhado no app ou de arquivo): talhão do Talhio -> id lá. */
+  copiasNaDeere(orgId: string): Promise<Map<string, string>> {
+    return this.repositorio.naDeere(orgId);
+  }
+
   async idNaDeere(orgId: string, talhaoId: string): Promise<string | null> {
     const copia = (await this.repositorio.naDeere(orgId)).get(talhaoId);
     if (copia) return copia;

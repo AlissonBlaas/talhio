@@ -109,6 +109,11 @@ export class ProvedorPorFazenda implements ProvedorMaquinas {
     const p = this.de(orgId);
     return p.areaDasOperacoes ? p.areaDasOperacoes(orgId, de, ate) : [];
   }
+  async manejosDasOperacoes(orgId: string, desde: string, jaLidos: Map<string, string | null>) {
+    const p = this.de(orgId);
+    // Sem a fonte (demonstração): nada a importar e nada a apagar do que já está guardado.
+    return p.manejosDasOperacoes ? p.manejosDasOperacoes(orgId, desde, jaLidos) : { manejos: [], existentes: [...jaLidos.keys()], medicoesLidas: 0, falhas: 0, faltam: 0 };
+  }
   async rastroDeHoje(orgId: string, maquinaId: string) {
     const p = this.de(orgId);
     return p.rastroDeHoje ? p.rastroDeHoje(orgId, maquinaId) : [];
