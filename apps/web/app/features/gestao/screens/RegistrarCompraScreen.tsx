@@ -10,6 +10,12 @@ import { quantidade, reaisComCentavos } from "../textos";
 
 const GRUPOS: GrupoDoEstoque[] = ["semente", "fertilizante", "defensivo", "outro"];
 
+/** Para onde voltar depois de salvar ou cancelar. Só endereço da própria gestão (`?volta=`, usado pela apresentação). */
+function useVolta() {
+  const volta = useSearchParams()[0].get("volta");
+  return volta && /^\/gestao(\/|\?|$)/.test(volta) ? volta : "/gestao/estoque";
+}
+
 /** Entrada de compra no estoque: de um insumo que já existe ou de um novo. O preço refaz o preço médio. */
 export function RegistrarCompraScreen() {
   const insumoId = useSearchParams()[0].get("insumoId");
@@ -28,14 +34,15 @@ export function RegistrarCompraScreen() {
 
 function Formulario({ insumo }: { insumo?: InsumoDoEstoque }) {
   const navegar = useNavigate();
+  const volta = useVolta();
   const form = useFormularioDeCompra(insumo);
   const registrar = useRegistrarEntrada();
   const salvar = () => {
-    if (form.pronto) registrar.fazer(form.montar(), { onSuccess: () => navegar("/gestao/estoque") });
+    if (form.pronto) registrar.fazer(form.montar(), { onSuccess: () => navegar(volta) });
   };
   return (
     <section className="tela">
-      <Cabecalho voltar="/gestao/estoque" titulo="Registrar compra" subtitulo={insumo?.nome ?? "Insumo novo"} />
+      <Cabecalho voltar={volta} titulo="Registrar compra" subtitulo={insumo?.nome ?? "Insumo novo"} />
       <form
         className="cartao formulario"
         onSubmit={(e) => {
@@ -112,7 +119,7 @@ function Formulario({ insumo }: { insumo?: InsumoDoEstoque }) {
         </div>
         {registrar.erro ? <p className="aviso aviso--atencao">{registrar.erro.message}</p> : null}
         <div className="acoes">
-          <button type="button" className="botao botao--neutro" onClick={() => navegar("/gestao/estoque")}>
+          <button type="button" className="botao botao--neutro" onClick={() => navegar(volta)}>
             Cancelar
           </button>
           <button type="submit" className="botao botao--principal" disabled={!form.pronto || registrar.salvando}>
