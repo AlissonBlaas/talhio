@@ -106,13 +106,18 @@ function Passada({ feita, atrasoMs }: { feita: boolean; atrasoMs: number }) {
   );
 }
 
+/** Altura de dentro do tanque (sem a borda). */
+const ALTURA_DO_TANQUE = 124;
+
 /** Passo 4: o estoque de um insumo baixando pela dose do plano vezes a área feita. */
 export function DesenhoDoEstoque() {
-  const nivel = useSharedValue(100);
+  // Em pontos, não em porcentagem: o tanque tem altura fixa e o cartão não muda de tamanho enquanto o nível desce
+  // do comprado (cheio) até o saldo (13.920 de 24.000 = 58%).
+  const nivel = useSharedValue(ALTURA_DO_TANQUE);
   useEffect(() => {
-    nivel.value = withDelay(500, withTiming(58, { duration: 1400, easing: Easing.inOut(Easing.cubic) }));
+    nivel.value = withDelay(500, withTiming(ALTURA_DO_TANQUE * 0.58, { duration: 1400, easing: Easing.out(Easing.cubic) }));
   }, [nivel]);
-  const estilo = useAnimatedStyle(() => ({ height: `${nivel.value}%` as DimensionValue }));
+  const estilo = useAnimatedStyle(() => ({ height: nivel.value }));
   return (
     <View style={[styles.papel, styles.estoque]}>
       <View style={styles.tanque}>
@@ -179,10 +184,10 @@ const styles = StyleSheet.create({
   passada: { width: 10, height: '100%', justifyContent: 'flex-end' },
   passadaFalta: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: 5, borderWidth: 2, borderColor: cores.atalhoBorda, borderStyle: 'dashed' },
   passadaFeita: { width: '100%', borderRadius: 5, backgroundColor: cores.folha },
-  estoque: { flexDirection: 'row', alignItems: 'stretch' },
-  tanque: { width: 64, minHeight: 150, borderRadius: 20, borderWidth: 2, borderColor: cores.bordaForte, backgroundColor: cores.fundo, justifyContent: 'flex-end', overflow: 'hidden' },
+  estoque: { flexDirection: 'row', alignItems: 'center' },
+  tanque: { width: 52, height: 128, borderRadius: 18, borderWidth: 2, borderColor: cores.bordaForte, backgroundColor: cores.fundo, justifyContent: 'flex-end', overflow: 'hidden' },
   tanqueNivel: { width: '100%', backgroundColor: cores.milho },
-  estoqueTextos: { flex: 1, gap: 8, justifyContent: 'center' },
+  estoqueTextos: { flex: 1, gap: 8 },
   comeco: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   comecoNumero: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: cores.bordaForte, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
   comecoNumeroAgora: { backgroundColor: cores.milho, borderColor: cores.milho, borderStyle: 'solid' },
