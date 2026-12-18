@@ -1152,7 +1152,9 @@ Backend (`apps/api/src`)
   no dia. Relatório enviado ao grupo do WhatsApp (botão, IA e resumo semanal) leva logo depois uma mensagem
   "📦 Insumos" (`gestao/texto-insumos.ts`, `RelatoriosEnvioService.enviarInsumos`): só insumos com compra, usado no
   período ("≈" se estimado), saldo, o que os planos ainda vão usar e quanto falta; não vai em relatório de só algumas
-  máquinas; falha nela não desfaz o relatório. FALTA: aviso de falta sozinho por push, web, IA. Não visto num aparelho.
+  máquinas; falha nela não desfaz o relatório. Web (18/12, pedido do Alisson: "faça as telas para o web"): `apps/web/app/features/gestao`, mesma API e mesmas regras do app,
+  rotas `/gestao`, `/gestao/estoque`, `/gestao/compra?insumoId=`, `/gestao/talhoes/:id` e `/gestao/talhoes/:id/lancar?planoId=`,
+  item "Gestão da safra" no menu; talhões em tabela. FALTA: aviso de falta sozinho por push, IA. Não visto num aparelho.
 - Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
   (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,
   `routes/termos.tsx`, moldura `componentes/PaginaLegal.tsx` com a data da versão e o responsável: o EI do CNPJ
