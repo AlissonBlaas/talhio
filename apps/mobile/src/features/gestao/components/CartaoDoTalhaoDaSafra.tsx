@@ -17,8 +17,10 @@ export function CartaoDoTalhaoDaSafra({ talhao, aoTocar }: { talhao: TalhaoDaSaf
   return (
     <Pressable accessibilityRole="button" onPress={aoTocar} style={({ pressed }) => [styles.cartao, pressed && styles.tocado]}>
       <View style={styles.topo}>
-        <Text style={styles.nome}>{talhao.nome}</Text>
-        <Text style={styles.area}>{talhao.areaHa.toLocaleString('pt-BR')} ha</Text>
+        <Text style={styles.nome} numberOfLines={2}>
+          {talhao.nome}
+        </Text>
+        <Text style={styles.area} numberOfLines={1}>{talhao.areaHa.toLocaleString('pt-BR')} ha</Text>
         <View style={styles.selo}>
           <Text style={styles.seloTexto}>{NOME_DO_ESTAGIO[talhao.estagio]}</Text>
         </View>
@@ -43,9 +45,9 @@ const styles = StyleSheet.create({
   cartao: { backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda, borderRadius: 22, padding: 16, gap: 4 },
   tocado: { opacity: 0.85 },
   topo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  nome: { fontFamily: fontes.titulo, fontSize: 20, color: cores.texto },
-  area: { flex: 1, fontFamily: fontes.regular, fontSize: 14, color: cores.textoSuave },
-  selo: { backgroundColor: cores.primarioSuave, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  nome: { flex: 1, fontFamily: fontes.titulo, fontSize: 20, color: cores.texto },
+  area: { flexShrink: 0, fontFamily: fontes.regular, fontSize: 14, color: cores.textoSuave },
+  selo: { flexShrink: 0, backgroundColor: cores.primarioSuave, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
   seloTexto: { fontFamily: fontes.semi, fontSize: 12, color: cores.textoSobreSuave },
   cultura: { fontFamily: fontes.semi, fontSize: 15, color: cores.textoMedio },
   detalhe: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoSuave },
