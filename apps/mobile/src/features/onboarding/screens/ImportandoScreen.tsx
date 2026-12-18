@@ -1,5 +1,6 @@
-import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,11 +22,16 @@ const PAUSA_NO_FIM_MS = 1400;
 export function ImportandoScreen() {
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
+  // `?previa=1` (atalho de desenvolvimento na Config): busca tudo de novo ao abrir e não fecha sozinha.
+  const previa = useLocalSearchParams<{ previa?: string }>().previa === '1';
+  const queryClient = useQueryClient();
+  // Uma vez, antes de as consultas da tela montarem: assim elas abrem já buscando de novo.
+  useState(() => previa && void queryClient.invalidateQueries());
   const { etapas, terminou, prontas, podeSeguirAntes } = useImportacaoDaFazenda();
 
   const sair = () => (router.canGoBack() ? router.back() : router.replace('/'));
   useEffect(() => {
-    if (!terminou) return;
+    if (!terminou || previa) return;
     const t = setTimeout(sair, PAUSA_NO_FIM_MS);
     return () => clearTimeout(t);
     // `sair` muda a cada render; o que importa é só quando termina.
@@ -53,6 +59,11 @@ export function ImportandoScreen() {
         <Text style={styles.nota}>Os meses anteriores (horas, combustível e área de cada máquina) continuam chegando por trás e aparecem nos relatórios aos poucos.</Text>
       </View>
 
+      {previa && terminou ? (
+        <Pressable accessibilityRole="button" onPress={sair} style={({ pressed }) => [styles.seguir, pressed && { opacity: 0.7 }]}>
+          <Text style={styles.seguirTexto}>Fechar a prévia</Text>
+        </Pressable>
+      ) : null}
       {podeSeguirAntes ? (
         <Pressable accessibilityRole="button" onPress={sair} style={({ pressed }) => [styles.seguir, pressed && { opacity: 0.7 }]}>
           <Text style={styles.seguirTexto}>Entrar enquanto termina</Text>

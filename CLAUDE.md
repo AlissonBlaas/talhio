@@ -1216,7 +1216,9 @@ Backend (`apps/api/src`)
   (máquinas com posição, talhões, implementos e o relatório de hoje) e cada frase vira check com o que chegou ("12
   máquinas, 9 com posição"); etapa que falha não segura a tela. Sai sozinha 1,4 s depois de tudo chegar (o onboarding cai
   no passo 2); depois de 60 s aparece "Entrar enquanto termina". `TratorAndando`: trator na passada, linha cheia atrás e
-  tracejada na frente. O histórico de 12 meses NÃO é esperado (vem por trás; a tela diz isso). Não visto num aparelho.
+  tracejada na frente. O histórico de 12 meses NÃO é esperado (vem por trás; a tela diz isso). Só em desenvolvimento, a
+  Config tem "Ver a tela de importação (dev)" (`/importando?previa=1`: busca tudo de novo e não fecha sozinha). Não
+  visto num aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
