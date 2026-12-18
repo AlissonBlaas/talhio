@@ -23,7 +23,7 @@ export function CadernoDoTalhaoScreen() {
   const talhao = caderno?.talhao;
   const confirmar = (planoId: string) => router.push({ pathname: '/gestao/lancar', params: { talhaoId: id, planoId } });
   const perguntarSeApaga = (manejoId: string, titulo: string) =>
-    Alert.alert('Apagar este lançamento?', `${titulo}. O que ele tirou do estoque volta, e o custo sai do talhão.`, [
+    Alert.alert('Apagar este lançamento?', `${titulo}. O que ele tirou do estoque volta, e o custo sai do talhão. Se ele confirmava um plano, volta a valer a estimativa do plano.`, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Apagar', style: 'destructive', onPress: () => apagar(manejoId, { onError: (falha) => Alert.alert('Não consegui apagar', falha.message) }) },
     ]);
@@ -75,6 +75,7 @@ export function CadernoDoTalhaoScreen() {
                       manejo={m}
                       ultimo={i === caderno.manejos.length - 1}
                       aoConfirmar={admin && m.origem === 'plano' && m.situacao !== 'planejado' && m.planoId ? () => confirmar(m.planoId!) : undefined}
+                      aoCorrigir={admin && m.origem === 'manual' ? () => router.push({ pathname: '/gestao/lancar', params: { talhaoId: talhao.id, manejoId: m.id } }) : undefined}
                       aoApagar={admin && m.origem === 'manual' ? () => perguntarSeApaga(m.id, m.titulo) : undefined}
                     />
                   ))}

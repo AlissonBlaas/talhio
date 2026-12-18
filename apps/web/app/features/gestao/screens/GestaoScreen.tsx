@@ -7,12 +7,14 @@ import { Carregando, ErroComTentarDeNovo, Vazio } from "~/shared/components/Esta
 import { BarraDeCustos } from "../components/BarraDeCustos";
 import { PortaDaGestao } from "../components/PortaDaGestao";
 import { useResumoDaSafra } from "../hooks/useGestao";
+import { useTalhoesDaSafra } from "../hooks/useTalhoesDaSafra";
 import { diaCurto, ha, reais } from "../textos";
 
 /** Gestão da safra: quanto custou até agora, em que pé está cada talhão e se o estoque dá para o que falta. */
 export function GestaoScreen() {
   const navegar = useNavigate();
   const { resumo, carregando, erro, atualizar } = useResumoDaSafra();
+  const talhoes = useTalhoesDaSafra(resumo?.talhoes ?? []);
   return (
     <section className="tela">
       <Cabecalho
@@ -67,7 +69,9 @@ export function GestaoScreen() {
               <Link to="/gestao/estoque" className={`cartao cartao--elo${resumo.insumosEmFalta > 0 ? " insumo--falta" : ""}`}>
                 <strong>Estoque de insumos</strong>
                 <span className="apoio">
-                  {resumo.insumosEmFalta > 0 ? `${resumo.insumosEmFalta} ${resumo.insumosEmFalta === 1 ? "insumo precisa" : "insumos precisam"} de compra para o que está planejado` : "Tudo o que está planejado tem estoque"}
+                  {resumo.insumosEmFalta > 0
+                    ? `${resumo.insumosEmFalta} ${resumo.insumosEmFalta === 1 ? "insumo precisa" : "insumos precisam"} de compra para o que está planejado`
+                    : "Tudo o que está planejado tem estoque"}
                 </span>
               </Link>
             </div>
@@ -84,40 +88,60 @@ export function GestaoScreen() {
           {resumo.talhoes.length === 0 ? (
             <Vazio>A fazenda ainda não tem talhões. Importe ou desenhe os talhões para começar o caderno.</Vazio>
           ) : (
-            <div className="cartao tabela-rolavel">
-              <table className="tabela">
-                <thead>
-                  <tr>
-                    <th>Talhão</th>
-                    <th>Cultura</th>
-                    <th>Estágio</th>
-                    <th>Último manejo</th>
-                    <th className="tabela__numero">Área</th>
-                    <th className="tabela__numero">Custo/ha</th>
-                    <th className="tabela__numero">sc/ha</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {resumo.talhoes.map((t) => (
-                    <tr key={t.id} className="tabela__linha--elo" onClick={() => navegar(`/gestao/talhoes/${encodeURIComponent(t.id)}`)}>
-                      <td className="tabela__nome">
-                        <Link to={`/gestao/talhoes/${encodeURIComponent(t.id)}`}>{t.nome}</Link>
-                        {t.grupo ? <span className="apoio"> · {t.grupo}</span> : null}
-                      </td>
-                      <td>{t.cultura ? `${t.cultura}${t.variedade ? ` ${t.variedade}` : ""}` : "—"}</td>
-                      <td>
-                        {NOME_DO_ESTAGIO[t.estagio]}
-                        {t.diasDesdePlantio !== null ? <span className="apoio"> · {t.diasDesdePlantio} dias</span> : null}
-                      </td>
-                      <td>{t.ultimoManejo ? `${NOME_DO_MANEJO[t.ultimoManejo.tipo]}, ${diaCurto(t.ultimoManejo.dia)}` : "—"}</td>
-                      <td className="tabela__numero">{ha(t.areaHa)}</td>
-                      <td className="tabela__numero">{reais(t.custo.porHa)}</td>
-                      <td className="tabela__numero">{t.produtividadeScHa !== null ? t.produtividadeScHa.toLocaleString("pt-BR") : "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="filtros" role="search">
+                <input type="search" aria-label="Buscar talhão" placeholder="Buscar pelo nome, grupo ou cultura" value={talhoes.busca} onChange={(e) => talhoes.setBusca(e.target.value)} />
+              </div>
+              {talhoes.total === 0 ? (
+                <Vazio>Nenhum talhão com “{talhoes.busca}”.</Vazio>
+              ) : (
+                <div className="cartao tabela-rolavel">
+                  <table className="tabela">
+                    <thead>
+                      <tr>
+                        <th>Talhão</th>
+                        <th>Cultura</th>
+                        <th>Estágio</th>
+                        <th>Último manejo</th>
+                        <th className="tabela__numero">Área</th>
+                        <th className="tabela__numero">Custo/ha</th>
+                        <th className="tabela__numero">sc/ha</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {talhoes.lista.map((t) => (
+                        <tr key={t.id} className="tabela__linha--elo" onClick={() => navegar(`/gestao/talhoes/${encodeURIComponent(t.id)}`)}>
+                          <td className="tabela__nome">
+                            <Link to={`/gestao/talhoes/${encodeURIComponent(t.id)}`}>{t.nome}</Link>
+                            {t.grupo ? <span className="apoio"> · {t.grupo}</span> : null}
+                          </td>
+                          <td>{t.cultura ? `${t.cultura}${t.variedade ? ` ${t.variedade}` : ""}` : "—"}</td>
+                          <td>
+                            {NOME_DO_ESTAGIO[t.estagio]}
+                            {t.diasDesdePlantio !== null ? <span className="apoio"> · {t.diasDesdePlantio} dias</span> : null}
+                          </td>
+                          <td>{t.ultimoManejo ? `${NOME_DO_MANEJO[t.ultimoManejo.tipo]}, ${diaCurto(t.ultimoManejo.dia)}` : "—"}</td>
+                          <td className="tabela__numero">{ha(t.areaHa)}</td>
+                          <td className="tabela__numero">{reais(t.custo.porHa)}</td>
+                          <td className="tabela__numero">{t.produtividadeScHa !== null ? t.produtividadeScHa.toLocaleString("pt-BR") : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {talhoes.paginas > 1 ? (
+                <nav className="paginas" aria-label="Páginas de talhões">
+                  <button type="button" className="botao botao--neutro botao--pequeno" disabled={!talhoes.anterior} onClick={talhoes.anterior}>
+                    ‹ Anterior
+                  </button>
+                  <span className="apoio">{talhoes.faixa}</span>
+                  <button type="button" className="botao botao--neutro botao--pequeno" disabled={!talhoes.proxima} onClick={talhoes.proxima}>
+                    Próxima ›
+                  </button>
+                </nav>
+              ) : null}
+            </>
           )}
         </>
       )}

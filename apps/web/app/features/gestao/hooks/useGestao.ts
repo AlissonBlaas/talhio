@@ -1,4 +1,4 @@
-import type { NovaEntrada, NovoManejo } from "@talhio/shared";
+import type { EditarCompra, EditarInsumo, NovaEntrada, NovoManejo } from "@talhio/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { gestaoApi } from "../api/gestaoApi";
@@ -37,3 +37,8 @@ function useMudancaDaGestao<T>(fazer: (dado: T) => Promise<void>) {
 export const useLancarManejo = () => useMudancaDaGestao((novo: NovoManejo) => gestaoApi.lancarManejo(novo));
 export const useApagarManejo = () => useMudancaDaGestao((id: string) => gestaoApi.apagarManejo(id));
 export const useRegistrarEntrada = () => useMudancaDaGestao((nova: NovaEntrada) => gestaoApi.registrarEntrada(nova));
+export const useEditarManejo = () => useMudancaDaGestao(({ id, novo }: { id: string; novo: NovoManejo }) => gestaoApi.editarManejo(id, novo));
+export const useEditarCompra = () => useMudancaDaGestao(({ id, compra }: { id: string; compra: EditarCompra }) => gestaoApi.editarCompra(id, compra));
+export const useApagarCompra = () => useMudancaDaGestao((id: string) => gestaoApi.apagarCompra(id));
+export const useEditarInsumo = () => useMudancaDaGestao(({ id, edicao }: { id: string; edicao: EditarInsumo }) => gestaoApi.editarInsumo(id, edicao));
+export const useApagarInsumo = () => useMudancaDaGestao((id: string) => gestaoApi.apagarInsumo(id));

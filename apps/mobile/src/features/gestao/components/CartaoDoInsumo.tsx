@@ -6,13 +6,18 @@ import { cores, fontes } from '@/shared/theme/tokens';
 
 import { diaCurto, emFalta, quantidade, reais, reaisComCentavos } from '../textos';
 
-/** Um insumo do estoque: saldo, o que os planos ainda vão tirar e, ao abrir, as últimas entradas e saídas. */
-/** `aoComprar` só para o administrador (sem ele, o botão não aparece). */
-export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque; aoComprar?: () => void }) {
+/** Um insumo do estoque: saldo, o que os planos ainda vão tirar e, ao abrir, as compras e as últimas saídas. */
+/** `aoComprar`, `aoEditar` e `aoCorrigirCompra` só para o administrador (sem eles, os botões não aparecem). */
+type Props = { insumo: InsumoDoEstoque; aoComprar?: () => void; aoEditar?: () => void; aoCorrigirCompra?: (compraId: string) => void };
+
+export function CartaoDoInsumo({ insumo, aoComprar, aoEditar, aoCorrigirCompra }: Props) {
   const [aberto, setAberto] = useState(false);
   const falta = emFalta(insumo);
   const semCompra = insumo.saldo === null;
   const depois = insumo.saldo === null ? null : insumo.saldo - insumo.previsto;
+  // Todas as compras (para corrigir qualquer uma) e as 8 saídas mais recentes.
+  const entradas = insumo.movimentos.filter((m) => m.tipo === 'entrada');
+  const movimentos = [...entradas, ...insumo.movimentos.filter((m) => m.tipo === 'saida').slice(0, 8)].sort((a, b) => b.dia.localeCompare(a.dia));
   return (
     <View style={[styles.cartao, falta && styles.cartaoFalta]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: aberto }} onPress={() => setAberto((a) => !a)} style={styles.topo}>
@@ -42,12 +47,24 @@ export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque;
       {insumo.grupo === 'semente' && insumo.sementesPorUnidade === null ? (
         <Text style={styles.semCompra}>O plano diz sementes por hectare. Informe quantas sementes vêm em cada {insumo.unidade} (na compra) para o Talhio dar baixa.</Text>
       ) : null}
+      {insumo.semConversao ? (
+        <Text style={[styles.linha, styles.alerta]}>
+          O plano dá a dose em {insumo.unidadeDaDose ?? 'outra unidade'} e o estoque está em {insumo.unidade}. Diga quantos {insumo.unidadeDaDose ?? ''} há em cada {insumo.unidade} (em Editar) para o plano dar baixa.
+        </Text>
+      ) : null}
       {semCompra ? <Text style={styles.semCompra}>Sem compra lançada, o Talhio não calcula saldo nem avisa quando vai faltar. Registre a compra para acompanhar.</Text> : null}
       {insumo.minimo !== null && insumo.saldo !== null && insumo.saldo < insumo.minimo ? <Text style={[styles.linha, styles.alerta]}>Abaixo do mínimo ({quantidade(insumo.minimo, insumo.unidade)})</Text> : null}
       {aberto ? (
         <View style={styles.movimentos}>
-          {insumo.movimentos.slice(0, 8).map((m) => (
-            <View key={m.id} style={styles.movimento}>
+          {movimentos.map((m) => (
+            <Pressable
+              key={m.id}
+              accessibilityRole={m.tipo === 'entrada' && aoCorrigirCompra ? 'button' : undefined}
+              accessibilityHint={m.tipo === 'entrada' && aoCorrigirCompra ? 'Corrigir ou apagar esta compra' : undefined}
+              disabled={!(m.tipo === 'entrada' && aoCorrigirCompra)}
+              onPress={() => aoCorrigirCompra?.(m.id)}
+              style={[styles.movimento, m.tipo === 'entrada' && aoCorrigirCompra ? styles.movimentoToque : null]}
+            >
               <Text style={styles.movDia}>{diaCurto(m.dia)}</Text>
               <Text style={styles.movTexto} numberOfLines={2}>
                 {m.descricao}
@@ -58,8 +75,9 @@ export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque;
                 {m.estimado ? '≈' : ''}
                 {quantidade(m.quantidade, insumo.unidade)}
               </Text>
-            </View>
+            </Pressable>
           ))}
+          {entradas.length && aoCorrigirCompra ? <Text style={styles.semCompra}>Toque numa compra para corrigir ou apagar.</Text> : null}
         </View>
       ) : null}
       <View style={styles.acoes}>
@@ -69,6 +87,11 @@ export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque;
         {aoComprar ? (
           <Pressable accessibilityRole="button" onPress={aoComprar} style={styles.acao}>
             <Text style={styles.acaoTexto}>Registrar compra</Text>
+          </Pressable>
+        ) : null}
+        {aoEditar ? (
+          <Pressable accessibilityRole="button" onPress={aoEditar} style={styles.acao}>
+            <Text style={styles.acaoTexto}>Editar</Text>
           </Pressable>
         ) : null}
       </View>
@@ -91,6 +114,7 @@ const styles = StyleSheet.create({
   alerta: { fontFamily: fontes.semi, color: cores.perigoTexto },
   movimentos: { marginTop: 8, gap: 8, borderTopWidth: 1, borderTopColor: cores.divisor, paddingTop: 10 },
   movimento: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  movimentoToque: { minHeight: 44, alignItems: 'center' },
   movDia: { width: 52, fontFamily: fontes.semi, fontSize: 13, color: cores.textoSuave },
   movTexto: { flex: 1, fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoMedio },
   auto: { fontFamily: fontes.semi, color: cores.primario },

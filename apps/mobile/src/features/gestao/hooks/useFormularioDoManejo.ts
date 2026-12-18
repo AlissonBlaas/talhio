@@ -17,22 +17,29 @@ export const lerNumero = (texto: string): number | null => {
 const texto = (n: number | null | undefined) => (n === null || n === undefined ? '' : n.toLocaleString('pt-BR'));
 
 /**
- * Estado do formulário de "Lançar manejo" e a regra do que pode ser salvo. Com `plano` (o manejo do plano no caderno),
- * é a CONFIRMAÇÃO dele: já vem com o tipo, o dia, a área que as máquinas cobriram e a dose de cada insumo do plano.
+ * Estado do formulário de "Lançar manejo" e a regra do que pode ser salvo. Com `inicial`:
+ * - manejo do PLANO no caderno: é a CONFIRMAÇÃO dele, já com o tipo, o dia, a área que as máquinas cobriram e a dose de
+ *   cada insumo do plano convertida para a unidade do estoque;
+ * - lançamento à mão (ou confirmação já feita): é a CORREÇÃO dele, com tudo como foi lançado.
  */
-export function useFormularioDoManejo(talhaoId: string, plano?: Manejo) {
+export function useFormularioDoManejo(talhaoId: string, inicial?: Manejo) {
   const hoje = diaIso(new Date());
-  const [tipo, setTipoBruto] = useState<TipoDeManejo>(plano?.tipo ?? 'pulverizacao');
-  const [dia, setDiaBruto] = useState(plano && plano.dia <= hoje ? plano.dia : hoje);
-  /** null = vale a área que o Talhio mediu no dia; texto = a pessoa corrigiu (ou veio do plano). */
-  const [areaDigitada, setAreaDigitada] = useState<string | null>(plano?.areaFeitaHa ? texto(plano.areaFeitaHa) : null);
-  const [produtividade, setProdutividade] = useState('');
-  const [umidade, setUmidade] = useState('');
+  const plano = inicial?.origem === 'plano' ? inicial : undefined;
+  const corrigindo = inicial?.origem === 'manual' ? inicial : undefined;
+  const [tipo, setTipoBruto] = useState<TipoDeManejo>(inicial?.tipo ?? 'pulverizacao');
+  const [dia, setDiaBruto] = useState(inicial && inicial.dia <= hoje ? inicial.dia : hoje);
+  /** null = vale a área que o Talhio mediu no dia; texto = a pessoa corrigiu (ou veio do plano ou do lançamento). */
+  const [areaDigitada, setAreaDigitada] = useState<string | null>(plano?.areaFeitaHa ? texto(plano.areaFeitaHa) : corrigindo?.areaHa ? texto(corrigindo.areaHa) : null);
+  const [produtividade, setProdutividade] = useState(texto(corrigindo?.produtividadeScHa));
+  const [umidade, setUmidade] = useState(texto(corrigindo?.umidadePct));
   const { medida, medindo } = useAreaFeita(talhaoId, tipo, dia);
   const medidaHa = medida?.areaHa ?? null;
   const area = areaDigitada ?? (medidaHa !== null ? medidaHa.toLocaleString('pt-BR') : '');
-  const [doses, setDoses] = useState<Record<string, string>>(() => Object.fromEntries((plano?.insumos ?? []).flatMap((i) => (i.insumoId ? [[i.insumoId, texto(i.dose)]] : []))));
-  const [observacao, setObservacao] = useState('');
+  // A dose do formulário é na unidade do estoque (semente: sementes/ha). Do plano vem convertida; sem conversão, vazia.
+  const [doses, setDoses] = useState<Record<string, string>>(() =>
+    Object.fromEntries((inicial?.insumos ?? []).flatMap((i) => (i.insumoId ? [[i.insumoId, texto(i.doseNoEstoque ?? (corrigindo ? i.dose : null))]] : []))),
+  );
+  const [observacao, setObservacao] = useState(corrigindo?.observacao ?? '');
 
   const grupos = GRUPOS_DO_MANEJO[tipo];
   const escolhidos = Object.keys(doses);
@@ -72,6 +79,7 @@ export function useFormularioDoManejo(talhaoId: string, plano?: Manejo) {
     umidade,
     setUmidade,
     confirmando: !!plano,
+    corrigindo: !!corrigindo,
     pronto,
     montar: (): NovoManejo => ({
       talhaoId,
@@ -83,7 +91,7 @@ export function useFormularioDoManejo(talhaoId: string, plano?: Manejo) {
         return dose === null ? [] : [{ insumoId, dose }];
       }),
       observacao: observacao.trim() || null,
-      planoId: plano?.planoId ?? null,
+      planoId: (plano ?? corrigindo)?.planoId ?? null,
       ...(tipo === 'colheita' ? { produtividadeScHa: lerNumero(produtividade), umidadePct: lerNumero(umidade) } : {}),
     }),
   };

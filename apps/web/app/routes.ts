@@ -19,6 +19,7 @@ export default [
     route("gestao/comecar", "routes/gestao-comecar.tsx"),
     route("gestao/estoque", "routes/gestao-estoque.tsx"),
     route("gestao/compra", "routes/gestao-compra.tsx"),
+    route("gestao/insumo", "routes/gestao-insumo.tsx"),
     route("gestao/talhoes/:id", "routes/gestao-caderno.tsx"),
     route("gestao/talhoes/:id/lancar", "routes/gestao-lancar.tsx"),
     route("notificacoes", "routes/notificacoes.tsx"),

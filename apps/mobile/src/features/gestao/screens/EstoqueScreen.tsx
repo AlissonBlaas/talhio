@@ -49,7 +49,15 @@ export function EstoqueScreen() {
               {filtro === 'falta' ? 'Nenhum insumo precisa de compra para o que está planejado.' : insumos.length === 0 ? 'Nenhum insumo ainda. Os produtos e variedades dos planos entram aqui sozinhos; o resto você cadastra na compra.' : 'Nenhum insumo neste grupo.'}
             </Text>
           ) : (
-            lista.map((i) => <CartaoDoInsumo key={i.id} insumo={i} aoComprar={admin ? () => router.push({ pathname: '/gestao/compra', params: { insumoId: i.id } }) : undefined} />)
+            lista.map((i) => (
+              <CartaoDoInsumo
+                key={i.id}
+                insumo={i}
+                aoComprar={admin ? () => router.push({ pathname: '/gestao/compra', params: { insumoId: i.id } }) : undefined}
+                aoEditar={admin ? () => router.push({ pathname: '/gestao/insumo', params: { id: i.id } }) : undefined}
+                aoCorrigirCompra={admin ? (compraId) => router.push({ pathname: '/gestao/compra', params: { insumoId: i.id, compraId } }) : undefined}
+              />
+            ))
           )}
         </View>
       </ScrollView>

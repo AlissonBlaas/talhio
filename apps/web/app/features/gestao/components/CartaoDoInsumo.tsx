@@ -4,12 +4,14 @@ import { Link } from "react-router";
 
 import { diaCurto, quantidade, reais, reaisComCentavos } from "../textos";
 
-/** Um insumo do estoque: saldo, o que os planos ainda vão tirar e, ao abrir, as últimas entradas e saídas. */
+/** Um insumo do estoque: saldo, o que os planos ainda vão tirar e, ao abrir, as compras e as últimas saídas. Quem pode comprar também corrige. */
 export function CartaoDoInsumo({ insumo, podeComprar }: { insumo: InsumoDoEstoque; podeComprar: boolean }) {
   const [aberto, setAberto] = useState(false);
   const falta = emFalta(insumo);
   const semCompra = insumo.saldo === null;
   const depois = insumo.saldo === null ? null : insumo.saldo - insumo.previsto;
+  // Todas as compras (para corrigir qualquer uma) e as 12 saídas mais recentes.
+  const movimentos = [...insumo.movimentos.filter((m) => m.tipo === "entrada"), ...insumo.movimentos.filter((m) => m.tipo === "saida").slice(0, 12)].sort((a, b) => b.dia.localeCompare(a.dia));
   return (
     <article className={`cartao insumo${falta ? " insumo--falta" : ""}`}>
       <div className="insumo__topo">
@@ -37,18 +39,29 @@ export function CartaoDoInsumo({ insumo, podeComprar }: { insumo: InsumoDoEstoqu
         </p>
       ) : null}
       {insumo.grupo === "semente" && insumo.sementesPorUnidade === null ? <p className="apoio">O plano diz sementes por hectare. Informe quantas sementes vêm em cada {insumo.unidade} (na compra) para o Talhio dar baixa.</p> : null}
+      {insumo.semConversao ? (
+        <p className="insumo__alerta">
+          O plano dá a dose em {insumo.unidadeDaDose ?? "outra unidade"} e o estoque está em {insumo.unidade}. Diga quantos {insumo.unidadeDaDose ?? ""} há em cada {insumo.unidade} (em Editar) para o plano dar baixa.
+        </p>
+      ) : null}
       {semCompra ? <p className="apoio">Sem compra lançada, o Talhio não calcula saldo nem avisa quando vai faltar. Registre a compra para acompanhar.</p> : null}
       {insumo.minimo !== null && insumo.saldo !== null && insumo.saldo < insumo.minimo ? <p className="insumo__alerta">Abaixo do mínimo ({quantidade(insumo.minimo, insumo.unidade)})</p> : null}
       {aberto ? (
         insumo.movimentos.length ? (
           <table className="tabela">
             <tbody>
-              {insumo.movimentos.slice(0, 12).map((m) => (
+              {movimentos.map((m) => (
                 <tr key={m.id}>
                   <td>{diaCurto(m.dia)}</td>
                   <td>
                     {m.descricao}
                     {m.estimado ? <span className="apoio"> · estimado pelo plano</span> : m.automatica ? <span className="apoio"> · baixa automática</span> : null}
+                    {m.tipo === "entrada" && podeComprar ? (
+                      <>
+                        {" · "}
+                        <Link to={`/gestao/compra?insumoId=${encodeURIComponent(insumo.id)}&compraId=${encodeURIComponent(m.id)}`}>corrigir</Link>
+                      </>
+                    ) : null}
                   </td>
                   <td className="tabela__numero">
                     {m.tipo === "entrada" ? "+" : "−"}
@@ -70,6 +83,11 @@ export function CartaoDoInsumo({ insumo, podeComprar }: { insumo: InsumoDoEstoqu
         {podeComprar ? (
           <Link to={`/gestao/compra?insumoId=${encodeURIComponent(insumo.id)}`} className="botao botao--neutro botao--pequeno">
             Registrar compra
+          </Link>
+        ) : null}
+        {podeComprar ? (
+          <Link to={`/gestao/insumo?id=${encodeURIComponent(insumo.id)}`} className="botao botao--neutro botao--pequeno">
+            Editar
           </Link>
         ) : null}
       </div>

@@ -1,4 +1,4 @@
-import type { NovaEntrada, NovoManejo, TipoDeManejo } from '@talhio/shared';
+import type { EditarCompra, EditarInsumo, NovaEntrada, NovoManejo, TipoDeManejo } from '@talhio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSessao } from '@/shared/lib/sessao';
@@ -55,3 +55,16 @@ export function useRegistrarEntrada() {
   const m = useMutation({ mutationFn: (nova: NovaEntrada) => gestaoApi.registrarEntrada(nova), onSuccess: () => queryClient.invalidateQueries({ queryKey: gestaoKeys.todas }) });
   return { registrar: m.mutate, salvando: m.isPending };
 }
+
+/** Qualquer correção (manejo, compra, insumo) mexe em caderno, estoque e custo: invalida tudo da gestão. */
+function useCorrecao<T>(fazer: (dado: T) => Promise<void>) {
+  const queryClient = useQueryClient();
+  const m = useMutation({ mutationFn: fazer, onSuccess: () => queryClient.invalidateQueries({ queryKey: gestaoKeys.todas }) });
+  return { fazer: m.mutate, salvando: m.isPending };
+}
+
+export const useEditarManejo = () => useCorrecao(({ id, novo }: { id: string; novo: NovoManejo }) => gestaoApi.editarManejo(id, novo));
+export const useEditarCompra = () => useCorrecao(({ id, compra }: { id: string; compra: EditarCompra }) => gestaoApi.editarCompra(id, compra));
+export const useApagarCompra = () => useCorrecao((id: string) => gestaoApi.apagarCompra(id));
+export const useEditarInsumo = () => useCorrecao(({ id, edicao }: { id: string; edicao: EditarInsumo }) => gestaoApi.editarInsumo(id, edicao));
+export const useApagarInsumo = () => useCorrecao((id: string) => gestaoApi.apagarInsumo(id));

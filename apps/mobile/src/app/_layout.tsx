@@ -86,6 +86,8 @@ export default function RootLayout() {
           <Stack.Screen name="gestao/estoque" />
           <Stack.Screen name="gestao/lancar" />
           <Stack.Screen name="gestao/compra" />
+          <Stack.Screen name="gestao/insumo" />
+          <Stack.Screen name="gestao/passo-a-passo" />
         </Stack.Protected>
         <Stack.Protected guard={!logado}>
           <Stack.Screen name="login" />

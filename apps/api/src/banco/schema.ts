@@ -683,6 +683,13 @@ export const insumos = pgTable(
     unidade: text('unidade').notNull(),
     /** Só semente: quantas sementes vêm em cada unidade (o plano diz sementes por hectare). Nulo = não informado. */
     sementesPorUnidade: doublePrecision('sementes_por_unidade'),
+    /**
+     * Fertilizante, defensivo e outro: quanto da DOSE DO PLANO (kg para adubo, L para defensivo) cabe em uma unidade do
+     * estoque. Ex.: adubo em sacos de 50 kg = 50. Só é preciso quando a unidade não converte sozinha (kg, t, L).
+     */
+    dosePorUnidade: doublePrecision('dose_por_unidade'),
+    /** Nomes antigos (já em `nome_busca`) de um insumo renomeado: o plano escrito com o nome antigo continua achando ele. */
+    apelidos: jsonb('apelidos').$type<string[]>().notNull().default([]),
     /** Abaixo disto o estoque avisa "precisa comprar". Nulo = sem aviso. */
     minimo: doublePrecision('minimo'),
     criadoEm: criadoEm(),

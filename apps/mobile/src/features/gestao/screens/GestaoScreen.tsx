@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Surgir } from '@/shared/components/animacoes';
@@ -10,6 +10,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 import { BarraDeCustos } from '../components/BarraDeCustos';
 import { CartaoDoTalhaoDaSafra } from '../components/CartaoDoTalhaoDaSafra';
 import { useResumoDaSafra } from '../hooks/useGestao';
+import { useTalhoesDaSafra } from '../hooks/useTalhoesDaSafra';
 import { reais } from '../textos';
 
 /** Gestão da safra: quanto custou até agora, em que pé está cada talhão e se o estoque dá para o que falta. */
@@ -17,6 +18,7 @@ export function GestaoScreen() {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const { resumo, carregando, erro, atualizando, atualizar } = useResumoDaSafra();
+  const talhoes = useTalhoesDaSafra(resumo?.talhoes ?? []);
 
   return (
     <View style={styles.tela}>
@@ -74,14 +76,47 @@ export function GestaoScreen() {
 
               <Text style={styles.secao}>Talhões</Text>
               {resumo.talhoes.length === 0 ? <Text style={styles.nota}>A fazenda ainda não tem talhões. Importe ou desenhe os talhões para começar o caderno.</Text> : null}
-              {resumo.talhoes.map((t) => (
+              {resumo.talhoes.length > 0 ? (
+                <TextInput
+                  value={talhoes.busca}
+                  onChangeText={talhoes.setBusca}
+                  placeholder="Buscar pelo nome, grupo ou cultura"
+                  placeholderTextColor={cores.textoSuave}
+                  accessibilityLabel="Buscar talhão"
+                  autoCorrect={false}
+                  clearButtonMode="while-editing"
+                  returnKeyType="search"
+                  style={styles.busca}
+                />
+              ) : null}
+              {resumo.talhoes.length > 0 && talhoes.total === 0 ? <Text style={styles.nota}>Nenhum talhão com “{talhoes.busca}”.</Text> : null}
+              {talhoes.lista.map((t) => (
                 <CartaoDoTalhaoDaSafra key={t.id} talhao={t} aoTocar={() => router.push({ pathname: '/gestao/[id]', params: { id: t.id } })} />
               ))}
+              {talhoes.paginas > 1 ? (
+                <View style={styles.paginas}>
+                  <BotaoDePagina rotulo="‹ Anterior" aoTocar={talhoes.anterior} />
+                  <Text style={styles.faixa}>{talhoes.faixa}</Text>
+                  <BotaoDePagina rotulo="Próxima ›" aoTocar={talhoes.proxima} />
+                </View>
+              ) : null}
             </>
           )}
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/gestao/passo-a-passo', params: { rever: '1' } })} style={({ pressed }) => [styles.rever, pressed && { opacity: 0.85 }]}>
+            <Text style={styles.reverTexto}>Ver passo a passo novamente</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+/** Sem `aoTocar` (primeira ou última página), o botão fica apagado. */
+function BotaoDePagina({ rotulo, aoTocar }: { rotulo: string; aoTocar?: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !aoTocar }} disabled={!aoTocar} onPress={aoTocar} style={[styles.pagina, !aoTocar && styles.paginaApagada]}>
+      <Text style={[styles.paginaTexto, !aoTocar && styles.paginaTextoApagado]}>{rotulo}</Text>
+    </Pressable>
   );
 }
 
@@ -112,5 +147,14 @@ const styles = StyleSheet.create({
   estoqueTexto: { fontFamily: fontes.regular, fontSize: 14, lineHeight: 19, color: cores.textoMedio },
   seta: { fontFamily: fontes.titulo, fontSize: 26, color: cores.textoMedio },
   nota: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoSuave, paddingHorizontal: 4 },
+  rever: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, borderWidth: 1.5, borderColor: cores.bordaForte, marginTop: 16 },
+  reverTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.mata },
   secao: { fontFamily: fontes.titulo, fontSize: 20, color: cores.texto, marginTop: 8 },
+  busca: { minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: cores.campoBorda, backgroundColor: cores.campoFundo, paddingHorizontal: 18, fontFamily: fontes.regular, fontSize: 16, color: cores.texto },
+  paginas: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  pagina: { minHeight: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: cores.campoBorda, backgroundColor: cores.cartao, alignItems: 'center', justifyContent: 'center' },
+  paginaApagada: { borderColor: cores.borda, backgroundColor: cores.fundo },
+  paginaTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
+  paginaTextoApagado: { color: cores.desabilitadoTexto },
+  faixa: { flex: 1, textAlign: 'center', fontFamily: fontes.medio, fontSize: 13, color: cores.textoSuave },
 });

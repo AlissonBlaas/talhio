@@ -9,6 +9,8 @@ type Props = {
   /** Plano começado: abrir o lançamento que confirma o que foi feito (só administrador). */
   aoConfirmar?: () => void;
   /** Lançado à mão: apagar (só administrador). */
+  /** Lançado à mão ou confirmado: corrigir (só administrador). */
+  aoCorrigir?: () => void;
   aoApagar?: () => void;
 };
 
@@ -16,7 +18,7 @@ type Props = {
  * Um manejo na linha do tempo do caderno. Feito = bolinha cheia e linha contínua; planejado e em andamento = linha
  * tracejada (a "passada" da marca: cheia é feito, tracejada é o que falta).
  */
-export function ItemDoManejo({ manejo, aoConfirmar, aoApagar }: Props) {
+export function ItemDoManejo({ manejo, aoConfirmar, aoCorrigir, aoApagar }: Props) {
   const cor = COR_DO_MANEJO[manejo.tipo];
   const planejado = manejo.situacao === "planejado";
   const andamento = manejo.situacao === "em-andamento";
@@ -76,6 +78,11 @@ export function ItemDoManejo({ manejo, aoConfirmar, aoApagar }: Props) {
           {aoConfirmar ? (
             <button type="button" className="botao botao--neutro botao--pequeno" onClick={aoConfirmar}>
               Confirmar o que foi feito
+            </button>
+          ) : null}
+          {aoCorrigir ? (
+            <button type="button" className="botao botao--neutro botao--pequeno" onClick={aoCorrigir}>
+              Corrigir
             </button>
           ) : null}
           {aoApagar ? (
