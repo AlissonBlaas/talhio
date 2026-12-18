@@ -28,9 +28,12 @@ export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boole
         <View style={[styles.bolinha, planejado ? { borderColor: cor, backgroundColor: cores.fundo } : andamento ? { borderColor: cor, backgroundColor: cores.milho } : { backgroundColor: cor, borderColor: cor }]} />
         {ultimo ? null : planejado || andamento ? (
           <View style={styles.fioTracejado}>
-            {TRACOS.map((n) => (
-              <View key={n} style={styles.traco} />
-            ))}
+            {/* Os traços ficam soltos (absolute) e o excesso é cortado: o fio acompanha a altura do cartão, sem esticá-lo. */}
+            <View style={styles.tracos}>
+              {TRACOS.map((n) => (
+                <View key={n} style={styles.traco} />
+              ))}
+            </View>
           </View>
         ) : (
           <View style={styles.fio} />
@@ -89,7 +92,8 @@ const styles = StyleSheet.create({
   trilho: { width: 18, alignItems: 'center' },
   bolinha: { width: 16, height: 16, borderRadius: 8, borderWidth: 3, marginTop: 18 },
   fio: { flex: 1, width: 3, borderRadius: 2, backgroundColor: cores.trilho, marginTop: 4, marginBottom: -18 },
-  fioTracejado: { flex: 1, width: 3, overflow: 'hidden', marginTop: 4, marginBottom: -18, gap: 4 },
+  fioTracejado: { flex: 1, width: 3, overflow: 'hidden', marginTop: 4, marginBottom: -18 },
+  tracos: { position: 'absolute', top: 0, left: 0, gap: 4 },
   traco: { width: 3, height: 6, borderRadius: 2, backgroundColor: cores.bordaForte },
   cartao: { flex: 1, backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda, borderRadius: 20, padding: 14, gap: 4, marginBottom: 12 },
   cartaoPlanejado: { borderStyle: 'dashed', backgroundColor: cores.fundo },
