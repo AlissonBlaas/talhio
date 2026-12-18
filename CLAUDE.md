@@ -1217,7 +1217,8 @@ Backend (`apps/api/src`)
   máquinas, 9 com posição"); etapa que falha não segura a tela. Sai sozinha 1,4 s depois de tudo chegar (o onboarding cai
   no passo 2); depois de 60 s aparece "Entrar enquanto termina". `TratorAndando`: trator na passada, linha cheia atrás e
   tracejada na frente. O histórico de 12 meses NÃO é esperado (vem por trás; a tela diz isso). Só em desenvolvimento, a
-  Config tem "Ver a tela de importação (dev)" (`/importando?previa=1`: busca tudo de novo e não fecha sozinha). Não
+  Config tem "Ver a tela de importação (dev)" (`/importando?previa=1`: busca tudo de novo e fecha sozinha como a de
+  verdade). Volta para onde a pessoa estava (Config ou Primeiros passos, que pula para o passo 2 ao conectar). Não
   visto num aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
