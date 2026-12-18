@@ -3,6 +3,7 @@ import { NovaEntradaSchema } from '@talhio/shared';
 import { criarBancoDeTeste } from '../banco/banco-de-teste.js';
 import type { Banco } from '../banco/banco.js';
 import { usuarios } from '../banco/schema.js';
+import { ManejosDaDeereRepository } from '../integracoes/deere/manejos-da-deere.repository.js';
 import { PlanosRepository } from '../planos/planos.repository.js';
 import type { TalhoesService } from '../talhoes/talhoes.service.js';
 import { GestaoRepository } from './gestao.repository.js';
@@ -32,10 +33,13 @@ describe('Gestão da safra', () => {
         { id: 'q2', nome: 'Q2', grupo: null, areaHa: 50 },
       ],
       coberturaPorDia: async (_org: string, de: string, ate: string) => cobertura.filter((c) => c.dia >= de && c.dia <= ate),
+      // Q1 tem cópia na John Deere com outro id; Q2 veio de lá com o mesmo.
+      copiasNaDeere: async () => new Map([['q1', 'D-Q1']]),
     } as unknown as TalhoesService;
     const provedor = { listarMaquinas: async () => [{ id: 'pulv', nome: 'Pulverizador 4730' }, { id: 'tr', nome: 'Trator 8270R' }] } as unknown as ProvedorMaquinas;
     const planos = new PlanosRepository(db);
-    return { servico: new GestaoService(new GestaoRepository(db), planos, talhoes, provedor), planos };
+    const daDeere = new ManejosDaDeereRepository(db);
+    return { servico: new GestaoService(new GestaoRepository(db), planos, talhoes, provedor, undefined, undefined, daDeere), planos, daDeere };
   }
 
   beforeEach(() => {
@@ -178,5 +182,55 @@ describe('Gestão da safra', () => {
     expect(caderno.manejos[0]).toMatchObject({ situacao: 'feito', areaFeitaHa: null });
     expect(caderno.manejos[0]!.insumos[0]).toMatchObject({ total: null });
     expect((await servico.estoque(ORG, depois))[0]).toMatchObject({ usadoNaSafra: 0, previsto: 0 });
+  });
+
+  describe('operações documentadas na John Deere', () => {
+    const fungicida = {
+      operacaoId: 'OP1',
+      talhaoDeereId: 'D-Q1',
+      tipo: 'pulverizacao' as const,
+      inicio: '2026-12-17T12:00:00.000Z',
+      fim: '2026-12-17T20:00:00.000Z',
+      modificadoEm: '2026-12-17T21:00:00.000Z',
+      cultura: null,
+      areaHa: 80,
+      insumos: [{ nome: 'Fox Xpro', grupo: 'defensivo' as const, dose: 0.48, total: 38.4, base: 'L' as const }],
+      produtividadeKgHa: null,
+      umidadePct: null,
+      maquinaIds: ['pulv'],
+      operadores: ['João'],
+      comTotais: true,
+    };
+
+    it('a operação entra no caderno com a dose real e toma o lugar da estimativa do plano do mesmo serviço', async () => {
+      const { servico, planos, daDeere } = await montar();
+      await planos.salvar(ORG, { talhaoIds: ['q1', 'q2'], operacao: 'pulverizacao', produto: 'Fox Xpro', doseProduto: 0.5, dataInicio: '2026-12-16', maquinaIds: ['pulv'] } as never);
+      cobertura = [dia('q1', 'pulv', '2026-12-17', 60)];
+      await daDeere.gravar(ORG, '2026-07-01', [fungicida], ['OP1']);
+
+      const caderno = await servico.caderno(ORG, 'q1', AGORA);
+      expect(caderno.manejos).toHaveLength(1);
+      expect(caderno.manejos[0]).toMatchObject({ origem: 'john-deere', situacao: 'feito', areaHa: 80, dia: '2026-12-17', maquinas: ['Pulverizador 4730'] });
+      expect(caderno.manejos[0]!.insumos[0]).toMatchObject({ nome: 'Fox Xpro', dose: 0.48, total: 38.4, unidade: 'L', estimado: false });
+
+      // Q2 segue com a estimativa do plano (nada documentado lá); no estoque, a baixa de Q1 é o total medido.
+      expect((await servico.caderno(ORG, 'q2', AGORA)).manejos[0]).toMatchObject({ origem: 'plano' });
+      const [fox] = await servico.estoque(ORG, AGORA);
+      expect(fox).toMatchObject({ nome: 'Fox Xpro', usadoNaSafra: 38.4, estimadoNaSafra: 0 });
+      expect((await servico.resumo(ORG, AGORA)).manejosDaJohnDeere).toBe(1);
+    });
+
+    it('plano já confirmado à mão no talhão: a operação aparece, mas não baixa o estoque de novo', async () => {
+      const { servico, planos, daDeere } = await montar();
+      const plano = await planos.salvar(ORG, { talhaoIds: ['q1'], operacao: 'pulverizacao', produto: 'Fox Xpro', doseProduto: 0.5, dataInicio: '2026-12-16', maquinaIds: ['pulv'] } as never);
+      cobertura = [dia('q1', 'pulv', '2026-12-17', 100)];
+      const [fox] = await servico.estoque(ORG, AGORA);
+      await servico.lancar(ORG, 'u1', { talhaoId: 'q1', tipo: 'pulverizacao', dia: '2026-12-17', areaHa: 100, insumos: [{ insumoId: fox!.id, dose: 0.5 }], observacao: null, planoId: plano.id }, AGORA);
+      await daDeere.gravar(ORG, '2026-07-01', [fungicida], ['OP1']);
+
+      const caderno = await servico.caderno(ORG, 'q1', AGORA);
+      expect(caderno.manejos.map((m) => m.origem).sort()).toEqual(['john-deere', 'manual']);
+      expect((await servico.estoque(ORG, AGORA))[0]).toMatchObject({ usadoNaSafra: 50 });
+    });
   });
 });

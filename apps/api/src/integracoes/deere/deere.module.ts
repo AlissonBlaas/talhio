@@ -10,6 +10,8 @@ import { CombustivelAcumuladoRepository } from './combustivel-acumulado.reposito
 import { ConsumoDeereRepository } from './consumo-deere.repository.js';
 import { ConsumoDeereService } from './consumo-deere.service.js';
 import { UsoDiarioRepository } from './uso-diario.repository.js';
+import { ManejosDaDeereRepository } from './manejos-da-deere.repository.js';
+import { ManejosDaDeereService } from './manejos-da-deere.service.js';
 import { LarguraImplementoRepository } from './largura-implemento.repository.js';
 import { SincronizacaoDeereService } from './sincronizacao-deere.service.js';
 import { ConexaoDeereController } from './conexao-deere.controller.js';
@@ -56,6 +58,8 @@ class FechaMemoriaDeere implements OnApplicationShutdown {
     ConsumoDeereService,
     AreaOperacoesRepository,
     AreaOperacoesService,
+    ManejosDaDeereRepository,
+    ManejosDaDeereService,
     SincronizacaoDeereService,
     { provide: APP_FILTER, useClass: DeereErroFilter },
     { provide: APP_INTERCEPTOR, useClass: PresencaInterceptor },
@@ -109,6 +113,6 @@ class FechaMemoriaDeere implements OnApplicationShutdown {
       },
     },
   ],
-  exports: [MEMORIA_DEERE, PROVEDOR_MAQUINAS, ConexaoDeereService, SincronizacaoDeereService, LarguraImplementoRepository, AtividadeDeereRepository, ConsumoDeereRepository],
+  exports: [MEMORIA_DEERE, PROVEDOR_MAQUINAS, ConexaoDeereService, SincronizacaoDeereService, LarguraImplementoRepository, AtividadeDeereRepository, ConsumoDeereRepository, ManejosDaDeereRepository],
 })
 export class DeereModule {}

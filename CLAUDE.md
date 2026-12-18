@@ -1168,6 +1168,26 @@ Backend (`apps/api/src`)
   `GestaoRepository.lancar`). Plano mais velho que a janela da cobertura (184 dias) e sem medida NÃO baixa estoque nem conta
   custo (antes contava o talhão inteiro). Lista de talhões da safra com busca e páginas de 20 (`useTalhoesDaSafra`, app e
   web). Visto só no painel web com a API local de demonstração.
+- Gestão da safra com o que a fazenda documenta na John Deere (18/12, pergunta do Alisson: "se tiver na John Deere do
+  cliente, deve vir?"). `manejoDaOperacao` (`packages/deere/src/manejos.ts`, puro) traduz uma operação de campo (plantio,
+  aplicação, colheita, preparo; "carting" fica de fora) em manejo: cultura, variedade ou produtos (calda vira um insumo por
+  componente, sem a água), dose média REAL e total, em L, kg ou sementes por hectare (`paraBase`: galão, libra, acre,
+  milhares de sementes...; unidade desconhecida = nulo), e na colheita a produtividade em kg/ha (massa; bushel pelo peso da
+  cultura) e a umidade. Aplicação é adubação se todo produto é `FERTILIZER` ou, sem tipo, se a dose é em massa (SUPOSIÇÃO).
+  `DeereProvedor.manejosDasOperacoes(orgId, desde, jaLidos)` usa as MESMAS listas de operações por talhão que o resto já lê
+  (nenhuma lista nova) e busca só a medição Result (`SeedingVarietiesResult`, `ApplicationRateResult`,
+  `HarvestYieldResult`, com `Accept-UOM-System: METRIC` e, na colheita, `Accept-Yield-Preference: MASS`) das operações
+  novas ou com `modifiedTime` mudado, até 150 por rodada (`MEDICOES_POR_RODADA`); 404 = manejo sem totais; outro erro =
+  tenta na próxima rodada. `ManejosDaDeereService` roda no fim de cada rodada do `AreaOperacoesService` (a cada 6 h) e grava
+  na tabela `manejos_da_deere` (migração 0053; uma linha por operação, safra atual), apagando o que a Deere não tem mais.
+  Na gestão (`GestaoService`, repositório `@Optional()`): o talhão da Deere vira o do Talhio pela cópia
+  (`TalhoesService.copiasNaDeere`); cada operação vira manejo `origem: 'john-deere'`, `situacao: 'feito'`; o total medido
+  baixa o estoque (`Dose.totalReal`); o plano do MESMO serviço no talhão (`planoQueAOperacaoFez`: mais novo, começado até 3
+  dias depois; pulverização e adubação valem uma pela outra) deixa de estimar ali; se o plano já foi confirmado à mão, a
+  operação aparece mas não baixa de novo. Produto e variedade novos viram insumo sozinhos. Compras, preço, saldo e custo
+  continuam do Talhio. Chamadas a mais: uma por operação nova ou mudada; fazenda que não documenta (a Mangueira) = zero.
+  NÃO conferido com conta real: formas das respostas, se a lista traz `products`/`varieties` sem `embed`, os `unitId` em
+  métrico, a colheita em massa e o `productType` dos totais. Testes usam os exemplos da documentação.
 - Área do lançamento à mão sempre preenchida (18/12, o Alisson: "a área feita não deveria vir preenchida?"): vem a cobertura das máquinas no talhão e dia (`GET /v1/gestao/area-feita`); sem máquina com sinal no dia, vem a área do talhão inteiro (`areaDoTalhaoHa`), com o aviso dizendo de onde veio. No app e na web (`useFormularioDoManejo`, `AjudaDaArea`).
 - Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
   (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,

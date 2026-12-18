@@ -23,6 +23,7 @@ import {
 } from '@talhio/shared';
 import { AjustesRepository } from '../ajustes/ajustes.repository.js';
 import { ConsumoDeereRepository } from '../integracoes/deere/consumo-deere.repository.js';
+import { ManejosDaDeereRepository, type ManejoDaDeereGuardado } from '../integracoes/deere/manejos-da-deere.repository.js';
 import { PROVEDOR_MAQUINAS } from '../integracoes/deere/deere.tokens.js';
 import { PlanosRepository, type PlanoGravado } from '../planos/planos.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
@@ -57,7 +58,7 @@ export function safraDe(hoje: string): { nome: string; inicio: string; fim: stri
  */
 type BaseDaDose = 'sementes' | 'kg' | 'L' | null;
 /** Insumo de um manejo, por hectare, na unidade `base`. */
-type Dose = { insumo: InsumoGuardado | null; nome: string; grupo: GrupoDoEstoque; dose: number | null; base: BaseDaDose };
+type Dose = { insumo: InsumoGuardado | null; nome: string; grupo: GrupoDoEstoque; dose: number | null; base: BaseDaDose; totalReal?: number | null };
 
 /** Em que unidade o PLANO dá a dose de um insumo deste grupo (semente é em sementes; outro depende da operação). */
 const BASE_DO_GRUPO: Record<GrupoDoEstoque, 'kg' | 'L' | null> = { semente: null, fertilizante: 'kg', defensivo: 'L', outro: null };
@@ -76,8 +77,10 @@ type Cobertura = Awaited<ReturnType<TalhoesService['coberturaPorDia']>>;
 
 /** Total na unidade do estoque. Dose que não converte (semente sem "sementes por unidade", adubo em sacos sem o peso do saco): nulo (aparece, mas não baixa). */
 function totalNoEstoque(d: Dose, area: number | null): number | null {
-  if (area === null || d.dose === null) return null;
   const fator = fatorDaDose(d.insumo, d.base);
+  // O total que o monitor mediu (John Deere) vale mais que dose x área.
+  if (d.totalReal !== undefined && d.totalReal !== null) return fator ? duasCasas(d.totalReal / fator) : null;
+  if (area === null || d.dose === null) return null;
   return fator ? duasCasas((d.dose * area) / fator) : null;
 }
 
@@ -96,6 +99,7 @@ export class GestaoService {
     @Inject(PROVEDOR_MAQUINAS) private readonly provedor: ProvedorMaquinas,
     @Optional() @Inject(AjustesRepository) private readonly ajustes?: AjustesRepository,
     @Optional() @Inject(ConsumoDeereRepository) private readonly consumo?: ConsumoDeereRepository,
+    @Optional() @Inject(ManejosDaDeereRepository) private readonly daDeere?: ManejosDaDeereRepository,
   ) {}
 
   /** Resumo, caderno e estoque saem da mesma montagem: pedidos juntos (as três telas) dividem uma só por 5 s. */
@@ -137,8 +141,9 @@ export class GestaoService {
       this.provedor.listarMaquinas(orgId).catch(() => []),
       this.repositorio.compras(orgId),
     ]);
+    const daDeere = await this.operacoesDaDeere(orgId, safra.inicio, safra.fim, talhoes);
 
-    // Todo produto e variedade escrito num plano vira insumo do estoque (sem compra, até alguém lançar uma).
+    // Todo produto e variedade escrito num plano ou lido da John Deere vira insumo do estoque (sem compra, até alguém lançar uma).
     let insumos = await this.repositorio.insumos(orgId);
     const conhecidos = new Set(insumos.flatMap((i) => [i.nomeBusca, ...i.apelidos]));
     const faltam = new Map<string, { nome: string; grupo: GrupoDoEstoque; unidade: string }>();
@@ -146,6 +151,13 @@ export class GestaoService {
       for (const d of dosesDoPlano(p, () => null)) {
         const chave = nomeDeBusca(d.nome);
         if (!conhecidos.has(chave) && !faltam.has(chave)) faltam.set(chave, { nome: d.nome, grupo: d.grupo, unidade: UNIDADE_PADRAO[d.grupo] });
+      }
+    }
+    for (const { m } of daDeere) {
+      for (const u of m.insumos) {
+        const chave = nomeDeBusca(u.nome);
+        // A unidade sai do que o monitor mediu: litros, quilos; semente em sacos (a pessoa diz quantas sementes por saco).
+        if (!conhecidos.has(chave) && !faltam.has(chave)) faltam.set(chave, { nome: u.nome, grupo: u.grupo, unidade: u.base === 'sementes' ? UNIDADE_PADRAO.semente : u.base });
       }
     }
     if (faltam.size > 0) {
@@ -161,7 +173,15 @@ export class GestaoService {
     // Quanto de cada talhão as máquinas de cada plano já cobriram. Cada passada vai para o plano MAIS NOVO já começado
     // que inclui a máquina e o talhão (`planos` vem do mais novo ao mais antigo), como no relatório.
     const confirmados = new Set(lancados.filter((m) => m.planoId).map((m) => `${m.planoId}/${m.talhaoId}`));
-    const abertos = planos.filter((p) => p.dataInicio <= hoje && p.talhaoIds.some((t) => !confirmados.has(`${p.id}/${t}`)));
+    // Operação documentada na John Deere que corresponde a um plano do Talhio (mesmo talhão, mesmo serviço, começada
+    // depois do plano) SUBSTITUI a estimativa dele: o plano some daquele talhão e vale o que o monitor mediu.
+    const planoDaOperacao = new Map(daDeere.flatMap(({ m, talhaoId }) => {
+      const plano = planoQueAOperacaoFez(planos, talhaoId, m.tipo, m.dia);
+      return plano ? [[m.operacaoId, plano.id] as const] : [];
+    }));
+    const feitosNaDeere = new Set(daDeere.flatMap(({ m, talhaoId }) => (planoDaOperacao.has(m.operacaoId) ? [`${planoDaOperacao.get(m.operacaoId)}/${talhaoId}`] : [])));
+    const resolvido = (planoId: string, talhaoId: string) => confirmados.has(`${planoId}/${talhaoId}`) || feitosNaDeere.has(`${planoId}/${talhaoId}`);
+    const abertos = planos.filter((p) => p.dataInicio <= hoje && p.talhaoIds.some((t) => !resolvido(p.id, t)));
     const limite = somarDias(hoje, -(DIAS_DA_COBERTURA - 1));
     const desde = abertos.reduce((menor, p) => (p.dataInicio < menor ? p.dataInicio : menor), hoje);
     const dias = abertos.length ? await this.cobertura(orgId, desde < limite ? limite : desde, hoje) : [];
@@ -178,7 +198,7 @@ export class GestaoService {
       const doses = dosesDoPlano(p, (nome) => porNome.get(nomeDeBusca(nome)) ?? null);
       for (const talhaoId of p.talhaoIds) {
         const talhao = doTalhio.get(talhaoId);
-        if (!talhao || confirmados.has(`${p.id}/${talhaoId}`)) continue;
+        if (!talhao || resolvido(p.id, talhaoId)) continue;
         const lista = passadas.get(`${p.id}/${talhaoId}`) ?? [];
         const soma = lista.length ? somarCoberturas(lista)[0] : undefined;
         const feita = soma ? umaCasa(talhao.areaHa * soma.parteCoberta) : null;
@@ -226,7 +246,31 @@ export class GestaoService {
       if (!talhao) continue;
       montados.push(montadoDoLancado(m, talhao, porId, precos));
     }
+    for (const { m, talhaoId } of daDeere) {
+      const talhao = doTalhio.get(talhaoId)!;
+      const planoId = planoDaOperacao.get(m.operacaoId) ?? null;
+      // O plano já foi confirmado à mão neste talhão: a pessoa disse o que saiu, então a operação aparece sem baixar de novo.
+      const jaConfirmado = planoId !== null && confirmados.has(`${planoId}/${talhaoId}`);
+      montados.push(montadoDaDeere(m, talhao, planoId, jaConfirmado, (nome) => porNome.get(nomeDeBusca(nome)) ?? null, nomeDaMaquina, precos));
+    }
     return { hoje, safra, talhoes, montados, insumos, compras, precos };
+  }
+
+  /**
+   * Manejos lidos da John Deere na safra, cada um com o id do talhão NO TALHIO: o talhão que veio de lá tem o mesmo id;
+   * o desenhado no app ou importado de arquivo é achado pela cópia que o Talhio criou lá. Operação em talhão que o
+   * Talhio não mostra (arquivado, de outra organização) fica de fora.
+   */
+  private async operacoesDaDeere(orgId: string, de: string, ate: string, talhoes: Talhao[]): Promise<{ m: ManejoDaDeereGuardado; talhaoId: string }[]> {
+    if (!this.daDeere) return [];
+    const [lidos, copias] = await Promise.all([this.daDeere.doPeriodo(orgId, de, ate).catch(() => []), copiasDosTalhoes(this.talhoes, orgId)]);
+    if (lidos.length === 0) return [];
+    const doTalhio = new Map([...copias].map(([talhio, deere]) => [deere, talhio] as const));
+    const ids = new Set(talhoes.map((t) => t.id));
+    return lidos.flatMap((m) => {
+      const talhaoId = doTalhio.get(m.talhaoDeereId) ?? m.talhaoDeereId;
+      return ids.has(talhaoId) ? [{ m, talhaoId }] : [];
+    });
   }
 
   /** Talhão da lista da safra: estágio, cultura, aplicações e custo. */
@@ -285,6 +329,7 @@ export class GestaoService {
       talhoes: lista,
       insumosEmFalta: estoqueDe(insumos, compras, montados, talhoes, precos).filter(emFalta).length,
       manejosAutomaticos: comecados.filter((m) => m.manejo.origem === 'plano').length,
+      manejosDaJohnDeere: comecados.filter((m) => m.manejo.origem === 'john-deere').length,
       manejosTotal: comecados.length,
       dieselLitros,
       precoDoDiesel,
@@ -499,6 +544,85 @@ function tituloDoPlano(p: PlanoGravado): string {
   return p.produto ?? NOME_DO_MANEJO[p.operacao];
 }
 
+/** Dias depois do começo da operação em que um plano ainda pode ter sido feito (plano salvo um ou dois dias depois). */
+const FOLGA_DO_PLANO_DIAS = 3;
+/** Aplicação da John Deere não diz se foi adubo ou defensivo com certeza: casa com plano de pulverização ou de adubação. */
+const MESMO_SERVICO: Record<string, string[]> = { plantio: ['plantio'], colheita: ['colheita'], preparo: ['preparo'], pulverizacao: ['pulverizacao', 'adubacao'], adubacao: ['adubacao', 'pulverizacao'] };
+
+/**
+ * O plano que a operação da John Deere cumpriu: o MAIS NOVO (a lista vem do mais novo ao mais antigo) que inclui o
+ * talhão, é do mesmo serviço e começou até `FOLGA_DO_PLANO_DIAS` depois da operação. Nulo = operação sem plano no Talhio.
+ */
+export function planoQueAOperacaoFez(planos: PlanoGravado[], talhaoId: string, tipo: string, dia: string): PlanoGravado | null {
+  const limite = somarDias(dia, FOLGA_DO_PLANO_DIAS);
+  return planos.find((p) => p.talhaoIds.includes(talhaoId) && (MESMO_SERVICO[tipo] ?? [tipo]).includes(p.operacao) && p.dataInicio <= limite) ?? null;
+}
+
+const copiasDosTalhoes = (talhoes: TalhoesService, orgId: string) => talhoes.copiasNaDeere(orgId).catch(() => new Map<string, string>());
+
+/** Sacas de 60 kg por hectare, com uma casa. */
+const sacasPorHa = (kgHa: number | null) => (kgHa === null ? null : Math.round((kgHa / 60) * 10) / 10);
+
+/** Monta o manejo de uma operação da John Deere: o que o monitor mediu vale como feito, com o total real de cada insumo. */
+function montadoDaDeere(
+  m: ManejoDaDeereGuardado,
+  talhao: Talhao,
+  planoId: string | null,
+  jaConfirmado: boolean,
+  achar: (nome: string) => InsumoGuardado | null,
+  nomeDaMaquina: Map<string, string>,
+  precos: Precos,
+): Montado {
+  const doses: Dose[] = m.insumos.map((u) => {
+    const insumo = achar(u.nome);
+    return { insumo, nome: insumo?.nome ?? u.nome, grupo: insumo?.grupo ?? u.grupo, dose: u.dose, base: u.base, totalReal: jaConfirmado ? null : u.total };
+  });
+  const sementes = doses.filter((d) => d.grupo === 'semente').map((d) => d.nome);
+  const titulo =
+    m.tipo === 'plantio'
+      ? [m.cultura, ...sementes].filter(Boolean).join(' ') || 'Plantio'
+      : m.tipo === 'colheita'
+        ? m.cultura
+          ? `Colheita de ${m.cultura.toLowerCase()}`
+          : 'Colheita'
+        : doses.length
+          ? doses.map((d) => d.nome).join(' + ')
+          : NOME_DO_MANEJO[m.tipo];
+  const notas = [
+    jaConfirmado ? 'Este plano já foi confirmado à mão no caderno: a operação da John Deere aparece aqui, mas não baixa o estoque de novo.' : null,
+    !m.comTotais && doses.length ? 'A John Deere não mandou os totais desta operação: aparece a taxa, sem baixa no estoque.' : null,
+  ].filter((n): n is string => n !== null);
+  // Sem total medido, só a dose do monitor x a área da operação dá baixa (e só quando os dois vieram).
+  const areaQueConta = jaConfirmado || !m.comTotais ? null : m.areaHa;
+  return montado(
+    {
+      id: `deere:${m.operacaoId}`,
+      talhaoId: talhao.id,
+      tipo: m.tipo,
+      origem: 'john-deere',
+      situacao: 'feito',
+      dia: m.dia,
+      diaFim: m.diaFim && m.diaFim !== m.dia ? m.diaFim : null,
+      titulo,
+      areaHa: m.areaHa,
+      areaFeitaHa: null,
+      planoId,
+      maquinas: m.maquinaIds.map((id) => nomeDaMaquina.get(id) ?? 'Máquina'),
+      operadores: m.operadores,
+      produtividadeScHa: m.tipo === 'colheita' ? sacasPorHa(m.produtividadeKgHa) : null,
+      umidadePct: m.tipo === 'colheita' ? m.umidadePct : null,
+      dieselL: null,
+      observacao: notas.length ? notas.join('\n') : null,
+      autor: null,
+    },
+    doses,
+    areaQueConta,
+    false,
+    precos,
+    m.cultura,
+  );
+}
+
 const unidadeDaDose = (d: Dose) => (d.base === 'sementes' ? 'sem/ha' : d.base ? `${d.base}/ha` : `${d.insumo?.unidade ?? ''}/ha`);
 
 /** A dose na unidade do estoque por hectare (semente: sementes por hectare), como o "Lançar manejo" pede. */
@@ -609,8 +733,13 @@ function estoqueDe(insumos: InsumoGuardado[], compras: { id: string; insumoId: s
         dia: m.manejo.dia,
         tipo: 'saida',
         quantidade,
-        descricao: estimado ? `${talhao} · ${m.manejo.titulo} (${m.areaQueConta?.toLocaleString('pt-BR')} de ${m.areaDoPlano?.toLocaleString('pt-BR')} ha feitos)` : `${talhao} · ${m.manejo.titulo}`,
-        automatica: estimado,
+        descricao: estimado
+          ? `${talhao} · ${m.manejo.titulo} (${m.areaQueConta?.toLocaleString('pt-BR')} de ${m.areaDoPlano?.toLocaleString('pt-BR')} ha feitos)`
+          : origem === 'john-deere'
+            ? `${talhao} · ${m.manejo.titulo} (medido pelo monitor, John Deere)`
+            : `${talhao} · ${m.manejo.titulo}`,
+        // Baixada sozinha: pelo plano (estimada) ou pela John Deere (o total que o monitor mediu).
+        automatica: origem !== 'manual',
         estimado,
       });
     }

@@ -136,6 +136,8 @@ export const ResumoDaSafraSchema = z.object({
   insumosEmFalta: z.number(),
   /** Manejos que vieram sozinhos dos planos (com a área medida pelas máquinas) nesta safra. */
   manejosAutomaticos: z.number(),
+  /** Manejos que vieram das operações documentadas na John Deere (com a dose medida pelo monitor) nesta safra. */
+  manejosDaJohnDeere: z.number().optional(),
   manejosTotal: z.number(),
   /** Diesel da safra lido do monitor, em litros (nulo = sem leitura). Entra no custo com o preço da Config. */
   dieselLitros: z.number().nullable().optional(),
