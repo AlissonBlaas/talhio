@@ -16,6 +16,7 @@ export default [
     route("relatorios/diesel", "routes/fechamento-diesel.tsx"),
     route("escala", "routes/escala.tsx"),
     route("gestao", "routes/gestao.tsx"),
+    route("gestao/comecar", "routes/gestao-comecar.tsx"),
     route("gestao/estoque", "routes/gestao-estoque.tsx"),
     route("gestao/compra", "routes/gestao-compra.tsx"),
     route("gestao/talhoes/:id", "routes/gestao-caderno.tsx"),
