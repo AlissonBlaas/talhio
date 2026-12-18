@@ -10,6 +10,7 @@ export function useTalhoes() {
   return {
     talhoes: lista.data ?? [],
     carregando: lista.isPending,
+    atualizando: lista.isRefetching,
     erro: lista.error,
     atualizar: () => void lista.refetch(),
     deereLigada: deere.data === true,

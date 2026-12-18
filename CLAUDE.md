@@ -1220,6 +1220,16 @@ Backend (`apps/api/src`)
   Config tem "Ver a tela de importação (dev)" (`/importando?previa=1`: busca tudo de novo e fecha sozinha como a de
   verdade). Volta para onde a pessoa estava (Config ou Primeiros passos, que pula para o passo 2 ao conectar). Não
   visto num aparelho.
+- Conectar a John Deere pelo painel web, com a mesma tela de importação (18/12, o Alisson: "coloca no web a mesma coisa").
+  `POST /deere/conexao/iniciar` aceita `{ destino: 'app' | 'web' }` (`IniciarConexaoSchema`); o destino vai DENTRO do
+  `state` assinado e a volta do navegador (`/deere/callback`, aberta) só manda para `WEB_RETORNO_DEERE` (padrão
+  `https://app.talhio.com.br/conexao-deere`) se a assinatura confere; senão, `talhio://deere`. Nenhum endereço vem
+  de parâmetro solto (sem redirecionamento aberto). Web: feature `conexao` (`ConexaoDeere` na Config: conectar,
+  escolher organizações, "Já liberei"), `/conexao-deere` (`VoltaDaDeereScreen`, conclui logado) e `/importando`
+  (`ImportandoScreen`, tela cheia fora da casca; máquinas, talhões e relatório de hoje; a web não tem implementos),
+  que volta ao caminho guardado em `sessionStorage` ao iniciar (`volta.ts`; padrão `/config`). `?previa=1` busca tudo
+  de novo. O link "liberar acesso" da organização continua voltando para `talhio://` (no navegador a pessoa fecha a aba
+  e clica em "Já liberei"). Conferido só com a API local de demonstração (que não tem John Deere para conectar).
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Logger, Post, Query, Redirect } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { ConcluirConexaoSchema, EscolherOrganizacoesSchema, type AvisoDeere, type ConcluirConexao, type ConexaoDeere, type InicioDaConexao, type OrganizacaoDeere } from '@talhio/shared';
+import { ConcluirConexaoSchema, EscolherOrganizacoesSchema, IniciarConexaoSchema, type AvisoDeere, type ConcluirConexao, type IniciarConexao, type ConexaoDeere, type InicioDaConexao, type OrganizacaoDeere } from '@talhio/shared';
 import type { z } from 'zod';
 import { OrgAtual, Publico, SoAdmin } from '../../auth/auth.decorators.js';
 import { ZodPipe } from '../../shared/zod.pipe.js';
@@ -55,8 +55,8 @@ export class ConexaoDeereController {
   @SoAdmin()
   @Post('conexao/iniciar')
   @HttpCode(200)
-  iniciar(@OrgAtual() orgId: string): Promise<InicioDaConexao> {
-    return this.conexao.iniciar(orgId);
+  iniciar(@OrgAtual() orgId: string, @Body(new ZodPipe(IniciarConexaoSchema)) dados: IniciarConexao): Promise<InicioDaConexao> {
+    return this.conexao.iniciar(orgId, Date.now(), dados.destino);
   }
 
   /**

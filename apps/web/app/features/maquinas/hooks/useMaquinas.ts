@@ -6,7 +6,7 @@ import { maquinasKeys } from "../maquinas.keys";
 /** As máquinas da fazenda, relidas a cada 15 s enquanto a tela está aberta (o mesmo ritmo do aplicativo sem o canal ao vivo). */
 export function useMaquinas() {
   const consulta = useQuery({ queryKey: maquinasKeys.lista(), queryFn: maquinasApi.listar, refetchInterval: 15_000 });
-  return { maquinas: consulta.data ?? [], carregando: consulta.isPending, erro: consulta.error, atualizar: () => void consulta.refetch() };
+  return { maquinas: consulta.data ?? [], carregando: consulta.isPending, atualizando: consulta.isRefetching, erro: consulta.error, atualizar: () => void consulta.refetch() };
 }
 
 export function useMaquina(id: string) {
