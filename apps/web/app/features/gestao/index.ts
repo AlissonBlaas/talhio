@@ -5,3 +5,4 @@ export { EstoqueScreen } from "./screens/EstoqueScreen";
 export { LancarManejoScreen } from "./screens/LancarManejoScreen";
 export { RegistrarCompraScreen } from "./screens/RegistrarCompraScreen";
 export { EditarInsumoScreen } from "./screens/EditarInsumoScreen";
+export { ApresentacaoScreen } from "./screens/ApresentacaoScreen";

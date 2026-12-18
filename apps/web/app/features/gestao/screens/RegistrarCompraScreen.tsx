@@ -12,6 +12,12 @@ import { quantidade, reaisComCentavos } from "../textos";
 
 const GRUPOS: GrupoDoEstoque[] = ["semente", "fertilizante", "defensivo", "outro"];
 
+/** Para onde voltar depois de salvar ou cancelar. Só endereço da própria gestão (`?volta=`, usado pela apresentação). */
+function useVolta() {
+  const volta = useSearchParams()[0].get("volta");
+  return volta && /^\/gestao(\/|\?|$)/.test(volta) ? volta : "/gestao/estoque";
+}
+
 /**
  * Entrada de compra no estoque: de um insumo que já existe ou de um novo. O preço refaz o preço médio. Com
  * `?compraId=` (e o `insumoId` dela), corrige ou apaga uma compra já lançada.
@@ -20,13 +26,14 @@ export function RegistrarCompraScreen() {
   const [busca] = useSearchParams();
   const insumoId = busca.get("insumoId");
   const compraId = busca.get("compraId");
+  const volta = useVolta();
   const { insumos, carregando, erro, atualizar } = useEstoque();
   const insumo = insumoId ? insumos.find((i) => i.id === insumoId) : undefined;
   const compra = compraId ? insumo?.movimentos.find((m) => m.id === compraId && m.tipo === "entrada") : undefined;
   if (insumoId && (carregando || erro || !insumo || (compraId && !compra))) {
     return (
       <section className="tela">
-        <Cabecalho voltar="/gestao/estoque" titulo={compraId ? "Corrigir compra" : "Registrar compra"} />
+        <Cabecalho voltar={volta} titulo={compraId ? "Corrigir compra" : "Registrar compra"} />
         {carregando ? <Carregando /> : <ErroComTentarDeNovo mensagem={compraId ? "Esta compra não existe mais." : "Não encontrei este insumo."} aoTentar={atualizar} />}
       </section>
     );
@@ -36,6 +43,7 @@ export function RegistrarCompraScreen() {
 
 function Formulario({ insumo, compra }: { insumo?: InsumoDoEstoque; compra?: Movimento }) {
   const navegar = useNavigate();
+  const volta = useVolta();
   const form = useFormularioDeCompra(insumo, compra);
   const registro = useRegistrarEntrada();
   const correcao = useEditarCompra();
@@ -43,7 +51,7 @@ function Formulario({ insumo, compra }: { insumo?: InsumoDoEstoque; compra?: Mov
   const [perguntando, setPerguntando] = useState(false);
   // Um objeto só para a tela: salvando e erro de quem estiver valendo.
   const registrar = compra ? correcao : registro;
-  const voltar = () => navegar("/gestao/estoque");
+  const voltar = () => navegar(volta);
   const salvar = () => {
     if (!form.pronto) return;
     if (compra) correcao.fazer({ id: compra.id, compra: form.montarCorrecao() }, { onSuccess: voltar });
@@ -51,7 +59,7 @@ function Formulario({ insumo, compra }: { insumo?: InsumoDoEstoque; compra?: Mov
   };
   return (
     <section className="tela">
-      <Cabecalho voltar="/gestao/estoque" titulo={compra ? "Corrigir compra" : "Registrar compra"} subtitulo={insumo?.nome ?? "Insumo novo"} />
+      <Cabecalho voltar={volta} titulo={compra ? "Corrigir compra" : "Registrar compra"} subtitulo={insumo?.nome ?? "Insumo novo"} />
       <form
         className="cartao formulario"
         onSubmit={(e) => {

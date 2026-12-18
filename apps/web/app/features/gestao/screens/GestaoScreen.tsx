@@ -5,6 +5,7 @@ import { Cabecalho } from "~/shared/components/Cabecalho";
 import { Carregando, ErroComTentarDeNovo, Vazio } from "~/shared/components/EstadoTela";
 
 import { BarraDeCustos } from "../components/BarraDeCustos";
+import { PortaDaGestao } from "../components/PortaDaGestao";
 import { useResumoDaSafra } from "../hooks/useGestao";
 import { useTalhoesDaSafra } from "../hooks/useTalhoesDaSafra";
 import { diaCurto, ha, reais } from "../textos";
@@ -20,11 +21,17 @@ export function GestaoScreen() {
         titulo="Gestão da safra"
         subtitulo={resumo ? `Safra ${resumo.safra} · ${ha(resumo.areaHa)}` : "Caderno de campo, estoque e custos"}
         direita={
-          <Link to="/gestao/estoque" className="botao botao--principal">
-            Estoque de insumos
-          </Link>
+          <>
+            <Link to="/gestao/comecar" className="botao botao--neutro">
+              Ver o passo a passo
+            </Link>
+            <Link to="/gestao/estoque" className="botao botao--principal">
+              Estoque de insumos
+            </Link>
+          </>
         }
       />
+      <PortaDaGestao />
       {carregando ? (
         <Carregando />
       ) : erro || !resumo ? (
