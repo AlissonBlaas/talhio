@@ -10,7 +10,8 @@ import { diaCurto, emFalta, quantidade, reais, reaisComCentavos } from '../texto
 export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque; aoComprar: () => void }) {
   const [aberto, setAberto] = useState(false);
   const falta = emFalta(insumo);
-  const depois = insumo.saldo - insumo.previsto;
+  const semCompra = insumo.saldo === null;
+  const depois = insumo.saldo === null ? null : insumo.saldo - insumo.previsto;
   return (
     <View style={[styles.cartao, falta && styles.cartaoFalta]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: aberto }} onPress={() => setAberto((a) => !a)} style={styles.topo}>
@@ -22,20 +23,23 @@ export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque;
           </Text>
         </View>
         <View style={styles.saldoCaixa}>
-          <Text style={[styles.saldo, falta && styles.saldoFalta]}>{quantidade(insumo.saldo, insumo.unidade)}</Text>
-          <Text style={styles.saldoRotulo}>em estoque</Text>
+          <Text style={[styles.saldo, falta && styles.saldoFalta]}>{insumo.saldo === null ? '—' : quantidade(insumo.saldo, insumo.unidade)}</Text>
+          <Text style={styles.saldoRotulo}>{semCompra ? 'sem compra lançada' : 'em estoque'}</Text>
         </View>
       </Pressable>
       <Text style={styles.linha}>
         Usado na safra: {quantidade(insumo.usadoNaSafra, insumo.unidade)}
         {insumo.precoMedio !== null && insumo.usadoNaSafra ? ` (${reais(insumo.usadoNaSafra * insumo.precoMedio)})` : ''}
       </Text>
+      {insumo.estimadoNaSafra ? <Text style={styles.estimado}>≈ {quantidade(insumo.estimadoNaSafra, insumo.unidade)} disso é estimado pelo plano (dose × área já feita)</Text> : null}
       {insumo.previsto ? (
-        <Text style={[styles.linha, depois < 0 && styles.alerta]}>
-          Planejado: {quantidade(insumo.previsto, insumo.unidade)} · {depois < 0 ? `faltam ${quantidade(-depois, insumo.unidade)}` : `sobram ${quantidade(depois, insumo.unidade)}`}
+        <Text style={[styles.linha, depois !== null && depois < 0 && styles.alerta]}>
+          Ainda planejado: {quantidade(insumo.previsto, insumo.unidade)}
+          {depois === null ? '' : depois < 0 ? ` · faltam ${quantidade(-depois, insumo.unidade)}` : ` · sobram ${quantidade(depois, insumo.unidade)}`}
         </Text>
       ) : null}
-      {insumo.minimo !== null && insumo.saldo < insumo.minimo ? <Text style={[styles.linha, styles.alerta]}>Abaixo do mínimo ({quantidade(insumo.minimo, insumo.unidade)})</Text> : null}
+      {semCompra ? <Text style={styles.semCompra}>Sem compra lançada, o Talhio não calcula saldo nem avisa quando vai faltar. Registre a compra para acompanhar.</Text> : null}
+      {insumo.minimo !== null && insumo.saldo !== null && insumo.saldo < insumo.minimo ? <Text style={[styles.linha, styles.alerta]}>Abaixo do mínimo ({quantidade(insumo.minimo, insumo.unidade)})</Text> : null}
       {aberto ? (
         <View style={styles.movimentos}>
           {insumo.movimentos.slice(0, 8).map((m) => (
@@ -43,10 +47,11 @@ export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque;
               <Text style={styles.movDia}>{diaCurto(m.dia)}</Text>
               <Text style={styles.movTexto} numberOfLines={2}>
                 {m.descricao}
-                {m.automatica ? <Text style={styles.auto}> · baixa automática</Text> : null}
+                {m.estimado ? <Text style={styles.estimadoMov}> · estimado pelo plano</Text> : m.automatica ? <Text style={styles.auto}> · baixa automática</Text> : null}
               </Text>
               <Text style={[styles.movQtd, m.tipo === 'entrada' ? styles.entrada : null]}>
                 {m.tipo === 'entrada' ? '+' : '−'}
+                {m.estimado ? '≈' : ''}
                 {quantidade(m.quantidade, insumo.unidade)}
               </Text>
             </View>
@@ -83,6 +88,9 @@ const styles = StyleSheet.create({
   movDia: { width: 52, fontFamily: fontes.semi, fontSize: 13, color: cores.textoSuave },
   movTexto: { flex: 1, fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoMedio },
   auto: { fontFamily: fontes.semi, color: cores.primario },
+  estimadoMov: { fontFamily: fontes.semi, color: cores.alerta },
+  estimado: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.alerta },
+  semCompra: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoSuave },
   movQtd: { fontFamily: fontes.rotulo, fontSize: 13, color: cores.texto },
   entrada: { color: cores.sucesso },
   acoes: { flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' },

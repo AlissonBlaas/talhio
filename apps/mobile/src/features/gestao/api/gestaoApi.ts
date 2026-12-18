@@ -36,13 +36,30 @@ const diasEntre = (de: string, ate: string) => Math.round((Date.parse(`${ate}T12
 const GRUPOS: GrupoDeInsumo[] = ['semente', 'fertilizante', 'defensivo', 'combustivel', 'outro'];
 const diesel = () => insumos.find((i) => i.grupo === 'combustivel');
 
+/** Área que conta para o estoque e o custo: a feita, no manejo em andamento; a do manejo, nos outros. */
+const areaQueConta = (m: ManejoGuardado) => (m.situacao === 'em-andamento' ? m.areaFeitaHa : m.areaHa);
+/** Começou: feito ou em andamento (já mexeu no estoque e no custo). */
+const comecou = (m: ManejoGuardado, hoje: string) => m.situacao !== 'planejado' && m.dia <= hoje;
+
+/**
+ * Insumos do manejo com o total e o custo. No manejo em andamento o total é ESTIMADO: dose do plano x área que as
+ * máquinas já cobriram. No feito vindo da John Deere a dose é a lida do monitor (aqui, de exemplo).
+ */
 function usados(m: ManejoGuardado): InsumoUsado[] {
+  const area = areaQueConta(m);
   return m.insumos.flatMap(({ insumoId, dose }) => {
     const ins = insumos.find((i) => i.id === insumoId);
     if (!ins) return [];
-    const total = m.areaHa === null ? null : Math.round(dose * m.areaHa * 10) / 10;
-    return [{ insumoId, nome: ins.nome, grupo: ins.grupo, dose, unidadeDose: ins.unidadeDose, total, unidade: ins.unidade, custo: total !== null && ins.precoMedio !== null ? Math.round(total * ins.precoMedio) : null }];
+    const total = area === null ? null : Math.round(dose * area * 10) / 10;
+    return [{ insumoId, nome: ins.nome, grupo: ins.grupo, dose, unidadeDose: ins.unidadeDose, total, unidade: ins.unidade, custo: total !== null && ins.precoMedio !== null ? Math.round(total * ins.precoMedio) : null, estimado: m.situacao === 'em-andamento' }];
   });
+}
+
+/** O que ainda falta do manejo: a área toda se não começou, o que sobra se está em andamento. */
+function previstoDe(m: ManejoGuardado, insumoId: string): number {
+  const dose = m.insumos.find((i) => i.insumoId === insumoId)?.dose ?? 0;
+  const falta = m.situacao === 'em-andamento' ? Math.max(0, (m.areaHa ?? 0) - (m.areaFeitaHa ?? 0)) : (m.areaHa ?? 0);
+  return dose * falta;
 }
 
 function paraManejo(m: ManejoGuardado): Manejo {
@@ -67,8 +84,8 @@ function custoDe(talhao: TalhaoGuardado, feitos: ManejoGuardado[], producaoSc: n
 
 function talhaoDaSafra(talhao: TalhaoGuardado, hoje: string): TalhaoDaSafra {
   const doTalhao = manejos.filter((m) => m.talhaoId === talhao.id);
-  const feitos = doTalhao.filter((m) => m.situacao === 'feito' && m.dia <= hoje).sort((a, b) => a.dia.localeCompare(b.dia));
-  const marcos = feitos.filter((m) => m.tipo === 'plantio' || m.tipo === 'colheita' || m.tipo === 'preparo');
+  const feitos = doTalhao.filter((m) => comecou(m, hoje)).sort((a, b) => a.dia.localeCompare(b.dia));
+  const marcos = feitos.filter((m) => m.situacao === 'feito').filter((m) => m.tipo === 'plantio' || m.tipo === 'colheita' || m.tipo === 'preparo');
   const ultimoMarco = marcos.at(-1);
   const plantio = [...feitos].reverse().find((m) => m.tipo === 'plantio');
   const colheita = ultimoMarco?.tipo === 'colheita' ? ultimoMarco : null;
@@ -96,26 +113,52 @@ function talhaoDaSafra(talhao: TalhaoGuardado, hoje: string): TalhaoDaSafra {
   };
 }
 
-/** Entradas e saídas de cada insumo. Saída de manejo feito é baixa automática quando o manejo veio da John Deere. */
+/**
+ * Entradas e saídas de cada insumo. Saída de manejo vindo da John Deere é baixa automática; a de manejo em andamento é
+ * ESTIMADA (dose do plano x área já feita) e vira previsto o que falta. Sem compra lançada, não há saldo.
+ */
 function estoque(hoje: string): InsumoDoEstoque[] {
   return insumos.map((ins) => {
     const saidas: Movimento[] = [];
     let previsto = 0;
     for (const m of manejos) {
       const talhao = talhoes.find((t) => t.id === m.talhaoId)?.nome ?? '';
-      const feito = m.situacao === 'feito' && m.dia <= hoje;
-      const quantidade = ins.grupo === 'combustivel' ? (m.dieselL ?? 0) : (usados(m).find((u) => u.insumoId === ins.id)?.total ?? 0);
+      const diesel = ins.grupo === 'combustivel';
+      if (!diesel && !m.insumos.some((i) => i.insumoId === ins.id)) continue;
+      if (!diesel) previsto += comecou(m, hoje) && m.situacao === 'feito' ? 0 : previstoDe(m, ins.id);
+      if (!comecou(m, hoje)) continue;
+      const quantidade = diesel ? (m.dieselL ?? 0) : (usados(m).find((u) => u.insumoId === ins.id)?.total ?? 0);
       if (!quantidade) continue;
-      if (!feito) previsto += quantidade;
-      else saidas.push({ id: `s-${m.id}-${ins.id}`, dia: m.dia, tipo: 'saida', quantidade, descricao: `${talhao} · ${m.titulo}`, automatica: m.origem === 'john-deere' });
+      const andamento = m.situacao === 'em-andamento';
+      saidas.push({
+        id: `s-${m.id}-${ins.id}`,
+        dia: m.dia,
+        tipo: 'saida',
+        quantidade,
+        descricao: andamento ? `${talhao} · ${m.titulo} (${m.areaFeitaHa?.toLocaleString('pt-BR')} de ${m.areaHa?.toLocaleString('pt-BR')} ha feitos)` : `${talhao} · ${m.titulo}`,
+        automatica: m.origem !== 'manual',
+        estimado: andamento,
+      });
     }
     const comprado = ins.entradas.reduce((s, e) => s + e.quantidade, 0);
     const usado = saidas.reduce((s, e) => s + e.quantidade, 0);
+    const estimado = saidas.filter((e) => e.estimado).reduce((s, e) => s + e.quantidade, 0);
     const movimentos = [...ins.entradas, ...saidas].sort((a, b) => b.dia.localeCompare(a.dia)).slice(0, 30);
-    return { id: ins.id, nome: ins.nome, grupo: ins.grupo, unidade: ins.unidade, saldo: Math.round(comprado - usado), minimo: ins.minimo, precoMedio: ins.precoMedio, usadoNaSafra: Math.round(usado), previsto: Math.round(previsto), movimentos };
+    return {
+      id: ins.id,
+      nome: ins.nome,
+      grupo: ins.grupo,
+      unidade: ins.unidade,
+      saldo: ins.entradas.length ? Math.round(comprado - usado) : null,
+      minimo: ins.minimo,
+      precoMedio: ins.precoMedio,
+      usadoNaSafra: Math.round(usado),
+      estimadoNaSafra: Math.round(estimado),
+      previsto: Math.round(previsto),
+      movimentos,
+    };
   });
 }
-
 
 export const gestaoApi = {
   resumo: async (): Promise<ResumoDaSafra> => {
@@ -151,8 +194,9 @@ export const gestaoApi = {
     if (!talhao) throw new Error('Talhão não encontrado.');
     const doTalhao = manejos.filter((m) => m.talhaoId === talhaoId).map(paraManejo);
     const planejados = doTalhao.filter((m) => m.situacao === 'planejado' || m.dia > hoje).map((m) => ({ ...m, situacao: 'planejado' as const })).sort((a, b) => a.dia.localeCompare(b.dia));
+    const andamento = doTalhao.filter((m) => m.situacao === 'em-andamento' && m.dia <= hoje);
     const feitos = doTalhao.filter((m) => m.situacao === 'feito' && m.dia <= hoje).sort((a, b) => b.dia.localeCompare(a.dia));
-    return CadernoDoTalhaoSchema.parse({ talhao: talhaoDaSafra(talhao, hoje), manejos: [...planejados, ...feitos] });
+    return CadernoDoTalhaoSchema.parse({ talhao: talhaoDaSafra(talhao, hoje), manejos: [...planejados, ...andamento, ...feitos] });
   },
 
   estoque: async (): Promise<InsumoDoEstoque[]> => {

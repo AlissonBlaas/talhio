@@ -17,7 +17,7 @@ export const SAFRA = '2026/27';
 /** Diesel por hectare em cada manejo, só para o exemplo (no real vem do monitor). */
 const DIESEL_POR_HA: Record<TipoDeManejo, number> = { preparo: 9, plantio: 7, adubacao: 2.5, pulverizacao: 1.2, colheita: 12, observacao: 0 };
 
-const entrada = (dia: string, quantidade: number, descricao: string, n: number): Movimento => ({ id: `e-${n}-${dia}`, dia, tipo: 'entrada', quantidade, descricao, automatica: false });
+const entrada = (dia: string, quantidade: number, descricao: string, n: number): Movimento => ({ id: `e-${n}-${dia}`, dia, tipo: 'entrada', quantidade, descricao, automatica: false, estimado: false });
 
 export const talhoes: TalhaoGuardado[] = [
   { id: 'g1', nome: 'Q1', grupo: 'Sede', areaHa: 82 },
@@ -42,7 +42,7 @@ export const insumos: InsumoGuardado[] = [
   { id: 'cletodim', nome: 'Cletodim 240', grupo: 'defensivo', unidade: 'L', unidadeDose: 'L/ha', minimo: 40, precoMedio: 85, entradas: [entrada('2026-10-20', 200, 'Compra Agro Sul, nota 4480', 10)] },
   { id: 'atrazina', nome: 'Atrazina 500', grupo: 'defensivo', unidade: 'L', unidadeDose: 'L/ha', minimo: 100, precoMedio: 26, entradas: [entrada('2026-09-01', 900, 'Compra Agro Sul, nota 4302', 11)] },
   { id: 'fungicida', nome: 'Fox Xpro', grupo: 'defensivo', unidade: 'L', unidadeDose: 'L/ha', minimo: 60, precoMedio: 210, entradas: [entrada('2026-11-25', 240, 'Compra Bayer, nota 7710', 12)] },
-  { id: 'inseticida', nome: 'Engeo Pleno S', grupo: 'defensivo', unidade: 'L', unidadeDose: 'L/ha', minimo: 30, precoMedio: 160, entradas: [entrada('2026-11-25', 60, 'Compra Syngenta, nota 3321', 13)] },
+  { id: 'inseticida', nome: 'Engeo Pleno S', grupo: 'defensivo', unidade: 'L', unidadeDose: 'L/ha', minimo: 30, precoMedio: null, entradas: [] },
   { id: 'diesel', nome: 'Diesel S10', grupo: 'combustivel', unidade: 'L', unidadeDose: 'L/ha', minimo: 3_000, precoMedio: 6.2, entradas: [entrada('2026-07-01', 15_000, 'Tanque da sede, nota 88120', 14), entrada('2026-10-05', 15_000, 'Tanque da sede, nota 88544', 15)] },
 ];
 
@@ -54,18 +54,19 @@ const manejo = (talhaoId: string, tipo: TipoDeManejo, dia: string, titulo: strin
     id: `m${proximo++}`,
     talhaoId,
     tipo,
-    origem: situacao === 'planejado' ? 'plano' : 'john-deere',
+    origem: situacao === 'feito' ? 'john-deere' : 'plano',
     situacao,
     dia,
     diaFim: null,
     titulo,
     areaHa: talhao.areaHa,
+    areaFeitaHa: null,
     insumos: uso,
     maquinas: tipo === 'pulverizacao' ? ['Pulverizador 4730'] : tipo === 'colheita' ? ['Colheitadeira S550'] : tipo === 'preparo' ? ['Trator 6150J'] : ['Trator 8270R (24)'],
     operadores: tipo === 'pulverizacao' ? ['João'] : ['Mário'],
     produtividadeScHa: null,
     umidadePct: null,
-    dieselL: situacao === 'planejado' ? null : Math.round(DIESEL_POR_HA[tipo] * talhao.areaHa),
+    dieselL: situacao === 'feito' ? Math.round(DIESEL_POR_HA[tipo] * talhao.areaHa) : situacao === 'em-andamento' ? Math.round(DIESEL_POR_HA[tipo] * (extra.areaFeitaHa ?? 0)) : null,
     observacao: null,
     autor: null,
     ...extra,
@@ -103,7 +104,10 @@ export const manejos: ManejoGuardado[] = [
   ...soja('g2', 'soja-ns', '2026-11-05', { pos: '2026-11-28', inseticida: '2026-12-30' }),
   ...milho('g3', '2026-09-18'),
   ...soja('g4', 'soja-tmg', '2026-11-12', { pos: '2026-12-05' }),
+  // Planos que as máquinas estão fazendo agora: o estoque já baixou a parte feita, ESTIMADA pela dose do plano.
+  manejo('g4', 'pulverizacao', '2026-12-17', 'Fungicida, 1ª aplicação', [{ insumoId: 'fungicida', dose: 0.5 }], { situacao: 'em-andamento', areaFeitaHa: 58 }),
   ...soja('g5', 'soja-ns', '2026-11-20', {}),
+  manejo('g5', 'pulverizacao', '2026-12-18', 'Herbicida em pós-emergência', [{ insumoId: 'glifosato', dose: 2 }, { insumoId: 'cletodim', dose: 0.45 }], { situacao: 'em-andamento', areaFeitaHa: 21 }),
   ...milho('g6', '2026-09-25'),
   // Q7: trigo de inverno já colhido, soja planejada em seguida.
   manejo('g7', 'plantio', '2026-07-05', 'Trigo TBIO Audaz', [{ insumoId: 'trigo', dose: 130 }, { insumoId: 'npk', dose: 250 }], { diaFim: '2026-07-07' }),
@@ -126,6 +130,7 @@ export function lancar(novo: NovoManejo): ManejoGuardado {
     ...manejo(talhao.id, novo.tipo, novo.dia, titulo, novo.insumos),
     origem: 'manual',
     areaHa: area,
+    areaFeitaHa: null,
     maquinas: [],
     operadores: [],
     dieselL: null,

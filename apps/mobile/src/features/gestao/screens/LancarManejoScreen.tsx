@@ -68,7 +68,7 @@ export function LancarManejoScreen() {
                         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: marcado }} onPress={() => form.alternarInsumo(i.id)} style={styles.insumoTopo}>
                           <View style={[styles.caixinha, marcado && styles.caixinhaMarcada]}>{marcado ? <Text style={styles.visto}>✓</Text> : null}</View>
                           <Text style={styles.insumoNome}>{i.nome}</Text>
-                          <Text style={styles.insumoSaldo}>{quantidade(i.saldo, i.unidade)}</Text>
+                          <Text style={styles.insumoSaldo}>{i.saldo === null ? 'sem compra' : quantidade(i.saldo, i.unidade)}</Text>
                         </Pressable>
                         {marcado ? (
                           <TextInput

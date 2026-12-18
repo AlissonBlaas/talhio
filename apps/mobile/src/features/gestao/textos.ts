@@ -22,5 +22,5 @@ export const COR_DO_MANEJO: Record<TipoDeManejo, string> = {
 
 export const COR_DO_GRUPO: Record<GrupoDeInsumo, string> = { semente: cores.plantio, fertilizante: cores.folha, defensivo: cores.pulverizacao, combustivel: cores.neutro, outro: cores.bordaForte };
 
-/** Insumo que já está abaixo do mínimo, ou que não dá para o que está planejado. */
-export const emFalta = (i: Pick<InsumoDoEstoque, 'saldo' | 'minimo' | 'previsto'>) => i.saldo - i.previsto < 0 || (i.minimo !== null && i.saldo < i.minimo);
+/** Insumo que já está abaixo do mínimo, ou que não dá para o que está planejado. Sem compra lançada (saldo nulo), nunca. */
+export const emFalta = (i: Pick<InsumoDoEstoque, 'saldo' | 'minimo' | 'previsto'>) => i.saldo !== null && (i.saldo - i.previsto < 0 || (i.minimo !== null && i.saldo < i.minimo));

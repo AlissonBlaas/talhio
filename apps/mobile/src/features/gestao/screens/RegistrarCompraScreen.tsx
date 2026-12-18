@@ -44,7 +44,7 @@ export function RegistrarCompraScreen() {
           ) : (
             <>
               <Text style={styles.saldo}>
-                Em estoque agora: {quantidade(insumo.saldo, insumo.unidade)}
+                {insumo.saldo === null ? 'Nenhuma compra lançada ainda. A partir desta, o Talhio calcula o saldo e avisa quando for faltar.' : `Em estoque agora: ${quantidade(insumo.saldo, insumo.unidade)}`}
                 {insumo.precoMedio !== null ? ` · preço médio ${reaisComCentavos(insumo.precoMedio)}/${insumo.unidade}` : ''}
               </Text>
               <Text style={styles.rotulo}>Quantidade ({insumo.unidade})</Text>

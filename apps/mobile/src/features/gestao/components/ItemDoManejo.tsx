@@ -17,14 +17,16 @@ const ORIGEM = { 'john-deere': 'Veio da John Deere', plano: 'Planejado no Talhio
 export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boolean }) {
   const cor = COR_DO_MANEJO[manejo.tipo];
   const planejado = manejo.situacao === 'planejado';
+  const andamento = manejo.situacao === 'em-andamento';
+  const pct = andamento && manejo.areaHa && manejo.areaFeitaHa !== null ? Math.min(100, Math.round((manejo.areaFeitaHa / manejo.areaHa) * 100)) : null;
   const periodo = manejo.diaFim && manejo.diaFim !== manejo.dia ? `${diaCurto(manejo.dia)} a ${diaCurto(manejo.diaFim)}` : diaCurto(manejo.dia);
   const custo = manejo.insumos.reduce((s, i) => s + (i.custo ?? 0), 0);
   const quem = [...manejo.maquinas, ...manejo.operadores, manejo.autor ? `por ${manejo.autor}` : null].filter(Boolean).join(' · ');
   return (
     <View style={styles.linha}>
       <View style={styles.trilho}>
-        <View style={[styles.bolinha, planejado ? { borderColor: cor, backgroundColor: cores.fundo } : { backgroundColor: cor, borderColor: cor }]} />
-        {ultimo ? null : planejado ? (
+        <View style={[styles.bolinha, planejado ? { borderColor: cor, backgroundColor: cores.fundo } : andamento ? { borderColor: cor, backgroundColor: cores.milho } : { backgroundColor: cor, borderColor: cor }]} />
+        {ultimo ? null : planejado || andamento ? (
           <View style={styles.fioTracejado}>
             {TRACOS.map((n) => (
               <View key={n} style={styles.traco} />
@@ -47,10 +49,21 @@ export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boole
             </Text>
             <Text style={styles.insumoDose}>
               {i.dose !== null && i.unidadeDose ? quantidade(i.dose, i.unidadeDose) : ''}
-              {i.total !== null && i.unidade ? ` · ${quantidade(i.total, i.unidade)}` : ''}
+              {i.total !== null && i.unidade ? ` · ${i.estimado ? '≈ ' : ''}${quantidade(i.total, i.unidade)}` : ''}
             </Text>
           </View>
         ))}
+        {pct !== null ? (
+          <View style={styles.andamento}>
+            <View style={styles.barra}>
+              <View style={[styles.barraFeita, { width: `${pct}%` }]} />
+            </View>
+            <Text style={styles.andamentoTexto}>
+              {manejo.areaFeitaHa?.toLocaleString('pt-BR')} de {manejo.areaHa?.toLocaleString('pt-BR')} ha feitos ({pct}%), pelo caminho das máquinas
+            </Text>
+            <Text style={styles.estimadoTexto}>≈ Consumo ESTIMADO: dose do plano × área já feita. Vira o número do monitor quando a John Deere fechar a operação.</Text>
+          </View>
+        ) : null}
         {manejo.produtividadeScHa !== null ? (
           <Text style={styles.destaque}>
             {manejo.produtividadeScHa.toLocaleString('pt-BR')} sc/ha{manejo.umidadePct !== null ? ` · umidade ${manejo.umidadePct.toLocaleString('pt-BR')}%` : ''}
@@ -58,11 +71,13 @@ export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boole
         ) : null}
         {manejo.observacao ? <Text style={styles.observacao}>{manejo.observacao}</Text> : null}
         <Text style={styles.rodape}>
-          {[manejo.areaHa !== null ? `${manejo.areaHa.toLocaleString('pt-BR')} ha` : null, manejo.dieselL ? `${manejo.dieselL.toLocaleString('pt-BR')} L de diesel` : null, custo ? (planejado ? `previsto ${reais(custo)}` : reais(custo)) : null].filter(Boolean).join(' · ')}
+          {[manejo.areaHa !== null ? `${manejo.areaHa.toLocaleString('pt-BR')} ha` : null, manejo.dieselL ? `${manejo.dieselL.toLocaleString('pt-BR')} L de diesel` : null, custo ? (planejado ? `previsto ${reais(custo)}` : andamento ? `≈ ${reais(custo)} até agora` : reais(custo)) : null].filter(Boolean).join(' · ')}
         </Text>
         {quem ? <Text style={styles.rodape}>{quem}</Text> : null}
-        <View style={[styles.origem, manejo.origem === 'john-deere' && styles.origemDeere]}>
-          <Text style={[styles.origemTexto, manejo.origem === 'john-deere' && styles.origemTextoDeere]}>{planejado ? 'Ainda não feito' : ORIGEM[manejo.origem]}</Text>
+        <View style={[styles.origem, manejo.origem === 'john-deere' && styles.origemDeere, andamento && styles.origemAndamento]}>
+          <Text style={[styles.origemTexto, manejo.origem === 'john-deere' && styles.origemTextoDeere, andamento && styles.origemTextoAndamento]}>
+            {planejado ? 'Ainda não começou' : andamento ? 'Em andamento · estimado pelo plano' : ORIGEM[manejo.origem]}
+          </Text>
         </View>
       </View>
     </View>
@@ -92,4 +107,11 @@ const styles = StyleSheet.create({
   origemDeere: { backgroundColor: cores.primarioSuave },
   origemTexto: { fontFamily: fontes.semi, fontSize: 12, color: cores.neutro },
   origemTextoDeere: { color: cores.textoSobreSuave },
+  origemAndamento: { backgroundColor: cores.alertaFundo },
+  origemTextoAndamento: { color: cores.alerta },
+  andamento: { gap: 4, marginTop: 4 },
+  barra: { height: 8, borderRadius: 4, backgroundColor: cores.trilho, overflow: 'hidden' },
+  barraFeita: { height: 8, borderRadius: 4, backgroundColor: cores.milho },
+  andamentoTexto: { fontFamily: fontes.semi, fontSize: 13, color: cores.textoMedio },
+  estimadoTexto: { fontFamily: fontes.regular, fontSize: 12, lineHeight: 16, color: cores.textoSuave },
 });

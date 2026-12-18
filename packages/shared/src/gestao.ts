@@ -42,6 +42,11 @@ export const InsumoUsadoSchema = z.object({
   unidade: z.string().nullable(),
   /** Custo deste insumo no manejo, em reais (total x preço médio do estoque). Nulo = sem preço. */
   custo: z.number().nullable(),
+  /**
+   * `true` = ESTIMADO: dose do plano x área que as máquinas já fizeram (pelo caminho delas). `false` = dose lida do
+   * monitor (operação da John Deere) ou informada à mão. Quando a John Deere mandar a dose aplicada, ela substitui.
+   */
+  estimado: z.boolean(),
 });
 export type InsumoUsado = z.infer<typeof InsumoUsadoSchema>;
 
@@ -50,13 +55,18 @@ export const ManejoSchema = z.object({
   talhaoId: z.string(),
   tipo: TipoDeManejoSchema,
   origem: OrigemDoManejoSchema,
-  /** `feito` = já aconteceu; `planejado` = está num plano e ainda não foi feito. */
-  situacao: z.enum(['feito', 'planejado']),
+  /**
+   * `feito` = terminado; `em-andamento` = plano que as máquinas estão fazendo agora (o estoque já baixou a parte feita,
+   * estimada pelo plano); `planejado` = num plano e ainda não começou.
+   */
+  situacao: z.enum(['feito', 'em-andamento', 'planejado']),
   dia: DiaSchema,
   diaFim: DiaSchema.nullable(),
   /** Uma linha que resume ("Soja TMG 7063", "Herbicida em pós-emergência"). */
   titulo: z.string(),
   areaHa: z.number().nullable(),
+  /** Em andamento: quantos hectares as máquinas do plano já cobriram (pelo caminho). Nulo nos outros. */
+  areaFeitaHa: z.number().nullable(),
   insumos: z.array(InsumoUsadoSchema),
   maquinas: z.array(z.string()),
   operadores: z.array(z.string()),
@@ -139,6 +149,8 @@ export const MovimentoSchema = z.object({
   /** Saída: o talhão e o manejo. Entrada: o fornecedor/nota (texto livre). */
   descricao: z.string(),
   automatica: z.boolean(),
+  /** Saída calculada pela dose do plano x área feita, ainda sem a dose lida do monitor. */
+  estimado: z.boolean(),
 });
 export type Movimento = z.infer<typeof MovimentoSchema>;
 
@@ -147,12 +159,18 @@ export const InsumoDoEstoqueSchema = z.object({
   nome: z.string(),
   grupo: GrupoDeInsumoSchema,
   unidade: z.string(),
-  saldo: z.number(),
+  /**
+   * Comprado menos o que saiu. NULO = nenhuma compra lançada: sem compra o Talhio não sabe quanto tem, então não
+   * calcula saldo nem avisa que vai faltar (decisão do Alisson, 18/12). O uso continua aparecendo.
+   */
+  saldo: z.number().nullable(),
   minimo: z.number().nullable(),
   /** Preço médio de compra, em reais por unidade. */
   precoMedio: z.number().nullable(),
   /** Quanto já saiu nesta safra. */
   usadoNaSafra: z.number(),
+  /** Quanto do que saiu é estimativa pelo plano (manejo em andamento, sem a dose do monitor ainda). */
+  estimadoNaSafra: z.number(),
   /** Quanto os manejos planejados ainda vão tirar. */
   previsto: z.number(),
   movimentos: z.array(MovimentoSchema),
