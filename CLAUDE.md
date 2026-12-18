@@ -1188,6 +1188,7 @@ Backend (`apps/api/src`)
   continuam do Talhio. Chamadas a mais: uma por operação nova ou mudada; fazenda que não documenta (a Mangueira) = zero.
   NÃO conferido com conta real: formas das respostas, se a lista traz `products`/`varieties` sem `embed`, os `unitId` em
   métrico, a colheita em massa e o `productType` dos totais. Testes usam os exemplos da documentação.
+- Área do lançamento à mão sempre preenchida (18/12, o Alisson: "a área feita não deveria vir preenchida?"): vem a cobertura das máquinas no talhão e dia (`GET /v1/gestao/area-feita`); sem máquina com sinal no dia, vem a área do talhão inteiro (`areaDoTalhaoHa`), com o aviso dizendo de onde veio. No app e na web (`useFormularioDoManejo`, `AjudaDaArea`).
 - Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
   (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,
   `routes/termos.tsx`, moldura `componentes/PaginaLegal.tsx` com a data da versão e o responsável: o EI do CNPJ

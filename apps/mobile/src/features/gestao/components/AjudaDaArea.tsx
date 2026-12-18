@@ -12,7 +12,19 @@ export function AjudaDaArea({ medida, medindo, daMedida, aoUsarMedida }: Props) 
   if (medindo && !medida) return <Text style={styles.texto}>Procurando o que as máquinas fizeram nesse talhão nesse dia…</Text>;
   if (!medida) return null;
   if (medida.areaHa === null) {
-    return <Text style={styles.texto}>Nenhuma máquina com sinal trabalhou neste talhão nesse dia. Digite a área, ou deixe em branco para o talhão inteiro.</Text>;
+    return (
+      <View style={styles.caixa}>
+        <Text style={styles.texto}>
+          Nenhuma máquina com sinal trabalhou neste talhão nesse dia. <Text style={styles.forte}>Veio a área do talhão inteiro: {ha(medida.areaDoTalhaoHa)}.</Text>
+          {daMedida ? ' Corrija se foi só uma parte.' : ''}
+        </Text>
+        {!daMedida ? (
+          <Pressable accessibilityRole="button" onPress={aoUsarMedida} hitSlop={12} style={styles.botao}>
+            <Text style={styles.link}>Usar a área do talhão</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
   }
   const pct = Math.round((medida.areaHa / medida.areaDoTalhaoHa) * 100);
   const quem = medida.maquinas.length ? ` (${medida.maquinas.join(', ')})` : '';
