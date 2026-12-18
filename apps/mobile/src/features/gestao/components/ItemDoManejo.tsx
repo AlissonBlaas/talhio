@@ -1,0 +1,95 @@
+import { NOME_DO_MANEJO, type Manejo } from '@talhio/shared';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { cores, fontes } from '@/shared/theme/tokens';
+
+import { COR_DO_MANEJO, diaCurto, quantidade, reais } from '../textos';
+
+/** Tracejado feito com pedaços (borda tracejada de um lado só não sai igual no iOS e no Android). */
+const TRACOS = Array.from({ length: 40 }, (_, n) => n);
+
+const ORIGEM = { 'john-deere': 'Veio da John Deere', plano: 'Planejado no Talhio', manual: 'Lançado à mão' } as const;
+
+/**
+ * Um manejo na linha do tempo do caderno. Feito = bolinha cheia e linha contínua; planejado = bolinha vazada e linha
+ * tracejada (a "passada" da marca: cheia é feito, tracejada é o que falta).
+ */
+export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boolean }) {
+  const cor = COR_DO_MANEJO[manejo.tipo];
+  const planejado = manejo.situacao === 'planejado';
+  const periodo = manejo.diaFim && manejo.diaFim !== manejo.dia ? `${diaCurto(manejo.dia)} a ${diaCurto(manejo.diaFim)}` : diaCurto(manejo.dia);
+  const custo = manejo.insumos.reduce((s, i) => s + (i.custo ?? 0), 0);
+  const quem = [...manejo.maquinas, ...manejo.operadores, manejo.autor ? `por ${manejo.autor}` : null].filter(Boolean).join(' · ');
+  return (
+    <View style={styles.linha}>
+      <View style={styles.trilho}>
+        <View style={[styles.bolinha, planejado ? { borderColor: cor, backgroundColor: cores.fundo } : { backgroundColor: cor, borderColor: cor }]} />
+        {ultimo ? null : planejado ? (
+          <View style={styles.fioTracejado}>
+            {TRACOS.map((n) => (
+              <View key={n} style={styles.traco} />
+            ))}
+          </View>
+        ) : (
+          <View style={styles.fio} />
+        )}
+      </View>
+      <View style={[styles.cartao, planejado && styles.cartaoPlanejado]}>
+        <View style={styles.cabeca}>
+          <Text style={[styles.tipo, { color: cor === cores.milho ? cores.alerta : cores.texto }]}>{NOME_DO_MANEJO[manejo.tipo]}</Text>
+          <Text style={styles.dia}>{periodo}</Text>
+        </View>
+        <Text style={styles.titulo}>{manejo.titulo}</Text>
+        {manejo.insumos.map((i) => (
+          <View key={`${i.nome}-${i.dose}`} style={styles.insumo}>
+            <Text style={styles.insumoNome} numberOfLines={1}>
+              {i.nome}
+            </Text>
+            <Text style={styles.insumoDose}>
+              {i.dose !== null && i.unidadeDose ? quantidade(i.dose, i.unidadeDose) : ''}
+              {i.total !== null && i.unidade ? ` · ${quantidade(i.total, i.unidade)}` : ''}
+            </Text>
+          </View>
+        ))}
+        {manejo.produtividadeScHa !== null ? (
+          <Text style={styles.destaque}>
+            {manejo.produtividadeScHa.toLocaleString('pt-BR')} sc/ha{manejo.umidadePct !== null ? ` · umidade ${manejo.umidadePct.toLocaleString('pt-BR')}%` : ''}
+          </Text>
+        ) : null}
+        {manejo.observacao ? <Text style={styles.observacao}>{manejo.observacao}</Text> : null}
+        <Text style={styles.rodape}>
+          {[manejo.areaHa !== null ? `${manejo.areaHa.toLocaleString('pt-BR')} ha` : null, manejo.dieselL ? `${manejo.dieselL.toLocaleString('pt-BR')} L de diesel` : null, custo ? (planejado ? `previsto ${reais(custo)}` : reais(custo)) : null].filter(Boolean).join(' · ')}
+        </Text>
+        {quem ? <Text style={styles.rodape}>{quem}</Text> : null}
+        <View style={[styles.origem, manejo.origem === 'john-deere' && styles.origemDeere]}>
+          <Text style={[styles.origemTexto, manejo.origem === 'john-deere' && styles.origemTextoDeere]}>{planejado ? 'Ainda não feito' : ORIGEM[manejo.origem]}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  linha: { flexDirection: 'row', gap: 12 },
+  trilho: { width: 18, alignItems: 'center' },
+  bolinha: { width: 16, height: 16, borderRadius: 8, borderWidth: 3, marginTop: 18 },
+  fio: { flex: 1, width: 3, borderRadius: 2, backgroundColor: cores.trilho, marginTop: 4, marginBottom: -18 },
+  fioTracejado: { flex: 1, width: 3, overflow: 'hidden', marginTop: 4, marginBottom: -18, gap: 4 },
+  traco: { width: 3, height: 6, borderRadius: 2, backgroundColor: cores.bordaForte },
+  cartao: { flex: 1, backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda, borderRadius: 20, padding: 14, gap: 4, marginBottom: 12 },
+  cartaoPlanejado: { borderStyle: 'dashed', backgroundColor: cores.fundo },
+  cabeca: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  tipo: { flex: 1, fontFamily: fontes.rotulo, fontSize: 13, letterSpacing: 0.3 },
+  dia: { fontFamily: fontes.semi, fontSize: 13, color: cores.textoSuave },
+  titulo: { fontFamily: fontes.titulo, fontSize: 17, lineHeight: 22, color: cores.texto },
+  insumo: { flexDirection: 'row', gap: 8, alignItems: 'baseline' },
+  insumoNome: { flex: 1, fontFamily: fontes.medio, fontSize: 14, color: cores.textoMedio },
+  insumoDose: { fontFamily: fontes.regular, fontSize: 13, color: cores.textoSuave },
+  destaque: { fontFamily: fontes.rotulo, fontSize: 16, color: cores.sucesso },
+  observacao: { fontFamily: fontes.italico, fontSize: 14, lineHeight: 19, color: cores.textoMedio },
+  rodape: { fontFamily: fontes.regular, fontSize: 13, color: cores.textoSuave },
+  origem: { alignSelf: 'flex-start', marginTop: 6, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: cores.neutroFundo },
+  origemDeere: { backgroundColor: cores.primarioSuave },
+  origemTexto: { fontFamily: fontes.semi, fontSize: 12, color: cores.neutro },
+  origemTextoDeere: { color: cores.textoSobreSuave },
+});

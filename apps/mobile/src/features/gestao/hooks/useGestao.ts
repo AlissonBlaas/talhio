@@ -1,0 +1,36 @@
+import type { NovaEntrada, NovoManejo } from '@talhio/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { gestaoApi } from '../api/gestaoApi';
+import { gestaoKeys } from '../gestao.keys';
+
+/** Resumo da safra: custos, área, produtividade e cada talhão. */
+export function useResumoDaSafra() {
+  const consulta = useQuery({ queryKey: gestaoKeys.resumo(), queryFn: gestaoApi.resumo });
+  return { resumo: consulta.data, carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
+}
+
+/** O caderno de campo de um talhão: a linha do tempo dos manejos da safra. */
+export function useCadernoDoTalhao(talhaoId: string) {
+  const consulta = useQuery({ queryKey: gestaoKeys.caderno(talhaoId), queryFn: () => gestaoApi.caderno(talhaoId), enabled: !!talhaoId });
+  return { caderno: consulta.data, carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
+}
+
+export function useEstoque() {
+  const consulta = useQuery({ queryKey: gestaoKeys.estoque(), queryFn: gestaoApi.estoque });
+  return { insumos: consulta.data ?? [], carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
+}
+
+/** Lançar um manejo muda o caderno, o estoque (baixa) e o custo: invalida tudo da gestão. */
+export function useLancarManejo() {
+  const queryClient = useQueryClient();
+  const m = useMutation({ mutationFn: (novo: NovoManejo) => gestaoApi.lancarManejo(novo), onSuccess: () => queryClient.invalidateQueries({ queryKey: gestaoKeys.todas }) });
+  return { lancar: m.mutate, salvando: m.isPending };
+}
+
+/** Uma compra muda o saldo e o preço médio (e com ele o custo dos talhões). */
+export function useRegistrarEntrada() {
+  const queryClient = useQueryClient();
+  const m = useMutation({ mutationFn: (nova: NovaEntrada) => gestaoApi.registrarEntrada(nova), onSuccess: () => queryClient.invalidateQueries({ queryKey: gestaoKeys.todas }) });
+  return { registrar: m.mutate, salvando: m.isPending };
+}

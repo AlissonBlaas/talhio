@@ -1130,6 +1130,18 @@ Backend (`apps/api/src`)
   tabela com nome, grupo, área, busca e marcar por grupo) no lugar da parede de siglas. Nada disso foi visto num
   aparelho: só typecheck e os testes da API.
 
+- Gestão da safra, VERSÃO DE TESTE com dados de exemplo (18/12, pedido do Alisson, a partir da ideia do Maurício: gerir
+  manejos, estoque e custos, "sem parte fiscal e contábil"). Só no aplicativo e SEM rota na API: `features/gestao` lê
+  `api/dadosDeExemplo.ts` (fazenda inventada de 627 ha, 8 talhões, soja/milho/trigo; fica na memória do aparelho, o que
+  for lançado some ao fechar o app). Contrato já em `packages/shared/src/gestao.ts` (`ResumoDaSafra`, `CadernoDoTalhao`,
+  `Manejo`, `InsumoDoEstoque`, `NovoManejo`, `NovaEntrada`) para a versão de verdade. Telas: `/gestao` (custo da safra
+  por ha e por grupo, área plantada, produtividade, estoque, lista de talhões), `/gestao/[id]` (caderno do talhão: custo,
+  linha do tempo cheia = feito, tracejada = planejado, origem John Deere / plano / à mão), `/gestao/estoque` (saldo,
+  baixa automática, o que os planos vão tirar, "precisa comprar"), `/gestao/lancar?talhaoId=` e
+  `/gestao/compra?insumoId=`. Entrada pelo menu da conta ("Gestão da safra"). As contas (custo, saldo, estágio) estão em
+  `gestaoApi.ts` SÓ enquanto é exemplo: na versão real vão para o servidor, e o caderno se preenche pelas
+  `fieldOperations` + `measurementTypes` da John Deere. Não visto num aparelho.
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o
