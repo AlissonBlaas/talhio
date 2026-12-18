@@ -12,7 +12,12 @@ import { DesenhoDaArea, DesenhoDoCaderno, DesenhoDoComeco, DesenhoDoEstoque, Des
 import { useSouAdmin } from '../hooks/useGestao';
 import { marcarPassoAPassoVisto } from '../passoAPasso';
 
-type Passo = { titulo: string; texto: string; detalhe?: string; desenho: ReactNode };
+type Passo = {
+  titulo: string;
+  texto: string;
+  detalhe?: string;
+  desenho: ReactNode;
+};
 
 /** O que a gestão da safra faz, na ordem em que a pessoa vai usar. Só o que o produto já faz. */
 const PASSOS: Passo[] = [
@@ -88,21 +93,22 @@ export function PassoAPassoScreen() {
 
   return (
     <View style={styles.tela}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false}>
-        <CabecalhoTela
-          voltar
-          titulo="Gestão da safra"
-          subtitulo={`Passo ${indice + 1} de ${PASSOS.length}`}
-          progresso={PASSOS.map((_, i) => i <= indice)}
-          direita={
-            !ultimo ? (
-              <Pressable accessibilityRole="button" onPress={entrarNaGestao} hitSlop={8} style={styles.pular}>
-                <Text style={styles.pularTexto}>Pular</Text>
-              </Pressable>
-            ) : null
-          }
-        />
+      <CabecalhoTela
+        voltar
+        titulo="Gestão da safra"
+        subtitulo={`Passo ${indice + 1} de ${PASSOS.length}`}
+        progresso={PASSOS.map((_, i) => i <= indice)}
+        direita={
+          !ultimo ? (
+            <Pressable accessibilityRole="button" onPress={entrarNaGestao} hitSlop={8} style={styles.pular}>
+              <Text style={styles.pularTexto}>Pular</Text>
+            </Pressable>
+          ) : null
+        }
+      />
 
+      {/* Só o conteúdo do passo rola; o cabeçalho e os botões ficam sempre à vista. */}
+      <ScrollView style={styles.rolagem} contentContainerStyle={styles.rolagemConteudo} showsVerticalScrollIndicator={false}>
         <Animated.View key={indice} entering={entrada} style={styles.corpo}>
           <View style={styles.abertura}>
             <Text style={styles.titulo}>{passo.titulo}</Text>
@@ -115,24 +121,24 @@ export function PassoAPassoScreen() {
             </Animated.View>
           ) : null}
         </Animated.View>
-
-        <View style={styles.botoes}>
-          {ultimo ? (
-            <>
-              {admin ? <Principal rotulo="Lançar a primeira compra" aoTocar={lancarCompra} /> : null}
-              {admin ? <Secundario rotulo="Ir para a gestão" aoTocar={entrarNaGestao} /> : <Principal rotulo="Ir para a gestão" aoTocar={entrarNaGestao} />}
-            </>
-          ) : (
-            <Principal rotulo="Continuar" aoTocar={() => ir(indice + 1)} />
-          )}
-          {indice > 0 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={`Voltar ao passo ${indice}`} onPress={() => ir(indice - 1)} hitSlop={6} style={styles.anterior}>
-              <Icone nome="voltar" cor={cores.mata} tamanho={18} espessura={2.4} />
-              <Text style={styles.anteriorTexto}>Passo anterior</Text>
-            </Pressable>
-          ) : null}
-        </View>
       </ScrollView>
+
+      <View style={[styles.botoes, { paddingBottom: Math.max(bottom, 16) }]}>
+        {ultimo ? (
+          <>
+            {admin ? <Principal rotulo="Lançar a primeira compra" aoTocar={lancarCompra} /> : null}
+            {admin ? <Secundario rotulo="Ir para a gestão" aoTocar={entrarNaGestao} /> : <Principal rotulo="Ir para a gestão" aoTocar={entrarNaGestao} />}
+          </>
+        ) : (
+          <Principal rotulo="Continuar" aoTocar={() => ir(indice + 1)} />
+        )}
+        {indice > 0 ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Voltar ao passo ${indice}`} onPress={() => ir(indice - 1)} hitSlop={6} style={styles.anterior}>
+            <Icone nome="voltar" cor={cores.mata} tamanho={18} espessura={2.4} />
+            <Text style={styles.anteriorTexto}>Passo anterior</Text>
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -155,19 +161,90 @@ function Secundario({ rotulo, aoTocar }: { rotulo: string; aoTocar: () => void }
 
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
+  rolagem: { flex: 1 },
+  rolagemConteudo: { paddingBottom: 20 },
   corpo: { paddingHorizontal: MARGEM_TELA, paddingTop: 20, gap: 16 },
   abertura: { gap: 6 },
-  titulo: { fontFamily: fontes.titulo, fontSize: 26, lineHeight: 31, color: cores.texto },
-  texto: { fontFamily: fontes.regular, fontSize: 16, lineHeight: 23, color: cores.textoMedio },
-  detalhe: { backgroundColor: cores.primarioSuave, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
-  detalheTexto: { fontFamily: fontes.medio, fontSize: 14, lineHeight: 20, color: cores.textoSobreSuave },
-  botoes: { paddingHorizontal: MARGEM_TELA, paddingTop: 20, gap: 10, marginTop: 'auto' },
-  botao: { minHeight: 52, borderRadius: 26, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
-  botaoTexto: { fontFamily: fontes.rotulo, fontSize: 17, color: cores.sobreMilho },
-  secundario: { minHeight: 48, borderRadius: 24, borderWidth: 1.5, borderColor: cores.bordaForte, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
-  secundarioTexto: { fontFamily: fontes.rotulo, fontSize: 16, color: cores.mata },
-  anterior: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44 },
+  titulo: {
+    fontFamily: fontes.titulo,
+    fontSize: 26,
+    lineHeight: 31,
+    color: cores.texto,
+  },
+  texto: {
+    fontFamily: fontes.regular,
+    fontSize: 16,
+    lineHeight: 23,
+    color: cores.textoMedio,
+  },
+  detalhe: {
+    backgroundColor: cores.primarioSuave,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  detalheTexto: {
+    fontFamily: fontes.medio,
+    fontSize: 14,
+    lineHeight: 20,
+    color: cores.textoSobreSuave,
+  },
+  botoes: {
+    paddingHorizontal: MARGEM_TELA,
+    paddingTop: 12,
+    gap: 6,
+    backgroundColor: cores.fundo,
+    borderTopWidth: 1,
+    borderTopColor: cores.divisor,
+  },
+  botao: {
+    minHeight: 52,
+    borderRadius: 26,
+    backgroundColor: cores.milho,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  botaoTexto: {
+    fontFamily: fontes.rotulo,
+    fontSize: 17,
+    color: cores.sobreMilho,
+  },
+  secundario: {
+    minHeight: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: cores.bordaForte,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  secundarioTexto: {
+    fontFamily: fontes.rotulo,
+    fontSize: 16,
+    color: cores.mata,
+  },
+  anterior: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 44,
+  },
   anteriorTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.mata },
-  pular: { minHeight: 44, minWidth: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(241,242,236,0.35)', alignItems: 'center', justifyContent: 'center' },
-  pularTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.textoSobreEscuro },
+  pular: {
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(241,242,236,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pularTexto: {
+    fontFamily: fontes.rotulo,
+    fontSize: 15,
+    color: cores.textoSobreEscuro,
+  },
 });
