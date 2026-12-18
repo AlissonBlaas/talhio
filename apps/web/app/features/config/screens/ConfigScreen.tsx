@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { PrecoDoDiesel, ResumoSemanal } from "~/features/ajustes";
+import { ConexaoDeere } from "~/features/conexao";
 import { AvisosQueRecebo } from "~/features/notificacoes";
 import { useSair } from "~/features/auth";
 import { LinksLegais } from "~/features/legal";
@@ -34,6 +35,8 @@ export function ConfigScreen() {
           </button>
         </div>
       </div>
+      <h2 className="secao">John Deere</h2>
+      <ConexaoDeere />
       <h2 className="secao">Relatórios</h2>
       <PrecoDoDiesel />
       <ResumoSemanal />
@@ -46,7 +49,7 @@ export function ConfigScreen() {
         </span>
         <Icone nome="voltar" tamanho={18} />
       </Link>
-      <p className="nota">Conectar a John Deere e o WhatsApp da fazenda é feito pelo aplicativo no celular.</p>
+      <p className="nota">Conectar o WhatsApp da fazenda é feito pelo aplicativo no celular.</p>
       <p className="nota">
         O Talhio é compatível com o John Deere Operations Center. É um produto independente, sem patrocínio nem endosso
         da Deere &amp; Company.

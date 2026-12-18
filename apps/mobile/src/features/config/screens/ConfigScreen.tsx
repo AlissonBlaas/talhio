@@ -76,6 +76,14 @@ export function ConfigScreen() {
             </Pressable>
           ) : null}
 
+          {__DEV__ ? (
+            // Só em desenvolvimento: ver a tela de importação sem refazer o login da John Deere.
+            <Pressable accessibilityRole="button" onPress={() => router.push('/importando?previa=1')} style={styles.passos}>
+              <Text style={styles.passosTexto}>Ver a tela de importação (dev)</Text>
+              <Text style={styles.passosApoio}>Busca tudo de novo e fecha sozinha quando os dados chegam</Text>
+            </Pressable>
+          ) : null}
+
           <Pressable accessibilityRole="button" onPress={() => router.push('/talhoes-arquivados')} style={styles.passos}>
             <Text style={styles.passosTexto}>Talhões arquivados</Text>
             <Text style={styles.passosApoio}>Restaurar um talhão ou apagar de vez</Text>

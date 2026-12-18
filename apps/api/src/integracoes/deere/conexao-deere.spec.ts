@@ -20,6 +20,7 @@ const config = {
     escopos: 'offline_access ag1 eq1',
     criptoChave: CHAVE,
     appRetorno: 'talhio://deere',
+    webRetorno: 'https://app.talhio.com.br/conexao-deere',
   },
 } as unknown as Config;
 
@@ -123,6 +124,22 @@ describe('ConexaoDeereService', () => {
     await expect(servico.concluir('org-b', { codigo: 'cod', estado: certo }, 1_000)).rejects.toMatchObject({ response: { codigo: 'DEERE_PEDIDO_DE_OUTRA_FAZENDA' } });
     expect(await repo.buscar('org-a')).toBeNull();
     expect(await repo.buscar('org-b')).toBeNull();
+  });
+
+  it('quem conecta pelo painel web volta para o painel, pelo destino gravado no state assinado', async () => {
+    const { servico } = await montar({ 'https://login.exemplo/token': () => token });
+    const web = estadoDe((await servico.iniciar('org-a', Date.now(), 'web')).url);
+    expect(servico.voltaDoNavegador({ code: 'cod', state: web })).toMatch(/^https:\/\/app\.talhio\.com\.br\/conexao-deere\?codigo=cod&estado=/);
+    expect(servico.voltaDoNavegador({ error: 'access_denied', state: web })).toBe('https://app.talhio.com.br/conexao-deere?erro=negado');
+    // State do app, adulterado ou sem state: volta ao app.
+    const app = estadoDe((await servico.iniciar('org-a')).url);
+    expect(servico.voltaDoNavegador({ code: 'cod', state: app })).toMatch(/^talhio:\/\/deere\?/);
+    const [corpo, assinatura] = web.split('.');
+    const forjado = `${Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(corpo!, 'base64url').toString()), d: 'web' })).toString('base64url')}.${assinatura}`;
+    expect(servico.voltaDoNavegador({ code: 'cod', state: forjado.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) })).toMatch(/^talhio:\/\/deere\?/);
+    expect(servico.voltaDoNavegador({ error: 'access_denied' })).toBe('talhio://deere?erro=negado');
+    // O state do web conclui do mesmo jeito.
+    await servico.concluir('org-a', { codigo: 'cod', estado: web });
   });
 
   it('avisa quando o usuário nega ou a Deere recusa', async () => {

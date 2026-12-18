@@ -3,6 +3,9 @@ import { type RouteConfig, index, layout, route } from "@react-router/dev/routes
 // Arquivos de rota são finos: só reexportam a tela da feature.
 export default [
   route("entrar", "routes/entrar.tsx"),
+  // Tela cheia, fora da casca: a volta do login da John Deere e a importação que vem depois.
+  route("conexao-deere", "routes/conexao-deere.tsx"),
+  route("importando", "routes/importando.tsx"),
   layout("routes/painel.tsx", [
     index("routes/inicio.tsx"),
     route("maquinas", "routes/maquinas.tsx"),

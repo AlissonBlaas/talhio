@@ -59,6 +59,8 @@ const EnvSchema = z.object({
   REDIS_URL: z.string().regex(/^rediss?:\/\//, 'REDIS_URL precisa começar com redis:// ou rediss://').optional(),
   /** Para onde o navegador volta depois do login na Deere (o app abre por este esquema). */
   APP_RETORNO_DEERE: z.string().min(3).default('talhio://deere'),
+  /** O mesmo para quem conecta pelo painel web: a página do painel que conclui a conexão (sempre https). */
+  WEB_RETORNO_DEERE: z.string().regex(/^https:\/\//, 'WEB_RETORNO_DEERE precisa começar com https://').default('https://app.talhio.com.br/conexao-deere'),
   /** Postgres de verdade. Obrigatório em produção; sem ela, usa o banco embutido numa pasta local. */
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL precisa começar com postgres://').optional(),
   /** Segredo que assina os tokens de acesso. Obrigatório em produção. */
@@ -123,6 +125,8 @@ export interface DeereAcesso {
   /** Chave de 32 bytes derivada de DEERE_CRIPTO_CHAVE. */
   criptoChave: string;
   appRetorno: string;
+  /** Volta do login para quem conectou pelo painel web. Opcional para os testes antigos; sem ele, a volta é a do app. */
+  webRetorno?: string;
 }
 
 export interface Config {
@@ -205,6 +209,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
           escopos: d.DEERE_ESCOPOS,
           criptoChave: d.DEERE_CRIPTO_CHAVE,
           appRetorno: d.APP_RETORNO_DEERE,
+          webRetorno: d.WEB_RETORNO_DEERE,
         }
       : null;
   if (d.DEERE_PROVEDOR === 'deere' && !deere) {

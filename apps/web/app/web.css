@@ -2381,3 +2381,174 @@ input[type="date"] {
   gap: 12px;
   margin-top: 12px;
 }
+
+/* Tela de importação depois de conectar a John Deere (tela cheia, fora da casca). */
+.importando {
+  min-height: 100vh;
+  background: var(--mata);
+  color: var(--algodao);
+  display: grid;
+  place-items: center;
+  padding: 48px 20px;
+}
+.importando__centro {
+  width: min(460px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.importando h1 {
+  font-family: var(--titulo);
+  font-size: 2rem;
+  margin: 18px 0 0;
+  color: var(--algodao);
+}
+.importando__apoio {
+  margin: 0;
+  color: var(--suave-sobre-escuro);
+  line-height: 1.5;
+}
+.importando__lista {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+}
+.importando__linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  color: var(--suave-sobre-escuro);
+  font-weight: 500;
+}
+.importando__linha--pronta {
+  color: var(--algodao);
+}
+.importando__marca {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid rgba(231, 179, 31, 0.45);
+  color: var(--milho);
+}
+.importando__marca--pronta {
+  background: var(--milho);
+  border-color: var(--milho);
+  color: var(--mata);
+}
+.importando__girando {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(231, 179, 31, 0.3);
+  border-top-color: var(--milho);
+  animation: importando-gira 0.9s linear infinite;
+}
+.importando__girando--grande {
+  width: 36px;
+  height: 36px;
+  border-width: 3px;
+}
+.importando__nota {
+  margin: 6px 0 0;
+  font-style: italic;
+  font-size: 0.85rem;
+  color: var(--suave-sobre-escuro);
+  opacity: 0.85;
+  text-align: left;
+}
+.importando__seguir {
+  margin-top: 20px;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: 2px solid var(--milho);
+  background: none;
+  color: var(--milho);
+  font-family: var(--titulo);
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.trator-andando {
+  --largura: 260px;
+  --trator: 56px;
+  position: relative;
+  width: var(--largura);
+  height: calc(var(--trator) + 44px);
+  display: flex;
+  flex-direction: column;
+}
+.trator-andando__antiga {
+  height: 4px;
+  border-radius: 2px;
+  margin-bottom: 12px;
+  background: #9cc46a;
+  opacity: 0.35;
+}
+.trator-andando__falta,
+.trator-andando__feito {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  border-radius: 2px;
+}
+.trator-andando__falta {
+  width: 100%;
+  opacity: 0.55;
+  background: repeating-linear-gradient(90deg, var(--suave-sobre-escuro) 0 8px, transparent 8px 16px);
+}
+.trator-andando__feito {
+  background: var(--milho);
+  animation: trator-feito 3.6s ease-in-out infinite;
+}
+.trator-andando__trator {
+  position: absolute;
+  left: 0;
+  bottom: -6px;
+  color: var(--milho);
+  animation: trator-anda 3.6s ease-in-out infinite;
+}
+.trator-andando__trator .icone {
+  animation: trator-balanca 0.36s ease-in-out infinite;
+}
+@keyframes trator-anda {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(var(--largura) - var(--trator))); }
+}
+@keyframes trator-feito {
+  from { width: calc(var(--trator) / 2); }
+  to { width: calc(var(--largura) - var(--trator) / 2); }
+}
+@keyframes trator-balanca {
+  50% { transform: translateY(-1.5px); }
+}
+@keyframes importando-gira {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trator-andando__trator,
+  .trator-andando__trator .icone,
+  .trator-andando__feito,
+  .importando__girando {
+    animation: none;
+  }
+  .trator-andando__trator {
+    transform: translateX(calc((var(--largura) - var(--trator)) / 2));
+  }
+  .trator-andando__feito {
+    width: 50%;
+  }
+}

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -53,6 +53,14 @@ export function OnboardingScreen() {
   const [escolhido, setEscolhido] = useState<Passo | null>(null);
   const passo: Passo = escolhido ?? (deerePronta ? 2 : 1);
   const ir = (para: Passo) => setEscolhido(para);
+
+  // Acabou de conectar (a tela de importação fechou e voltou para cá): segue para o passo 2, mesmo que a pessoa tenha
+  // voltado ao passo 1 antes de conectar.
+  const deereAntes = useRef(deerePronta);
+  useEffect(() => {
+    if (deerePronta && !deereAntes.current) setEscolhido(2);
+    deereAntes.current = deerePronta;
+  }, [deerePronta]);
 
   const entrar = () => {
     // Sem a John Deere, o convite voltaria na hora: fica para a próxima abertura do app.
