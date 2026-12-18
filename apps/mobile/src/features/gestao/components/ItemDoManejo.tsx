@@ -1,5 +1,5 @@
 import { NOME_DO_MANEJO, type Manejo } from '@talhio/shared';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { cores, fontes } from '@/shared/theme/tokens';
 
@@ -8,13 +8,22 @@ import { COR_DO_MANEJO, diaCurto, quantidade, reais } from '../textos';
 /** Tracejado feito com pedaços (borda tracejada de um lado só não sai igual no iOS e no Android). */
 const TRACOS = Array.from({ length: 40 }, (_, n) => n);
 
-const ORIGEM = { 'john-deere': 'Veio da John Deere', plano: 'Planejado no Talhio', manual: 'Lançado à mão' } as const;
+const ORIGEM = { 'john-deere': 'Veio da John Deere', plano: 'Feito · estimado pelo plano', manual: 'Lançado à mão' } as const;
 
 /**
  * Um manejo na linha do tempo do caderno. Feito = bolinha cheia e linha contínua; planejado = bolinha vazada e linha
  * tracejada (a "passada" da marca: cheia é feito, tracejada é o que falta).
  */
-export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boolean }) {
+type Props = {
+  manejo: Manejo;
+  ultimo: boolean;
+  /** Plano começado: abrir o lançamento que confirma o que foi feito (só administrador). */
+  aoConfirmar?: () => void;
+  /** Lançado à mão: apagar (só administrador). */
+  aoApagar?: () => void;
+};
+
+export function ItemDoManejo({ manejo, ultimo, aoConfirmar, aoApagar }: Props) {
   const cor = COR_DO_MANEJO[manejo.tipo];
   const planejado = manejo.situacao === 'planejado';
   const andamento = manejo.situacao === 'em-andamento';
@@ -64,7 +73,7 @@ export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boole
             <Text style={styles.andamentoTexto}>
               {manejo.areaFeitaHa?.toLocaleString('pt-BR')} de {manejo.areaHa?.toLocaleString('pt-BR')} ha feitos ({pct}%), pelo caminho das máquinas
             </Text>
-            <Text style={styles.estimadoTexto}>≈ Consumo ESTIMADO: dose do plano × área já feita. Vira o número do monitor quando a John Deere fechar a operação.</Text>
+            <Text style={styles.estimadoTexto}>≈ Consumo ESTIMADO: dose do plano × área já feita. Vira número certo quando alguém confirmar o que foi feito.</Text>
           </View>
         ) : null}
         {manejo.produtividadeScHa !== null ? (
@@ -79,9 +88,23 @@ export function ItemDoManejo({ manejo, ultimo }: { manejo: Manejo; ultimo: boole
         {quem ? <Text style={styles.rodape}>{quem}</Text> : null}
         <View style={[styles.origem, manejo.origem === 'john-deere' && styles.origemDeere, andamento && styles.origemAndamento]}>
           <Text style={[styles.origemTexto, manejo.origem === 'john-deere' && styles.origemTextoDeere, andamento && styles.origemTextoAndamento]}>
-            {planejado ? 'Ainda não começou' : andamento ? 'Em andamento · estimado pelo plano' : ORIGEM[manejo.origem]}
+            {planejado ? 'Ainda não começou' : andamento ? 'Em andamento · estimado pelo plano' : manejo.origem === 'manual' && manejo.planoId ? 'Plano confirmado' : ORIGEM[manejo.origem]}
           </Text>
         </View>
+        {aoConfirmar || aoApagar ? (
+          <View style={styles.acoes}>
+            {aoConfirmar ? (
+              <Pressable accessibilityRole="button" onPress={aoConfirmar} hitSlop={8} style={styles.acao}>
+                <Text style={styles.acaoTexto}>Confirmar o que foi feito</Text>
+              </Pressable>
+            ) : null}
+            {aoApagar ? (
+              <Pressable accessibilityRole="button" onPress={aoApagar} hitSlop={8} style={styles.acao}>
+                <Text style={styles.apagarTexto}>Apagar</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -114,6 +137,10 @@ const styles = StyleSheet.create({
   origemAndamento: { backgroundColor: cores.alertaFundo },
   origemTextoAndamento: { color: cores.alerta },
   andamento: { gap: 4, marginTop: 4 },
+  acoes: { flexDirection: 'row', gap: 16, marginTop: 2 },
+  acao: { minHeight: 44, justifyContent: 'center' },
+  acaoTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.primario },
+  apagarTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.perigo },
   barra: { height: 8, borderRadius: 4, backgroundColor: cores.trilho, overflow: 'hidden' },
   barraFeita: { height: 8, borderRadius: 4, backgroundColor: cores.milho },
   andamentoTexto: { fontFamily: fontes.semi, fontSize: 13, color: cores.textoMedio },

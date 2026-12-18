@@ -7,7 +7,6 @@ import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
-import { AvisoDeExemplo } from '../components/AvisoDeExemplo';
 import { BarraDeCustos } from '../components/BarraDeCustos';
 import { CartaoDoTalhaoDaSafra } from '../components/CartaoDoTalhaoDaSafra';
 import { useResumoDaSafra } from '../hooks/useGestao';
@@ -24,7 +23,6 @@ export function GestaoScreen() {
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela voltar titulo="Gestão da safra" subtitulo={resumo ? `Safra ${resumo.safra} · ${resumo.areaHa.toLocaleString('pt-BR')} ha` : 'Caderno de campo, estoque e custos'} />
         <View style={styles.corpo}>
-          <AvisoDeExemplo />
           {carregando ? (
             <Carregando />
           ) : erro || !resumo ? (
@@ -68,10 +66,14 @@ export function GestaoScreen() {
               </Surgir>
 
               <Text style={styles.nota}>
-                {resumo.manejosAutomaticos} de {resumo.manejosTotal} lançamentos do caderno vieram sozinhos da John Deere. O resto foi lançado à mão.
+                {resumo.manejosTotal === 0
+                  ? 'Nenhum manejo nesta safra ainda. Os planos entram sozinhos no caderno de cada talhão, com a área que as máquinas cobriram.'
+                  : `${resumo.manejosAutomaticos} de ${resumo.manejosTotal} manejos vieram sozinhos dos planos, com o consumo estimado pela área que as máquinas cobriram. O resto foi lançado à mão.`}
+                {resumo.dieselLitros && resumo.precoDoDiesel === null ? ' O diesel ficou fora do custo: informe o preço em Config.' : ''}
               </Text>
 
               <Text style={styles.secao}>Talhões</Text>
+              {resumo.talhoes.length === 0 ? <Text style={styles.nota}>A fazenda ainda não tem talhões. Importe ou desenhe os talhões para começar o caderno.</Text> : null}
               {resumo.talhoes.map((t) => (
                 <CartaoDoTalhaoDaSafra key={t.id} talhao={t} aoTocar={() => router.push({ pathname: '/gestao/[id]', params: { id: t.id } })} />
               ))}

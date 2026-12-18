@@ -665,3 +665,74 @@ export const manutencoes = pgTable(
   },
   (t) => [primaryKey({ columns: [t.orgId, t.maquinaId] })],
 );
+
+/**
+ * Gestão da safra: insumos do estoque da fazenda (semente, fertilizante, defensivo, outro). O diesel NÃO entra aqui:
+ * o que ele custa sai do monitor (`combustivel_importado`) e do preço da Config. `nome_busca` é o nome sem acento e em
+ * minúsculas: é por ele que o produto escrito no plano encontra o insumo (um por nome na fazenda).
+ */
+export const insumos = pgTable(
+  'insumos',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    nome: text('nome').notNull(),
+    nomeBusca: text('nome_busca').notNull(),
+    grupo: text('grupo').$type<'semente' | 'fertilizante' | 'defensivo' | 'outro'>().notNull(),
+    /** Unidade do estoque e da compra: "kg", "L", "sc". */
+    unidade: text('unidade').notNull(),
+    /** Só semente: quantas sementes vêm em cada unidade (o plano diz sementes por hectare). Nulo = não informado. */
+    sementesPorUnidade: doublePrecision('sementes_por_unidade'),
+    /** Abaixo disto o estoque avisa "precisa comprar". Nulo = sem aviso. */
+    minimo: doublePrecision('minimo'),
+    criadoEm: criadoEm(),
+  },
+  (t) => [uniqueIndex('insumos_org_nome_idx').on(t.orgId, t.nomeBusca)],
+);
+
+/** Compras lançadas (entradas no estoque). O saldo é a soma delas menos o que os manejos usaram. */
+export const comprasDeInsumo = pgTable(
+  'compras_de_insumo',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    insumoId: text('insumo_id').notNull().references(() => insumos.id, { onDelete: 'cascade' }),
+    /** AAAA-MM-DD. */
+    dia: text('dia').notNull(),
+    quantidade: doublePrecision('quantidade').notNull(),
+    /** Reais por unidade; nulo = sem preço (entra no saldo, não no preço médio). */
+    precoUnitario: doublePrecision('preco_unitario'),
+    descricao: text('descricao'),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('compras_de_insumo_org_idx').on(t.orgId, t.insumoId)],
+);
+
+/**
+ * Manejos lançados à mão no caderno do talhão. Os que vêm dos PLANOS não são gravados aqui: são montados na hora a
+ * partir do plano e da área que as máquinas cobriram. Com `plano_id`, o lançamento CONFIRMA o plano naquele talhão
+ * (os números dele passam a valer no lugar da estimativa).
+ */
+export const manejos = pgTable(
+  'manejos',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    talhaoId: text('talhao_id').notNull(),
+    planoId: text('plano_id'),
+    tipo: text('tipo').$type<'preparo' | 'plantio' | 'adubacao' | 'pulverizacao' | 'colheita' | 'observacao'>().notNull(),
+    /** AAAA-MM-DD. */
+    dia: text('dia').notNull(),
+    areaHa: doublePrecision('area_ha'),
+    /** Dose por hectare de cada insumo, na unidade do estoque (semente: sementes por hectare). */
+    insumos: jsonb('insumos').$type<{ insumoId: string; dose: number }[]>().notNull(),
+    cultura: text('cultura'),
+    produtividadeScHa: doublePrecision('produtividade_sc_ha'),
+    umidadePct: doublePrecision('umidade_pct'),
+    observacao: text('observacao'),
+    usuarioId: text('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    autorNome: text('autor_nome'),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('manejos_org_talhao_idx').on(t.orgId, t.talhaoId)],
+);

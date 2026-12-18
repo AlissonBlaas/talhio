@@ -1,16 +1,15 @@
 import { NOME_DO_ESTAGIO } from '@talhio/shared';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
-import { AvisoDeExemplo } from '../components/AvisoDeExemplo';
 import { BarraDeCustos } from '../components/BarraDeCustos';
 import { ItemDoManejo } from '../components/ItemDoManejo';
-import { useCadernoDoTalhao } from '../hooks/useGestao';
+import { useApagarManejo, useCadernoDoTalhao, useSouAdmin } from '../hooks/useGestao';
 import { reais, reaisComCentavos } from '../textos';
 
 /** Caderno de campo do talhão: o custo da safra e a linha do tempo de tudo que foi (e vai ser) feito nele. */
@@ -19,7 +18,15 @@ export function CadernoDoTalhaoScreen() {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const { caderno, carregando, erro, atualizando, atualizar } = useCadernoDoTalhao(id ?? '');
+  const admin = useSouAdmin();
+  const { apagar } = useApagarManejo();
   const talhao = caderno?.talhao;
+  const confirmar = (planoId: string) => router.push({ pathname: '/gestao/lancar', params: { talhaoId: id, planoId } });
+  const perguntarSeApaga = (manejoId: string, titulo: string) =>
+    Alert.alert('Apagar este lançamento?', `${titulo}. O que ele tirou do estoque volta, e o custo sai do talhão.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Apagar', style: 'destructive', onPress: () => apagar(manejoId, { onError: (falha) => Alert.alert('Não consegui apagar', falha.message) }) },
+    ]);
   const subtitulo = talhao
     ? [talhao.cultura ? `${talhao.cultura}${talhao.variedade ? ` ${talhao.variedade}` : ''}` : 'Sem cultura', `${talhao.areaHa.toLocaleString('pt-BR')} ha`, talhao.diasDesdePlantio !== null ? `${talhao.diasDesdePlantio} dias do plantio` : NOME_DO_ESTAGIO[talhao.estagio]].join(' · ')
     : undefined;
@@ -29,7 +36,6 @@ export function CadernoDoTalhaoScreen() {
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela voltar titulo={talhao ? `Caderno do ${talhao.nome}` : 'Caderno de campo'} subtitulo={subtitulo} />
         <View style={styles.corpo}>
-          <AvisoDeExemplo />
           {carregando ? (
             <Carregando />
           ) : erro || !caderno || !talhao ? (
@@ -51,18 +57,26 @@ export function CadernoDoTalhaoScreen() {
                 <BarraDeCustos porGrupo={talhao.custo.porGrupo} />
               </View>
 
-              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/gestao/lancar', params: { talhaoId: talhao.id } })} style={styles.principal}>
-                <Text style={styles.principalTexto}>Lançar manejo à mão</Text>
-              </Pressable>
+              {admin ? (
+                <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/gestao/lancar', params: { talhaoId: talhao.id } })} style={styles.principal}>
+                  <Text style={styles.principalTexto}>Lançar manejo à mão</Text>
+                </Pressable>
+              ) : null}
 
               <Text style={styles.secao}>Linha do tempo</Text>
-              <Text style={styles.nota}>Linha cheia é o que já foi feito; tracejada, o que está planejado.</Text>
+              <Text style={styles.nota}>Linha cheia é o que já foi feito; tracejada, o que está planejado. Os planos entram sozinhos, com a área que as máquinas cobriram.</Text>
               {caderno.manejos.length === 0 ? (
-                <Text style={styles.nota}>Nada lançado neste talhão nesta safra.</Text>
+                <Text style={styles.nota}>Nenhum plano nem lançamento neste talhão nesta safra.</Text>
               ) : (
                 <View>
                   {caderno.manejos.map((m, i) => (
-                    <ItemDoManejo key={m.id} manejo={m} ultimo={i === caderno.manejos.length - 1} />
+                    <ItemDoManejo
+                      key={m.id}
+                      manejo={m}
+                      ultimo={i === caderno.manejos.length - 1}
+                      aoConfirmar={admin && m.origem === 'plano' && m.situacao !== 'planejado' && m.planoId ? () => confirmar(m.planoId!) : undefined}
+                      aoApagar={admin && m.origem === 'manual' ? () => perguntarSeApaga(m.id, m.titulo) : undefined}
+                    />
                   ))}
                 </View>
               )}

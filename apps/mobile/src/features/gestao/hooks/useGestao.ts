@@ -1,6 +1,8 @@
 import type { NovaEntrada, NovoManejo, TipoDeManejo } from '@talhio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useSessao } from '@/shared/lib/sessao';
+
 import { gestaoApi } from '../api/gestaoApi';
 import { gestaoKeys } from '../gestao.keys';
 
@@ -32,6 +34,19 @@ export function useLancarManejo() {
   const queryClient = useQueryClient();
   const m = useMutation({ mutationFn: (novo: NovoManejo) => gestaoApi.lancarManejo(novo), onSuccess: () => queryClient.invalidateQueries({ queryKey: gestaoKeys.todas }) });
   return { lancar: m.mutate, salvando: m.isPending };
+}
+
+/** Apagar um lançamento à mão devolve o insumo ao estoque e tira o custo: invalida tudo da gestão. */
+export function useApagarManejo() {
+  const queryClient = useQueryClient();
+  const m = useMutation({ mutationFn: (id: string) => gestaoApi.apagarManejo(id), onSuccess: () => queryClient.invalidateQueries({ queryKey: gestaoKeys.todas }) });
+  return { apagar: m.mutate, apagando: m.isPending };
+}
+
+/** Lançar, comprar e apagar são do administrador (a API confere de novo). */
+export function useSouAdmin() {
+  const sessao = useSessao();
+  return sessao.status === 'logado' && sessao.usuario.papel === 'admin';
 }
 
 /** Uma compra muda o saldo e o preço médio (e com ele o custo dos talhões). */

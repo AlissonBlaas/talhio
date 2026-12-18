@@ -1130,17 +1130,26 @@ Backend (`apps/api/src`)
   tabela com nome, grupo, área, busca e marcar por grupo) no lugar da parede de siglas. Nada disso foi visto num
   aparelho: só typecheck e os testes da API.
 
-- Gestão da safra, VERSÃO DE TESTE com dados de exemplo (18/12, pedido do Alisson, a partir da ideia do Maurício: gerir
-  manejos, estoque e custos, "sem parte fiscal e contábil"). Só no aplicativo e SEM rota na API: `features/gestao` lê
-  `api/dadosDeExemplo.ts` (fazenda inventada de 627 ha, 8 talhões, soja/milho/trigo; fica na memória do aparelho, o que
-  for lançado some ao fechar o app). Contrato já em `packages/shared/src/gestao.ts` (`ResumoDaSafra`, `CadernoDoTalhao`,
-  `Manejo`, `InsumoDoEstoque`, `NovoManejo`, `NovaEntrada`) para a versão de verdade. Telas: `/gestao` (custo da safra
-  por ha e por grupo, área plantada, produtividade, estoque, lista de talhões), `/gestao/[id]` (caderno do talhão: custo,
-  linha do tempo cheia = feito, tracejada = planejado, origem John Deere / plano / à mão), `/gestao/estoque` (saldo,
-  baixa automática, o que os planos vão tirar, "precisa comprar"), `/gestao/lancar?talhaoId=` e
-  `/gestao/compra?insumoId=`. Entrada pelo menu da conta ("Gestão da safra"). As contas (custo, saldo, estágio) estão em
-  `gestaoApi.ts` SÓ enquanto é exemplo: na versão real vão para o servidor, e o caderno se preenche pelas
-  `fieldOperations` + `measurementTypes` da John Deere. Não visto num aparelho.
+- Gestão da safra (18/12, pedido do Alisson a partir da ideia do Maurício: manejos, estoque e custos, "sem parte fiscal e
+  contábil"; começou com dados de exemplo e virou de verdade no mesmo dia). Contrato em `packages/shared/src/gestao.ts`;
+  API em `apps/api/src/gestao` (`/v1/gestao`: `GET resumo`, `GET talhoes/:id` (caderno), `GET estoque`,
+  `GET area-feita?talhaoId=&dia=`, `POST manejos`, `DELETE manejos/:id`, `POST compras`; escrita só `@SoAdmin`);
+  tabelas `insumos`, `compras_de_insumo` e `manejos` (migração 0051). Safra = 1º de julho a 30 de junho (`safraDe`).
+  FONTE PRINCIPAL = os PLANOS da safra (a Mangueira não usa o Operations Center, então dose e produto não vêm da John
+  Deere): cada plano vira um manejo em cada talhão dele, montado na hora (não é gravado). Área feita = cobertura das
+  MÁQUINAS DO PLANO no talhão desde o início (`TalhoesService.coberturaPorDia`, só passada com largura, ids do
+  Talhio; cada passada vai para o plano mais novo que inclui máquina e talhão, como no relatório); 95% coberto conta
+  como feito; plano mais velho que os 184 dias da cobertura conta o talhão inteiro. Consumo do plano = dose x área
+  feita, sempre ESTIMADO (`estimado: true`, "≈" no app) até alguém CONFIRMAR: `POST manejos` com `planoId` grava os
+  números de verdade e o plano some daquele talhão (`PLANO_JA_CONFIRMADO` se repetir). Produto e variedade escritos
+  no plano viram insumo sozinhos (`garantirInsumos`, um por nome sem acento: `insumos.nome_busca`), com a unidade
+  padrão do grupo (semente sc, fertilizante kg, defensivo L). Semente: a dose é SEMPRE sementes/ha; sem
+  `sementes_por_unidade` (informado na compra) não baixa do estoque. Saldo e aviso de falta SÓ para insumo com compra
+  lançada (`emFalta` em `packages/shared`). Preço = preço médio das compras com preço. Diesel não é insumo: entra no
+  custo da safra (não do talhão) com os litros do monitor desde o início da safra x preço da Config. App:
+  `features/gestao` (rotas `/gestao`, `/gestao/[id]`, `/gestao/estoque`, `/gestao/lancar?talhaoId=&planoId=`,
+  `/gestao/compra?insumoId=`), entrada pelo menu da conta; "Lançar manejo" já vem com a área que as máquinas cobriram
+  no dia. FALTA: aviso de falta por push/WhatsApp (perguntado, sem resposta), web, IA. Não visto num aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

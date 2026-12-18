@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { DiaSchema } from './relatorio';
 
 /**
- * Gestão da safra (VERSÃO DE TESTE, 18/12): caderno de campo por talhão, estoque de insumos e custo de produção.
+ * Gestão da safra (18/12, pedido do Alisson): caderno de campo por talhão, estoque de insumos e custo de produção.
  * Sem fiscal nem contábil: o Talhio registra o que foi feito em cada talhão, o que saiu do estoque e quanto custou
- * por hectare e por saca. Por enquanto só o aplicativo usa estes tipos, com DADOS DE EXEMPLO (não há rota na API).
- * Quando a API servir isto, o caderno se preenche sozinho pelas operações de campo da John Deere
- * (`fieldOperations` + `measurementTypes`: produto, dose, semente, produtividade) e o que faltar é lançado à mão.
+ * por hectare e por saca. Rotas em `/v1/gestao`. A fonte principal são os PLANOS do Talhio: a dose do plano vezes a
+ * área que as máquinas cobriram no talhão (a mesma cobertura do mapa) é o consumo ESTIMADO, até alguém confirmar o
+ * que foi feito. A Mangueira não usa o Operations Center, então a dose aplicada não vem da John Deere.
  */
 
 /** O que aconteceu no talhão, na ordem da safra. `observacao` é anotação livre (ex.: monitoramento de praga). */
@@ -43,8 +43,8 @@ export const InsumoUsadoSchema = z.object({
   /** Custo deste insumo no manejo, em reais (total x preço médio do estoque). Nulo = sem preço. */
   custo: z.number().nullable(),
   /**
-   * `true` = ESTIMADO: dose do plano x área que as máquinas já fizeram (pelo caminho delas). `false` = dose lida do
-   * monitor (operação da John Deere) ou informada à mão. Quando a John Deere mandar a dose aplicada, ela substitui.
+   * `true` = ESTIMADO: dose do plano x área que as máquinas já fizeram (pelo caminho delas). `false` = informada à mão
+   * (manejo lançado, ou o plano confirmado no talhão).
    */
   estimado: z.boolean(),
 });
@@ -68,6 +68,8 @@ export const ManejoSchema = z.object({
   /** Em andamento: quantos hectares as máquinas do plano já cobriram (pelo caminho). Nulo nos outros. */
   areaFeitaHa: z.number().nullable(),
   insumos: z.array(InsumoUsadoSchema),
+  /** O plano de onde o manejo saiu (origem `plano`) ou que ele confirmou (origem `manual`). */
+  planoId: z.string().nullable(),
   maquinas: z.array(z.string()),
   operadores: z.array(z.string()),
   /** Só na colheita: produtividade em sacas de 60 kg por hectare, e a umidade média. */
@@ -127,9 +129,13 @@ export const ResumoDaSafraSchema = z.object({
   talhoes: z.array(TalhaoDaSafraSchema),
   /** Insumos abaixo do mínimo no estoque. */
   insumosEmFalta: z.number(),
-  /** Lançamentos que vieram sozinhos da John Deere nesta safra. */
+  /** Manejos que vieram sozinhos dos planos (com a área medida pelas máquinas) nesta safra. */
   manejosAutomaticos: z.number(),
   manejosTotal: z.number(),
+  /** Diesel da safra lido do monitor, em litros (nulo = sem leitura). Entra no custo com o preço da Config. */
+  dieselLitros: z.number().nullable().optional(),
+  /** Preço do diesel da Config; nulo = sem preço, o diesel fica fora do custo. */
+  precoDoDiesel: z.number().nullable().optional(),
 });
 export type ResumoDaSafra = z.infer<typeof ResumoDaSafraSchema>;
 
@@ -167,6 +173,8 @@ export const InsumoDoEstoqueSchema = z.object({
   minimo: z.number().nullable(),
   /** Preço médio de compra, em reais por unidade. */
   precoMedio: z.number().nullable(),
+  /** Só semente: quantas sementes vêm em cada unidade. Sem isso o Talhio não converte sementes/ha em sacos. */
+  sementesPorUnidade: z.number().nullable(),
   /** Quanto já saiu nesta safra. */
   usadoNaSafra: z.number(),
   /** Quanto do que saiu é estimativa pelo plano (manejo em andamento, sem a dose do monitor ainda). */
@@ -176,16 +184,27 @@ export const InsumoDoEstoqueSchema = z.object({
   movimentos: z.array(MovimentoSchema),
 });
 export type InsumoDoEstoque = z.infer<typeof InsumoDoEstoqueSchema>;
+
+/** Precisa comprar: o saldo não cobre o que os planos ainda vão tirar, ou ficou abaixo do mínimo. Sem compra, nunca. */
+export const emFalta = (i: Pick<InsumoDoEstoque, 'saldo' | 'minimo' | 'previsto'>) => i.saldo !== null && (i.saldo - i.previsto < 0 || (i.minimo !== null && i.saldo < i.minimo));
 export const EstoqueSchema = z.array(InsumoDoEstoqueSchema);
 
-/** Lançar à mão o que a John Deere não registrou (ou um talhão sem monitor). */
+/**
+ * Lançar à mão um manejo (distribuidor sem monitor, serviço terceirizado, anotação) ou CONFIRMAR um plano num talhão
+ * (`planoId`): aí os números lançados substituem a estimativa do plano. A dose da semente é em sementes por hectare;
+ * a dos outros insumos, na unidade do estoque por hectare.
+ */
 export const NovoManejoSchema = z.object({
   talhaoId: z.string().min(1),
   tipo: TipoDeManejoSchema,
   dia: DiaSchema,
   areaHa: z.number().positive().max(100_000).nullable(),
-  insumos: z.array(z.object({ insumoId: z.string().min(1), dose: z.number().positive().max(100_000) })).max(8),
+  insumos: z.array(z.object({ insumoId: z.string().min(1), dose: z.number().positive().max(2_000_000) })).max(8),
   observacao: z.string().trim().max(1000).nullable(),
+  planoId: z.string().min(1).max(100).nullable().optional(),
+  cultura: z.string().trim().max(40).nullable().optional(),
+  produtividadeScHa: z.number().positive().max(1000).nullable().optional(),
+  umidadePct: z.number().positive().max(60).nullable().optional(),
 });
 export type NovoManejo = z.infer<typeof NovoManejoSchema>;
 
@@ -204,11 +223,28 @@ export const AreaFeitaNoTalhaoSchema = z.object({
 });
 export type AreaFeitaNoTalhao = z.infer<typeof AreaFeitaNoTalhaoSchema>;
 
-/** Entrada de compra no estoque. */
-export const NovaEntradaSchema = z.object({
-  insumoId: z.string().min(1),
-  quantidade: z.number().positive().max(10_000_000),
-  precoUnitario: z.number().positive().max(1_000_000).nullable(),
-  descricao: z.string().trim().max(200).nullable(),
+/** Insumo novo, cadastrado junto com a primeira compra. O diesel não entra: ele vem do monitor e da Config. */
+export const NovoInsumoSchema = z.object({
+  nome: z.string().trim().min(2).max(60),
+  grupo: GrupoDeInsumoSchema.exclude(['combustivel']),
+  unidade: z.string().trim().min(1).max(10),
 });
+export type NovoInsumo = z.infer<typeof NovoInsumoSchema>;
+
+/**
+ * Compra lançada no estoque: de um insumo que já existe (`insumoId`) ou de um novo (`novo`). Junto dá para acertar o
+ * mínimo do aviso e, na semente, quantas sementes vêm em cada unidade.
+ */
+export const NovaEntradaSchema = z
+  .object({
+    insumoId: z.string().min(1).nullable(),
+    novo: NovoInsumoSchema.nullable().optional(),
+    dia: DiaSchema.optional(),
+    quantidade: z.number().positive().max(10_000_000),
+    precoUnitario: z.number().positive().max(1_000_000).nullable(),
+    descricao: z.string().trim().max(200).nullable(),
+    minimo: z.number().nonnegative().max(10_000_000).nullable().optional(),
+    sementesPorUnidade: z.number().positive().max(100_000_000).nullable().optional(),
+  })
+  .refine((e) => (e.insumoId ? !e.novo : !!e.novo), { message: 'Escolha um insumo ou cadastre um novo', path: ['insumoId'] });
 export type NovaEntrada = z.infer<typeof NovaEntradaSchema>;

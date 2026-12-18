@@ -1,5 +1,5 @@
 // Porta de entrada da feature: de fora, importe só daqui.
-// Gestão da safra (VERSÃO DE TESTE, 18/12): dados de exemplo em `api/dadosDeExemplo.ts`, sem rota na API ainda.
+// Gestão da safra (18/12): caderno de campo, estoque de insumos e custo da safra, servidos por `/v1/gestao`.
 export { GestaoScreen } from './screens/GestaoScreen';
 export { CadernoDoTalhaoScreen } from './screens/CadernoDoTalhaoScreen';
 export { EstoqueScreen } from './screens/EstoqueScreen';

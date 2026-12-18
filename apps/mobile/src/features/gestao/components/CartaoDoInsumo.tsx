@@ -7,7 +7,8 @@ import { cores, fontes } from '@/shared/theme/tokens';
 import { diaCurto, emFalta, quantidade, reais, reaisComCentavos } from '../textos';
 
 /** Um insumo do estoque: saldo, o que os planos ainda vão tirar e, ao abrir, as últimas entradas e saídas. */
-export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque; aoComprar: () => void }) {
+/** `aoComprar` só para o administrador (sem ele, o botão não aparece). */
+export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque; aoComprar?: () => void }) {
   const [aberto, setAberto] = useState(false);
   const falta = emFalta(insumo);
   const semCompra = insumo.saldo === null;
@@ -38,6 +39,9 @@ export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque;
           {depois === null ? '' : depois < 0 ? ` · faltam ${quantidade(-depois, insumo.unidade)}` : ` · sobram ${quantidade(depois, insumo.unidade)}`}
         </Text>
       ) : null}
+      {insumo.grupo === 'semente' && insumo.sementesPorUnidade === null ? (
+        <Text style={styles.semCompra}>O plano diz sementes por hectare. Informe quantas sementes vêm em cada {insumo.unidade} (na compra) para o Talhio dar baixa.</Text>
+      ) : null}
       {semCompra ? <Text style={styles.semCompra}>Sem compra lançada, o Talhio não calcula saldo nem avisa quando vai faltar. Registre a compra para acompanhar.</Text> : null}
       {insumo.minimo !== null && insumo.saldo !== null && insumo.saldo < insumo.minimo ? <Text style={[styles.linha, styles.alerta]}>Abaixo do mínimo ({quantidade(insumo.minimo, insumo.unidade)})</Text> : null}
       {aberto ? (
@@ -62,9 +66,11 @@ export function CartaoDoInsumo({ insumo, aoComprar }: { insumo: InsumoDoEstoque;
         <Pressable accessibilityRole="button" onPress={() => setAberto((a) => !a)} style={styles.acao}>
           <Text style={styles.acaoTexto}>{aberto ? 'Esconder movimentos' : 'Ver movimentos'}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={aoComprar} style={styles.acao}>
-          <Text style={styles.acaoTexto}>Registrar compra</Text>
-        </Pressable>
+        {aoComprar ? (
+          <Pressable accessibilityRole="button" onPress={aoComprar} style={styles.acao}>
+            <Text style={styles.acaoTexto}>Registrar compra</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
