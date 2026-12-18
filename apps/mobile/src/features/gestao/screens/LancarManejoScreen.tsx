@@ -12,6 +12,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { useCadernoDoTalhao, useEstoque, useLancarManejo } from '../hooks/useGestao';
 import { useFormularioDoManejo } from '../hooks/useFormularioDoManejo';
+import { AjudaDaArea } from '../components/AjudaDaArea';
 import { quantidade } from '../textos';
 
 const TIPOS = TipoDeManejoSchema.options.map((valor) => ({ valor, rotulo: NOME_DO_MANEJO[valor] }));
@@ -53,7 +54,11 @@ export function LancarManejoScreen() {
               {form.tipo !== 'observacao' ? (
                 <>
                   <Text style={styles.rotulo}>Área feita</Text>
-                  <TextInput value={form.area} onChangeText={form.setArea} keyboardType="decimal-pad" placeholder={`${talhao.areaHa.toLocaleString('pt-BR')} ha (o talhão inteiro)`} placeholderTextColor={cores.textoSuave} style={styles.campo} />
+                  <View style={styles.campoComUnidade}>
+                    <TextInput value={form.area} onChangeText={form.setArea} keyboardType="decimal-pad" placeholder={form.medindo ? 'Medindo…' : `${talhao.areaHa.toLocaleString('pt-BR')} (o talhão inteiro)`} placeholderTextColor={cores.textoSuave} style={[styles.campo, styles.campoNumero]} />
+                    <Text style={styles.unidade}>ha</Text>
+                  </View>
+                  <AjudaDaArea medida={form.medida} medindo={form.medindo} daMedida={form.areaDaMedida} aoUsarMedida={form.usarMedida} />
                 </>
               ) : null}
 
@@ -114,6 +119,9 @@ const styles = StyleSheet.create({
   rotulo: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.texto, marginTop: 8 },
   ajuda: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoSuave, marginTop: -4 },
   campo: { minHeight: 48, borderRadius: 16, borderWidth: 1, borderColor: cores.campoBorda, backgroundColor: cores.campoFundo, paddingHorizontal: 14, fontFamily: fontes.regular, fontSize: 16, color: cores.texto },
+  campoComUnidade: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  campoNumero: { flex: 1 },
+  unidade: { fontFamily: fontes.medio, fontSize: 16, color: cores.textoSuave },
   campoAlto: { minHeight: 96, paddingTop: 12, textAlignVertical: 'top' },
   insumo: { borderRadius: 18, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.cartao, padding: 12, gap: 10 },
   insumoMarcado: { borderColor: cores.primario },

@@ -3,6 +3,8 @@ import { useState } from 'react';
 
 import { diaIso } from '@/shared/lib/calendario';
 
+import { useAreaFeita } from './useGestao';
+
 /** Que insumos cada manejo leva (para a lista não mostrar diesel no plantio nem semente na pulverização). */
 const GRUPOS_DO_MANEJO: Record<TipoDeManejo, GrupoDeInsumo[]> = { preparo: [], plantio: ['semente', 'fertilizante'], adubacao: ['fertilizante'], pulverizacao: ['defensivo'], colheita: [], observacao: [] };
 
@@ -15,8 +17,12 @@ export const lerNumero = (texto: string): number | null => {
 /** Estado do formulário de "Lançar manejo à mão" e a regra do que pode ser salvo. */
 export function useFormularioDoManejo(talhaoId: string) {
   const [tipo, setTipoBruto] = useState<TipoDeManejo>('pulverizacao');
-  const [dia, setDia] = useState(diaIso(new Date()));
-  const [area, setArea] = useState('');
+  const [dia, setDiaBruto] = useState(diaIso(new Date()));
+  /** null = vale a área que o Talhio mediu; texto = a pessoa corrigiu. */
+  const [areaDigitada, setAreaDigitada] = useState<string | null>(null);
+  const { medida, medindo } = useAreaFeita(talhaoId, tipo, dia);
+  const medidaHa = medida?.areaHa ?? null;
+  const area = areaDigitada ?? (medidaHa !== null ? medidaHa.toLocaleString('pt-BR') : '');
   const [doses, setDoses] = useState<Record<string, string>>({});
   const [observacao, setObservacao] = useState('');
 
@@ -31,11 +37,22 @@ export function useFormularioDoManejo(talhaoId: string) {
     setTipo: (novo: TipoDeManejo) => {
       setTipoBruto(novo);
       setDoses({});
+      setAreaDigitada(null);
     },
     dia,
-    setDia,
+    /** Outro dia, outra medida: volta a valer a do Talhio. */
+    setDia: (novo: string) => {
+      setDiaBruto(novo);
+      setAreaDigitada(null);
+    },
     area,
-    setArea,
+    setArea: setAreaDigitada,
+    /** O que o Talhio mediu nesse talhão e dia (nulo enquanto busca). */
+    medida,
+    medindo,
+    /** A área na tela é a que o Talhio mediu (não foi corrigida). */
+    areaDaMedida: areaDigitada === null && medidaHa !== null,
+    usarMedida: () => setAreaDigitada(null),
     grupos,
     doses,
     alternarInsumo: (id: string) => setDoses((atual) => (id in atual ? Object.fromEntries(Object.entries(atual).filter(([k]) => k !== id)) : { ...atual, [id]: '' })),

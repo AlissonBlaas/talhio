@@ -1,9 +1,11 @@
 import {
+  AreaFeitaNoTalhaoSchema,
   CadernoDoTalhaoSchema,
   EstoqueSchema,
   NovaEntradaSchema,
   NovoManejoSchema,
   ResumoDaSafraSchema,
+  type AreaFeitaNoTalhao,
   type CadernoDoTalhao,
   type CustoDoTalhao,
   type Estagio,
@@ -16,6 +18,7 @@ import {
   type NovoManejo,
   type ResumoDaSafra,
   type TalhaoDaSafra,
+  type TipoDeManejo,
 } from '@talhio/shared';
 
 import { diaIso } from '@/shared/lib/calendario';
@@ -34,6 +37,7 @@ const esperar = () => new Promise((ok) => setTimeout(ok, 300));
 const hojeIso = () => diaIso(new Date());
 const diasEntre = (de: string, ate: string) => Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86_400_000);
 const GRUPOS: GrupoDeInsumo[] = ['semente', 'fertilizante', 'defensivo', 'combustivel', 'outro'];
+const MAQUINA_DO_MANEJO: Record<TipoDeManejo, string[]> = { preparo: ['Trator 6150J'], plantio: ['Trator 8270R (24)'], adubacao: [], pulverizacao: ['Pulverizador 4730'], colheita: ['Colheitadeira S550'], observacao: [] };
 const diesel = () => insumos.find((i) => i.grupo === 'combustivel');
 
 /** Área que conta para o estoque e o custo: a feita, no manejo em andamento; a do manejo, nos outros. */
@@ -197,6 +201,27 @@ export const gestaoApi = {
     const andamento = doTalhao.filter((m) => m.situacao === 'em-andamento' && m.dia <= hoje);
     const feitos = doTalhao.filter((m) => m.situacao === 'feito' && m.dia <= hoje).sort((a, b) => b.dia.localeCompare(a.dia));
     return CadernoDoTalhaoSchema.parse({ talhao: talhaoDaSafra(talhao, hoje), manejos: [...planejados, ...andamento, ...feitos] });
+  },
+
+  /**
+   * EXEMPLO da cobertura do mapa: na versão de verdade é a soma das passadas das máquinas no talhão naquele dia
+   * (`cobertura_diaria`), só das máquinas cujo implemento é dessa operação. Aqui: um número fixo por talhão e dia,
+   * e nenhuma medida na adubação (distribuidor sem monitor, como na Mangueira).
+   */
+  areaFeita: async (talhaoId: string, tipo: TipoDeManejo, dia: string): Promise<AreaFeitaNoTalhao> => {
+    await esperar();
+    const talhao = talhoes.find((t) => t.id === talhaoId);
+    if (!talhao) throw new Error('Talhão não encontrado.');
+    const semMedida = tipo === 'observacao' || tipo === 'adubacao' || dia > hojeIso();
+    const sorteio = [...`${talhaoId}${tipo}${dia}`].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 997, 7) / 997;
+    const parte = sorteio < 0.5 ? 1 : 0.55 + sorteio * 0.4;
+    return AreaFeitaNoTalhaoSchema.parse({
+      talhaoId,
+      dia,
+      areaHa: semMedida ? null : Math.round(talhao.areaHa * parte * 10) / 10,
+      areaDoTalhaoHa: talhao.areaHa,
+      maquinas: semMedida ? [] : MAQUINA_DO_MANEJO[tipo],
+    });
   },
 
   estoque: async (): Promise<InsumoDoEstoque[]> => {

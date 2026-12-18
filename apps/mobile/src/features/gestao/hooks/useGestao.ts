@@ -1,4 +1,4 @@
-import type { NovaEntrada, NovoManejo } from '@talhio/shared';
+import type { NovaEntrada, NovoManejo, TipoDeManejo } from '@talhio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { gestaoApi } from '../api/gestaoApi';
@@ -14,6 +14,12 @@ export function useResumoDaSafra() {
 export function useCadernoDoTalhao(talhaoId: string) {
   const consulta = useQuery({ queryKey: gestaoKeys.caderno(talhaoId), queryFn: () => gestaoApi.caderno(talhaoId), enabled: !!talhaoId });
   return { caderno: consulta.data, carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
+}
+
+/** Área que o Talhio mediu no talhão naquele dia, pelo caminho das máquinas. */
+export function useAreaFeita(talhaoId: string, tipo: TipoDeManejo, dia: string) {
+  const consulta = useQuery({ queryKey: gestaoKeys.areaFeita(talhaoId, tipo, dia), queryFn: () => gestaoApi.areaFeita(talhaoId, tipo, dia), enabled: !!talhaoId && tipo !== 'observacao' });
+  return { medida: consulta.data, medindo: consulta.isFetching };
 }
 
 export function useEstoque() {

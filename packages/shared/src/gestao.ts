@@ -189,6 +189,21 @@ export const NovoManejoSchema = z.object({
 });
 export type NovoManejo = z.infer<typeof NovoManejoSchema>;
 
+/**
+ * Área que o Talhio mediu num talhão num dia, pelo caminho das máquinas que passaram lá em ritmo de serviço
+ * (a mesma cobertura do mapa). Serve para o "Lançar manejo" já vir com a área feita. `areaHa` nulo = nenhuma
+ * máquina com sinal trabalhou ali nesse dia (distribuidor sem monitor, serviço terceirizado): a pessoa digita.
+ */
+export const AreaFeitaNoTalhaoSchema = z.object({
+  talhaoId: z.string(),
+  dia: DiaSchema,
+  areaHa: z.number().nonnegative().nullable(),
+  /** Área do talhão, para comparar. */
+  areaDoTalhaoHa: z.number().positive(),
+  maquinas: z.array(z.string()),
+});
+export type AreaFeitaNoTalhao = z.infer<typeof AreaFeitaNoTalhaoSchema>;
+
 /** Entrada de compra no estoque. */
 export const NovaEntradaSchema = z.object({
   insumoId: z.string().min(1),
