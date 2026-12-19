@@ -42,8 +42,8 @@ const IMAGENS = {
   'grupo-mais': require('../imagens/grupo-mais.png'),
 };
 
-/** Máquinas a menos disso na tela (em pontos) viram um grupo com a quantidade. */
-const RAIO_DO_GRUPO = 24;
+/** Máquinas a menos disso na tela (em pontos) viram um grupo com a quantidade: o desenho tem uns 40 pt, então abaixo disso elas se cobririam. */
+const RAIO_DO_GRUPO = 44;
 /** Acima do zoom máximo do mapa: máquina parada no mesmo lugar que outra continua agrupada por mais que se aproxime. */
 const ZOOM_MAXIMO_DO_GRUPO = 20;
 /** O que cada grupo sabe dos seus: quantas trabalhando e quantas paradas com sinal (para a cor em volta do número). */
@@ -143,7 +143,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         id="maquinas-selecionada"
         source="maquinas"
         filter={['all', SOLTA, ativa]}
-        paint={{ 'circle-radius': 24, 'circle-color': '#FFFFFF', 'circle-opacity': 0.35, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3 }}
+        paint={{ 'circle-radius': 22, 'circle-color': '#FFFFFF', 'circle-opacity': 0.3, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2.5 }}
       />
       {/* O desenho da máquina (o tipo, e o trator com plantadeira quando o implemento dela planta). */}
       <Layer
@@ -176,14 +176,23 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
           'circle-translate': CANTO_DO_ESTADO,
         }}
       />
-      {/* Máquinas uma em cima da outra: UM desenho de trator, com o pontinho do estado mais importante do grupo e a quantidade embaixo. */}
+      {/* Máquinas perto demais umas das outras: UM marcador, com o pontinho do estado mais importante do grupo e a quantidade no canto. */}
+      {/* O grupo fica numa base branca redonda (é o que diz "várias aqui"), com o trator dentro. */}
+      <Layer
+        type="circle"
+        id="maquinas-grupo-fundo"
+        source="maquinas"
+        filter={EH_GRUPO}
+        paint={{ 'circle-radius': 21, 'circle-color': '#FFFFFF', 'circle-opacity': 0.92, 'circle-stroke-color': cores.mata, 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.25 }}
+      />
       <Layer
         type="symbol"
         id="maquinas-grupo-tipo"
         source="maquinas"
         filter={EH_GRUPO}
-        layout={{ 'icon-image': 'maquina-trator', 'icon-size': 0.34, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
+        layout={{ 'icon-image': 'maquina-trator', 'icon-size': 0.28, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
       />
+      {/* O estado mais importante do grupo, no mesmo canto que o pontinho de uma máquina só. */}
       <Layer
         type="circle"
         id="maquinas-grupo-estado"
@@ -194,9 +203,10 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
           'circle-color': ['case', ['>', ['to-number', ['get', 'trabalhando'], 0], 0], cores.folha, ['>', ['to-number', ['get', 'paradas'], 0], 0], cores.parada, cores.semSinalNoMapa],
           'circle-stroke-color': '#FFFFFF',
           'circle-stroke-width': 2,
-          'circle-translate': CANTO_DO_ESTADO,
+          'circle-translate': [15, 15],
         }}
       />
+      {/* A quantidade no canto de cima, à direita, presa à base (não solta embaixo). */}
       <Layer
         type="symbol"
         id="maquinas-grupo"
@@ -204,9 +214,9 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         filter={EH_GRUPO}
         layout={{
           'icon-image': ['case', ['>', ['get', 'point_count'], 9], 'grupo-mais', ['concat', 'grupo-', ['to-string', ['get', 'point_count']]]],
-          // Pequeno e pendurado na borda de baixo do círculo (o deslocamento é na medida do desenho, antes de reduzir).
+          // O deslocamento é na medida do desenho, antes de reduzir: 80 x 0,2 = 16 pt.
           'icon-size': 0.2,
-          'icon-offset': [0, 110],
+          'icon-offset': [80, -80],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         }}

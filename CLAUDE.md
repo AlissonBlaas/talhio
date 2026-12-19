@@ -1317,3 +1317,6 @@ EAS/lojas). (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; 
   ganha um anel. A propriedade do ponto é `desenho` (não mais `tipo`): trator com implemento de plantio usa
   `trator-plantadeira`. O pacote também tinha trator articulado e veículo de apoio, que NÃO entraram (o backend só
   conhece trator, pulverizador e colheitadeira). Os ícones de máquina das listas e cartões (`Icone`) não mudaram.
+  Máquinas perto umas das outras (o Alisson: "não tá legal quando tem 2 tratores próximos"): o grupo agora junta a
+  menos de 44 pt (o desenho tem uns 40) e é uma base branca redonda com o trator dentro, o pontinho do estado mais
+  importante no mesmo canto da máquina sozinha e a quantidade no canto de cima à direita (não mais solta embaixo).
