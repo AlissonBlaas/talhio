@@ -22,6 +22,8 @@ export type Rotulo = { id: string; texto: string; centro: [number, number] };
 /** Para onde a câmera vai agora. Objeto novo = vai de novo. */
 export type Foco = { centro: [number, number]; zoom: number } | { limites: Limites };
 export type MaquinasGeo = FeatureCollection<Point, { id: string; nome: string; status: string }>;
+/** Registros de campo: um ponto por registro, todos na mesma cor (como no aplicativo): "alguém anotou algo aqui". */
+export type RegistrosGeo = FeatureCollection<Point, { id: string; categoria: string }>;
 
 /**
  * Foto de satélite. Os tiles da Esri servem para desenvolvimento e teste; para uso comercial, troque por um
@@ -40,6 +42,8 @@ const FOLGA_ENTRE_NOMES = 10;
 /** As cores do mapa do aplicativo: contorno rosa, operações em laranja, azul e verde, máquinas pelo estado. */
 const CORES = { contorno: "#E040FB", selecionado: "#F4C430", /** O talhão clicado fica neutro (contorno branco, quase sem cor) para a área feita aparecer. */ neutro: "#FFFFFF", plantio: "#F08A3C", pulverizacao: "#5AA9E6", colheita: "#56C486", trabalhando: "#3F7A2C", parada: "#E7B31F", semSinal: "#8C9189", rastro: "#FFFFFF" };
 const COR_DA_OPERACAO: maplibregl.ExpressionSpecification = ["match", ["get", "feita"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.contorno];
+/** A mesma cor dos registros de campo no mapa do aplicativo. */
+const COR_DO_REGISTRO = "#FF5A4F";
 const COR_DA_AREA: maplibregl.ExpressionSpecification = ["match", ["get", "operacao"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.selecionado];
 
 type Props = {
@@ -57,6 +61,9 @@ type Props = {
   maquinaSelecionadaId?: string | null;
   aoTocarTalhao: (id: string | null) => void;
   aoTocarMaquina: (id: string) => void;
+  registros?: RegistrosGeo;
+  registroSelecionadoId?: string | null;
+  aoTocarRegistro?: (id: string) => void;
 };
 
 /** Pintura dos talhões: o selecionado fica neutro, de contorno branco (para a área feita aparecer); os outros, na cor da operação, mais fortes quanto mais feito. */
@@ -72,15 +79,15 @@ function pinturaDosTalhoes(selecionadoId: string | null) {
   };
 }
 
-export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, paradas, areaFeita, rotulos, limites, foco, talhaoSelecionadoId, maquinaSelecionadaId = null, aoTocarTalhao, aoTocarMaquina }: Props) {
+export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, paradas, areaFeita, rotulos, limites, foco, talhaoSelecionadoId, maquinaSelecionadaId = null, aoTocarTalhao, aoTocarMaquina, registros, registroSelecionadoId = null, aoTocarRegistro }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const mapa = useRef<maplibregl.Map | null>(null);
   const pronto = useRef(false);
   // Os manipuladores podem ser recriados à vontade: o mapa sempre chama o mais novo.
-  const tocar = useRef({ aoTocarTalhao, aoTocarMaquina });
-  tocar.current = { aoTocarTalhao, aoTocarMaquina };
-  const dados = useRef({ talhoes, maquinas, rastros, paradas, areaFeita, talhaoSelecionadoId, maquinaSelecionadaId });
-  dados.current = { talhoes, maquinas, rastros, paradas, areaFeita, talhaoSelecionadoId, maquinaSelecionadaId };
+  const tocar = useRef({ aoTocarTalhao, aoTocarMaquina, aoTocarRegistro });
+  tocar.current = { aoTocarTalhao, aoTocarMaquina, aoTocarRegistro };
+  const dados = useRef({ talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId });
+  dados.current = { talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId };
 
   useEffect(() => {
     if (!caixa.current) return;
@@ -96,6 +103,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.addSource("rastros", { type: "geojson", data: d.rastros ?? VAZIO });
       m.addSource("paradas", { type: "geojson", data: d.paradas ?? VAZIO });
       m.addSource("maquinas", { type: "geojson", data: d.maquinas });
+      m.addSource("registros", { type: "geojson", data: d.registros ?? VAZIO });
       const p = pinturaDosTalhoes(d.talhaoSelecionadoId);
       m.addLayer({ id: "talhoes-fundo", type: "fill", source: "talhoes", paint: { "fill-color": p.fundoCor, "fill-opacity": p.fundoOpacidade } });
       // Sem contorno em cada retângulo: senão a área vira uma grade.
@@ -117,13 +125,27 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
           "circle-stroke-width": ["case", ["==", ["get", "id"], d.maquinaSelecionadaId ?? ""], 4, 2],
         },
       });
+      // Registros de campo por cima de tudo, com borda branca (o selecionado, maior e com a borda amarela).
+      m.addLayer({
+        id: "registros",
+        type: "circle",
+        source: "registros",
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "id"], d.registroSelecionadoId ?? ""], 9, 7],
+          "circle-color": COR_DO_REGISTRO,
+          "circle-stroke-color": ["case", ["==", ["get", "id"], d.registroSelecionadoId ?? ""], CORES.selecionado, "#FFFFFF"],
+          "circle-stroke-width": ["case", ["==", ["get", "id"], d.registroSelecionadoId ?? ""], 4, 2],
+        },
+      });
       m.on("click", (evento) => {
+        const [registro] = m.queryRenderedFeatures(evento.point, { layers: ["registros"] });
+        if (registro && tocar.current.aoTocarRegistro) return tocar.current.aoTocarRegistro(String(registro.properties.id));
         const [maquina] = m.queryRenderedFeatures(evento.point, { layers: ["maquinas"] });
         if (maquina) return tocar.current.aoTocarMaquina(String(maquina.properties.id));
         const [talhao] = m.queryRenderedFeatures(evento.point, { layers: ["talhoes-fundo"] });
         tocar.current.aoTocarTalhao(talhao ? String(talhao.properties.id) : null);
       });
-      for (const camada of ["talhoes-fundo", "maquinas"]) {
+      for (const camada of ["talhoes-fundo", "maquinas", "registros"]) {
         m.on("mouseenter", camada, () => (m.getCanvas().style.cursor = "pointer"));
         m.on("mouseleave", camada, () => (m.getCanvas().style.cursor = ""));
       }
@@ -159,6 +181,17 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
   useEffect(() => {
     trocar("area-feita", areaFeita);
   }, [areaFeita]);
+  useEffect(() => {
+    trocar("registros", registros);
+  }, [registros]);
+  useEffect(() => {
+    const m = mapa.current;
+    if (!m || !pronto.current) return;
+    const marcado: maplibregl.ExpressionSpecification = ["==", ["get", "id"], registroSelecionadoId ?? ""];
+    m.setPaintProperty("registros", "circle-radius", ["case", marcado, 9, 7]);
+    m.setPaintProperty("registros", "circle-stroke-color", ["case", marcado, CORES.selecionado, "#FFFFFF"]);
+    m.setPaintProperty("registros", "circle-stroke-width", ["case", marcado, 4, 2]);
+  }, [registroSelecionadoId]);
 
   // Seleção: muda só a pintura.
   useEffect(() => {
@@ -246,9 +279,14 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
   // Ir a um lugar a pedido (clicar numa máquina, "N trabalhando"): cada pedido é um objeto novo.
   useEffect(() => {
     const m = mapa.current;
-    if (!m || !foco || !pronto.current) return;
-    if ("limites" in foco) m.fitBounds([foco.limites[0], foco.limites[1], foco.limites[2], foco.limites[3]], { padding: 80, duration: 700, maxZoom: 16 });
-    else m.flyTo({ center: foco.centro, zoom: Math.max(m.getZoom(), foco.zoom), duration: 900 });
+    if (!m || !foco) return;
+    const ir = () => {
+      if ("limites" in foco) m.fitBounds([foco.limites[0], foco.limites[1], foco.limites[2], foco.limites[3]], { padding: 80, duration: 700, maxZoom: 16 });
+      else m.flyTo({ center: foco.centro, zoom: Math.max(m.getZoom(), foco.zoom), duration: 900 });
+    };
+    // Pedido que chega antes de o mapa abrir (o "Ver no mapa" de um registro) vai depois do enquadramento inicial.
+    if (pronto.current) ir();
+    else m.once("load", ir);
   }, [foco]);
 
   return <div ref={caixa} className="mapa" role="application" aria-label="Mapa da fazenda" />;

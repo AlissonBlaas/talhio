@@ -1278,6 +1278,14 @@ E2FN50GAC4A7IH --paths "/*"` (sem isso o CloudFront guarda a versão antiga por 
   posição a 60 s, caminho e estado a 5 min. Horas com a chave ligada (10 min) e horímetro (15 min) NÃO aceleram com
   plateia. Estimativa para a Mangueira: cerca de 2 milhões de chamadas por mês (o sandbox permite 150 mil).
 
+- Registros de campo na web (19/12, o Alisson: "não estão aparecendo"): feature `registros` em `apps/web` (rota
+  `/registros`, no menu da conta com o ícone de atenção): lista do mais novo ao mais antigo com busca (texto, pessoa,
+  talhão) e filtro por tipo, fotos em miniatura (baixadas com o login, `URL.createObjectURL`) que abrem grandes uma a
+  uma, "Ver no mapa" e "Apagar" (quem registrou ou administrador). No mapa, um ponto vermelho por registro (a mesma cor
+  do app, camada `registros` do `MapaBase`), clicar abre o cartão no painel; filtro "Registros de campo";
+  `/mapa?registro=<id>` abre no ponto (o `foco` pedido antes de o mapa carregar agora espera o `load`). REGISTRAR
+  continua só no aplicativo (precisa do GPS do celular). Conferido com a API local de demonstração.
+
 ## Referências
 
 - O que a API da John Deere entrega, limites e links: [docs/JOHN-DEERE-API.md](./docs/JOHN-DEERE-API.md).

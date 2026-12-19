@@ -26,6 +26,7 @@ export default [
     route("gestao/talhoes/:id", "routes/gestao-caderno.tsx"),
     route("gestao/talhoes/:id/lancar", "routes/gestao-lancar.tsx"),
     route("notificacoes", "routes/notificacoes.tsx"),
+    route("registros", "routes/registros.tsx"),
     route("equipe", "routes/equipe.tsx"),
     route("config", "routes/config.tsx"),
   ]),
