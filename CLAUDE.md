@@ -1292,3 +1292,18 @@ E2FN50GAC4A7IH --paths "/*"` (sem isso o CloudFront guarda a versão antiga por 
 - Contexto do produto, decisões e escopo: [docs/CONTEXTO.md](./docs/CONTEXTO.md). Leia antes de propor mudanças de escopo.
 - Guia de arquitetura: https://claude.ai/artifact/UviBkLA9dM7FAsjr614Lmh
 - Protótipo das telas: https://claude.ai/artifact/7QHUAKkZynNw8p6x9GjDAj
+## Publicar em produção (o caminho real, 09/12/2026)
+
+Quando o Alisson pedir "publica", "manda para produção" ou parecido, o comando é **`./infra/publicar-producao.sh`**:
+
+- `./infra/publicar-producao.sh estado`: mostra o que está no ar (imagem da API, saúde, data do painel web). Não muda nada.
+- `./infra/publicar-producao.sh api`: monta a imagem do ÚLTIMO COMMIT, envia ao ECR, faz cópia do banco no servidor,
+  guarda a imagem anterior, troca o container `talhio-api` na EC2 e confere a saúde. Se a API não subir, volta sozinho.
+- `./infra/publicar-producao.sh web`: monta o painel (`apps/web`) do último commit, envia ao S3 e limpa o CloudFront.
+- `./infra/publicar-producao.sh tudo`: API e depois web.
+- `./infra/publicar-producao.sh voltar`: a API volta para a imagem anterior.
+
+Regras: (1) só vai o que está COMMITADO; mudança sem commit fica de fora e o roteiro avisa. Antes de publicar, rodar
+typecheck e os testes do que mudou, e commitar. (2) **Nunca** usar `infra/publicar.sh` para isso: ele cria ECS Express e
+RDS cobrados por hora e não atualiza `api.talhio.com.br`. (3) O app do celular não é publicado por aqui (é build do
+EAS/lojas). (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; não imprimir.
