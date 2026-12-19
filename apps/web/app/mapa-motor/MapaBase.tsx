@@ -5,6 +5,15 @@ import desenhoColheitadeira from "./imagens/maquina-colheitadeira.png";
 import desenhoPulverizador from "./imagens/maquina-pulverizador.png";
 import desenhoTrator from "./imagens/maquina-trator.png";
 import desenhoTratorPlantadeira from "./imagens/maquina-trator-plantadeira.png";
+import grupo2 from "./imagens/grupo-2.png";
+import grupo3 from "./imagens/grupo-3.png";
+import grupo4 from "./imagens/grupo-4.png";
+import grupo5 from "./imagens/grupo-5.png";
+import grupo6 from "./imagens/grupo-6.png";
+import grupo7 from "./imagens/grupo-7.png";
+import grupo8 from "./imagens/grupo-8.png";
+import grupo9 from "./imagens/grupo-9.png";
+import grupoMais from "./imagens/grupo-mais.png";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { memo, useEffect, useRef } from "react";
 
@@ -31,6 +40,21 @@ export type MaquinasGeo = FeatureCollection<Point, { id: string; nome: string; s
 /** Os mesmos desenhos das máquinas do mapa do aplicativo (PNG de 128 px, coloridos, vistos de cima). Mudou lá, mude aqui. */
 const DESENHOS_DAS_MAQUINAS: Record<string, string> = { "maquina-trator": desenhoTrator, "maquina-trator-plantadeira": desenhoTratorPlantadeira, "maquina-colheitadeira": desenhoColheitadeira, "maquina-pulverizador": desenhoPulverizador };
 const DESENHOS = ["trator", "trator-plantadeira", "colheitadeira", "pulverizador"];
+/** Selo com a quantidade de máquinas num grupo (as mesmas imagens do aplicativo: o estilo do mapa não tem letras). */
+const SELOS_DO_GRUPO: Record<string, string> = { "grupo-2": grupo2, "grupo-3": grupo3, "grupo-4": grupo4, "grupo-5": grupo5, "grupo-6": grupo6, "grupo-7": grupo7, "grupo-8": grupo8, "grupo-9": grupo9, "grupo-mais": grupoMais };
+/**
+ * Máquinas a menos disso na tela (em pixels) viram UM marcador com a quantidade, como no aplicativo: o desenho tem uns
+ * 40 px, então abaixo disso elas se cobririam. Agrupa até o zoom 20 (máquinas paradas no mesmo lugar continuam juntas).
+ */
+const RAIO_DO_GRUPO = 44;
+const ZOOM_MAXIMO_DO_GRUPO = 20;
+/** O que cada grupo sabe dos seus: quantas trabalhando e quantas paradas (para a cor do pontinho). */
+const SOMAS_DO_GRUPO = {
+  trabalhando: [["+", ["accumulated"], ["get", "trabalhando"]], ["case", ["==", ["get", "status"], "trabalhando"], 1, 0]],
+  paradas: [["+", ["accumulated"], ["get", "paradas"]], ["case", ["==", ["get", "status"], "parada"], 1, 0]],
+} as unknown as Record<string, maplibregl.ExpressionSpecification>;
+const EH_GRUPO: maplibregl.FilterSpecification = ["has", "point_count"];
+const SOLTA: maplibregl.FilterSpecification = ["!", ["has", "point_count"]];
 /** Registros de campo: um ponto por registro, todos na mesma cor (como no aplicativo): "alguém anotou algo aqui". */
 export type RegistrosGeo = FeatureCollection<Point, { id: string; categoria: string }>;
 
@@ -104,6 +128,21 @@ function pinturaDosTalhoes(selecionadoId: string | null) {
   };
 }
 
+/**
+ * Clique num grupo de máquinas: aproxima até elas se separarem. Se continuam juntas mesmo no zoom máximo (paradas no
+ * mesmo lugar), abre a primeira; as outras estão na lista ao lado.
+ */
+async function abrirGrupo(m: maplibregl.Map, grupo: maplibregl.MapGeoJSONFeature, abrir: (id: string) => void) {
+  const fonte = m.getSource("maquinas") as GeoJSONSource | undefined;
+  const grupoId = Number(grupo.properties.cluster_id);
+  if (!fonte || grupo.geometry.type !== "Point") return;
+  const centro = grupo.geometry.coordinates as [number, number];
+  const zoom = await fonte.getClusterExpansionZoom(grupoId);
+  if (zoom <= ZOOM_MAXIMO_DO_GRUPO) return void m.easeTo({ center: centro, zoom, duration: 600 });
+  const [primeira] = await fonte.getClusterLeaves(grupoId, 1, 0);
+  if (primeira?.properties?.id) abrir(String(primeira.properties.id));
+}
+
 export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, paradas, areaFeita, rotulos, limites, foco, talhaoSelecionadoId, maquinaSelecionadaId = null, aoTocarTalhao, aoTocarMaquina, registros, registroSelecionadoId = null, aoTocarRegistro }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const mapa = useRef<maplibregl.Map | null>(null);
@@ -124,7 +163,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
     m.on("load", () => {
       const d = dados.current;
       // Os desenhos das máquinas (o mapa redesenha quando cada um chega); se um não carregar, a máquina fica só com o pontinho do estado.
-      for (const [nome, endereco] of Object.entries(DESENHOS_DAS_MAQUINAS)) {
+      for (const [nome, endereco] of Object.entries({ ...DESENHOS_DAS_MAQUINAS, ...SELOS_DO_GRUPO })) {
         const imagem = new Image();
         imagem.onload = () => {
           if (mapa.current === m && !m.hasImage(nome)) m.addImage(nome, imagem);
@@ -135,7 +174,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.addSource("area-feita", { type: "geojson", data: d.areaFeita ?? VAZIO });
       m.addSource("rastros", { type: "geojson", data: d.rastros ?? VAZIO });
       m.addSource("paradas", { type: "geojson", data: d.paradas ?? VAZIO });
-      m.addSource("maquinas", { type: "geojson", data: d.maquinas });
+      m.addSource("maquinas", { type: "geojson", data: d.maquinas, cluster: true, clusterRadius: RAIO_DO_GRUPO, clusterMaxZoom: ZOOM_MAXIMO_DO_GRUPO, clusterProperties: SOMAS_DO_GRUPO });
       m.addSource("registros", { type: "geojson", data: d.registros ?? VAZIO });
       const p = pinturaDosTalhoes(d.talhaoSelecionadoId);
       m.addLayer({ id: "talhoes-fundo", type: "fill", source: "talhoes", paint: { "fill-color": p.fundoCor, "fill-opacity": p.fundoOpacidade } });
@@ -148,18 +187,20 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.addLayer({ id: "paradas", type: "circle", source: "paradas", minzoom: 13, paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 16, 5], "circle-color": CORES.parada, "circle-stroke-color": "rgba(12,20,16,0.8)", "circle-stroke-width": 1.5 } });
       // Máquinas como no aplicativo: o desenho da máquina (colorido, visto de cima) e um pontinho na cor do estado preso
       // ao canto; quem trabalha ganha a auréola. Sem sinal fica menor e apagada.
-      m.addLayer({ id: "maquinas-aureola", type: "circle", source: "maquinas", filter: ["==", ["get", "status"], "trabalhando"], paint: { "circle-radius": 24, "circle-color": CORES.folhaClara, "circle-opacity": 0.4, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.9 } });
+      m.addLayer({ id: "maquinas-aureola", type: "circle", source: "maquinas", filter: ["all", SOLTA, ["==", ["get", "status"], "trabalhando"]], paint: { "circle-radius": 24, "circle-color": CORES.folhaClara, "circle-opacity": 0.4, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.9 } });
       const anel = anelDaMaquina(d.maquinaSelecionadaId);
       m.addLayer({
         id: "maquinas",
         type: "circle",
         source: "maquinas",
+        filter: SOLTA,
         paint: { "circle-radius": anel["circle-radius"], "circle-color": "#FFFFFF", "circle-opacity": anel["circle-opacity"], "circle-stroke-color": CORES.selecionado, "circle-stroke-width": 3, "circle-stroke-opacity": anel["circle-stroke-opacity"] },
       });
       m.addLayer({
         id: "maquinas-tipo",
         type: "symbol",
         source: "maquinas",
+        filter: SOLTA,
         layout: {
           "symbol-sort-key": ORDEM_DAS_MAQUINAS,
           "icon-image": DESENHO_DA_MAQUINA,
@@ -173,8 +214,40 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
         id: "maquinas-estado",
         type: "circle",
         source: "maquinas",
+        filter: SOLTA,
         layout: { "circle-sort-key": ORDEM_DAS_MAQUINAS },
         paint: { "circle-radius": ["match", ["get", "status"], "sem-sinal", 4.5, 6], "circle-color": COR_DO_ESTADO, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2, "circle-translate": [12, 12] },
+      });
+      // Máquinas perto demais umas das outras: UM marcador, numa base branca redonda com o trator dentro, o pontinho do
+      // estado mais importante do grupo no mesmo canto da máquina sozinha e a quantidade no canto de cima.
+      m.addLayer({ id: "maquinas-grupo", type: "circle", source: "maquinas", filter: EH_GRUPO, paint: { "circle-radius": 21, "circle-color": "#FFFFFF", "circle-opacity": 0.92, "circle-stroke-color": "#15321F", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.25 } });
+      m.addLayer({ id: "maquinas-grupo-tipo", type: "symbol", source: "maquinas", filter: EH_GRUPO, layout: { "icon-image": "maquina-trator", "icon-size": 0.28, "icon-allow-overlap": true, "icon-ignore-placement": true } });
+      m.addLayer({
+        id: "maquinas-grupo-estado",
+        type: "circle",
+        source: "maquinas",
+        filter: EH_GRUPO,
+        paint: {
+          "circle-radius": 6,
+          "circle-color": ["case", [">", ["to-number", ["get", "trabalhando"], 0], 0], CORES.trabalhando, [">", ["to-number", ["get", "paradas"], 0], 0], CORES.parada, CORES.semSinal],
+          "circle-stroke-color": "#FFFFFF",
+          "circle-stroke-width": 2,
+          "circle-translate": [15, 15],
+        },
+      });
+      m.addLayer({
+        id: "maquinas-grupo-quantidade",
+        type: "symbol",
+        source: "maquinas",
+        filter: EH_GRUPO,
+        layout: {
+          "icon-image": ["case", [">", ["get", "point_count"], 9], "grupo-mais", ["concat", "grupo-", ["to-string", ["get", "point_count"]]]],
+          // O deslocamento é na medida do desenho, antes de reduzir: 80 x 0,2 = 16 px.
+          "icon-size": 0.2,
+          "icon-offset": [80, -80],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
       });
       // Registros de campo por cima de tudo, com borda branca (o selecionado, maior e com a borda amarela).
       m.addLayer({
@@ -191,12 +264,14 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.on("click", (evento) => {
         const [registro] = m.queryRenderedFeatures(evento.point, { layers: ["registros"] });
         if (registro && tocar.current.aoTocarRegistro) return tocar.current.aoTocarRegistro(String(registro.properties.id));
+        const [grupo] = m.queryRenderedFeatures(evento.point, { layers: ["maquinas-grupo"] });
+        if (grupo) return void abrirGrupo(m, grupo, (id) => tocar.current.aoTocarMaquina(id));
         const [maquina] = m.queryRenderedFeatures(evento.point, { layers: ["maquinas"] });
         if (maquina) return tocar.current.aoTocarMaquina(String(maquina.properties.id));
         const [talhao] = m.queryRenderedFeatures(evento.point, { layers: ["talhoes-fundo"] });
         tocar.current.aoTocarTalhao(talhao ? String(talhao.properties.id) : null);
       });
-      for (const camada of ["talhoes-fundo", "maquinas", "registros"]) {
+      for (const camada of ["talhoes-fundo", "maquinas", "maquinas-grupo", "registros"]) {
         m.on("mouseenter", camada, () => (m.getCanvas().style.cursor = "pointer"));
         m.on("mouseleave", camada, () => (m.getCanvas().style.cursor = ""));
       }
