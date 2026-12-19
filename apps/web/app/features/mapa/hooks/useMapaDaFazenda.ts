@@ -1,7 +1,9 @@
 import type { Maquina, OperacaoNoMapa, StatusMaquina } from "@talhio/shared";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
+import { useRegistros, type RegistrosGeo } from "~/features/registros";
 import { situacao, useAndamentoDosTalhoes, useCoberturaDoTalhao, useTalhoes } from "~/features/talhoes";
 import type { AreaFeitaGeo, Foco, Limites, MaquinasGeo, ParadasGeo, RastrosGeo, Rotulo, TalhoesGeo } from "~/mapa-motor";
 
@@ -16,9 +18,11 @@ export const OPERACOES: { valor: OperacaoNoMapa; rotulo: string; cor: string }[]
 ];
 const ESTADOS: StatusMaquina[] = ["trabalhando", "parada", "sem-sinal"];
 const ZOOM_NA_MAQUINA = 15;
+const ZOOM_NO_REGISTRO = 17;
+const SEM_REGISTROS: RegistrosGeo = { type: "FeatureCollection", features: [] };
 
-type Selecao = { tipo: "talhao" | "maquina"; id: string } | null;
-type Filtros = { operacoes: ReadonlySet<OperacaoNoMapa>; estados: ReadonlySet<StatusMaquina>; caminho: boolean; grupos: ReadonlySet<string> };
+type Selecao = { tipo: "talhao" | "maquina" | "registro"; id: string } | null;
+type Filtros = { operacoes: ReadonlySet<OperacaoNoMapa>; estados: ReadonlySet<StatusMaquina>; caminho: boolean; registros: boolean; grupos: ReadonlySet<string> };
 const alternarEm = <T,>(conjunto: ReadonlySet<T>, item: T): ReadonlySet<T> => {
   const novo = new Set(conjunto);
   if (!novo.delete(item)) novo.add(item);
@@ -48,9 +52,24 @@ export function useMapaDaFazenda() {
   const todasAsMaquinas = maquinasQ.data ?? [];
 
   // Os filtros valem enquanto a tela está aberta (como no aplicativo). O conjunto guarda o que está LIGADO, menos nos grupos (escondidos).
-  const [filtros, setFiltros] = useState<Filtros>({ operacoes: new Set(OPERACOES.map((o) => o.valor)), estados: new Set(ESTADOS), caminho: true, grupos: new Set() });
+  const [filtros, setFiltros] = useState<Filtros>({ operacoes: new Set(OPERACOES.map((o) => o.valor)), estados: new Set(ESTADOS), caminho: true, registros: true, grupos: new Set() });
   const [selecao, setSelecao] = useState<Selecao>(null);
   const [foco, setFoco] = useState<Foco | null>(null);
+  const registrosQ = useRegistros();
+  // `/mapa?registro=<id>` (o "Ver no mapa" da lista de registros) abre o mapa já no ponto, com o registro aberto.
+  const [parametros, setParametros] = useSearchParams();
+  const registroPedido = parametros.get("registro");
+  useEffect(() => {
+    if (!registroPedido) return;
+    const registro = registrosQ.registros.find((r) => r.id === registroPedido);
+    if (!registro && registrosQ.carregando) return;
+    if (registro) {
+      setSelecao({ tipo: "registro", id: registro.id });
+      setFiltros((f) => ({ ...f, registros: true }));
+      setFoco({ centro: [registro.posicao.lng, registro.posicao.lat], zoom: ZOOM_NO_REGISTRO });
+    }
+    setParametros((p) => (p.delete("registro"), p), { replace: true });
+  }, [registroPedido, registrosQ.registros, registrosQ.carregando, setParametros]);
 
   const grupos = useMemo(() => {
     const soma = new Map<string, { quantos: number; areaHa: number }>();
@@ -129,7 +148,8 @@ export function useMapaDaFazenda() {
     if (maquina.posicao) setFoco({ centro: [maquina.posicao.lng, maquina.posicao.lat], zoom: ZOOM_NA_MAQUINA });
   };
   const trabalhando = todasAsMaquinas.filter((m) => m.status === "trabalhando");
-  const escondido = OPERACOES.length - filtros.operacoes.size + (ESTADOS.length - filtros.estados.size) + (filtros.caminho ? 0 : 1) + filtros.grupos.size;
+  const escondido = OPERACOES.length - filtros.operacoes.size + (ESTADOS.length - filtros.estados.size) + (filtros.caminho ? 0 : 1) + (filtros.registros ? 0 : 1) + filtros.grupos.size;
+  const registroSelecionado = selecao?.tipo === "registro" ? (registrosQ.registros.find((r) => r.id === selecao.id) ?? null) : null;
 
   return {
     carregando,
@@ -150,6 +170,13 @@ export function useMapaDaFazenda() {
     alternarOperacao: (operacao: OperacaoNoMapa) => setFiltros((f) => ({ ...f, operacoes: alternarEm(f.operacoes, operacao) })),
     alternarEstado: (estado: StatusMaquina) => setFiltros((f) => ({ ...f, estados: alternarEm(f.estados, estado) })),
     alternarCaminho: () => setFiltros((f) => ({ ...f, caminho: !f.caminho })),
+    /** Registros de campo no mapa: `disponivel` falso = servidor sem registros (o filtro não aparece). */
+    registros: { disponivel: registrosQ.disponivel, quantos: registrosQ.registros.length },
+    registrosGeo: filtros.registros ? registrosQ.pontos : SEM_REGISTROS,
+    alternarRegistros: () => setFiltros((f) => ({ ...f, registros: !f.registros })),
+    registroSelecionado,
+    registroSelecionadoId: registroSelecionado?.id ?? null,
+    selecionarRegistro: (id: string) => setSelecao({ tipo: "registro", id }),
     alternarGrupo: (nome: string) => setFiltros((f) => ({ ...f, grupos: alternarEm(f.grupos, nome) })),
     maquinas: todasAsMaquinas,
     quantosTalhoes: talhoes.length,

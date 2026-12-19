@@ -2,6 +2,7 @@ import type { StatusMaquina } from "@talhio/shared";
 import { Link } from "react-router";
 
 import { SeloDeStatus, oQueFazAgora } from "~/features/maquinas";
+import { CartaoDoRegistro } from "~/features/registros";
 import { MapaBase } from "~/mapa-motor";
 import { Carregando, ErroComTentarDeNovo } from "~/shared/components/EstadoTela";
 import { diaPorExtenso, hectares, quantos } from "~/shared/lib/formato";
@@ -25,6 +26,7 @@ export function MapaScreen() {
   if (mapa.erro) return <ErroComTentarDeNovo mensagem={mapa.erro.message} aoTentar={mapa.atualizar} />;
   const talhao = mapa.talhaoSelecionado;
   const maquina = mapa.maquinaSelecionada;
+  const registro = mapa.registroSelecionado;
 
   return (
     <section className="tela tela--mapa">
@@ -123,7 +125,20 @@ export function MapaScreen() {
           </div>
         ) : null}
 
-        {!talhao && !maquina ? <p className="apoio">Clique num talhão para ver o que já foi feito nele, ou numa máquina para ir até ela.</p> : null}
+        {registro ? (
+          <div aria-live="polite">
+            <CartaoDoRegistro registro={registro}>
+              <Link to="/registros" className="botao botao--neutro botao--pequeno">
+                Todos os registros
+              </Link>
+              <button type="button" className="elo" onClick={mapa.fechar}>
+                Fechar
+              </button>
+            </CartaoDoRegistro>
+          </div>
+        ) : null}
+
+        {!talhao && !maquina && !registro ? <p className="apoio">Clique num talhão para ver o que já foi feito nele, numa máquina para ir até ela, ou num ponto vermelho para ler o registro de campo.</p> : null}
 
         <details className="filtros-do-mapa">
           <summary>Filtros{mapa.escondido > 0 ? ` · ${mapa.escondido}` : ""}</summary>
@@ -151,6 +166,19 @@ export function MapaScreen() {
               <span>Caminho de hoje e paradas</span>
             </label>
           </fieldset>
+          {mapa.registros.disponivel ? (
+            <fieldset className="grupo-de-opcoes">
+              <legend>Registros de campo</legend>
+              <label className="opcao">
+                <input type="checkbox" checked={mapa.filtros.registros} onChange={mapa.alternarRegistros} />
+                <span className="ponto ponto--registro" />
+                <span>
+                  O que foi visto na lavoura
+                  <small>{quantos(mapa.registros.quantos, "registro", "registros")}</small>
+                </span>
+              </label>
+            </fieldset>
+          ) : null}
           {mapa.grupos.length > 1 ? (
             <fieldset className="grupo-de-opcoes">
               <legend>Grupos de talhões</legend>
@@ -206,6 +234,9 @@ export function MapaScreen() {
         maquinaSelecionadaId={mapa.maquinaSelecionadaId}
         aoTocarTalhao={mapa.selecionarTalhao}
         aoTocarMaquina={mapa.selecionarMaquina}
+        registros={mapa.registrosGeo}
+        registroSelecionadoId={mapa.registroSelecionadoId}
+        aoTocarRegistro={mapa.selecionarRegistro}
       />
     </section>
   );

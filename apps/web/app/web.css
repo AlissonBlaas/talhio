@@ -2090,3 +2090,68 @@ input[type="date"] {
     transition: none;
   }
 }
+
+/* Registros de campo */
+.lista-de-registros {
+  display: grid;
+  gap: 12px;
+}
+.registro {
+  gap: 8px;
+}
+.registro__categoria {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.registro__texto {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.registro__fotos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.registro__foto {
+  width: 112px;
+  height: 112px;
+  padding: 0;
+  border: 1px solid var(--borda);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--algodao);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--tinta-suave);
+}
+.registro__foto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.registro__foto--vazia {
+  cursor: default;
+}
+button.registro__foto--vazia {
+  cursor: pointer;
+}
+.registro__foto-grande {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-height: 65vh;
+  object-fit: contain;
+  border-radius: 16px;
+}
+.lateral .registro__foto {
+  width: 84px;
+  height: 84px;
+}
+.ponto--registro {
+  background: #ff5a4f;
+  box-shadow: 0 0 0 2px #fff inset;
+}

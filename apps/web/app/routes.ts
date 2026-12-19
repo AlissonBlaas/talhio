@@ -16,6 +16,7 @@ export default [
     route("relatorios/diesel", "routes/fechamento-diesel.tsx"),
     route("escala", "routes/escala.tsx"),
     route("notificacoes", "routes/notificacoes.tsx"),
+    route("registros", "routes/registros.tsx"),
     route("equipe", "routes/equipe.tsx"),
     route("config", "routes/config.tsx"),
   ]),
