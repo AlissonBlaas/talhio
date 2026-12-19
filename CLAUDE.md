@@ -1285,6 +1285,9 @@ E2FN50GAC4A7IH --paths "/*"` (sem isso o CloudFront guarda a versão antiga por 
   do app, camada `registros` do `MapaBase`), clicar abre o cartão no painel; filtro "Registros de campo";
   `/mapa?registro=<id>` abre no ponto (o `foco` pedido antes de o mapa carregar agora espera o `load`). REGISTRAR
   continua só no aplicativo (precisa do GPS do celular). Conferido com a API local de demonstração.
+  Na mesma leva (o Alisson: "coloca o tratorzinho no web também, para diferenciar"), as máquinas do `MapaBase` da web
+  ficaram como no app: círculo na cor do estado (16/14/8 px, auréola em quem trabalha) com o desenho do tipo por cima
+  (`mapa-motor/imagens/maquina-*.png`, CÓPIA dos PNG do app; mudou lá, mude aqui). `MaquinasGeo.tipo` escolhe o desenho.
 
 ## Referências
 
