@@ -22,12 +22,15 @@ export function RegistrosScreen() {
   const { registros, carregando, erro, atualizar } = useRegistros();
   const { apagar, apagando } = useApagarRegistro();
   const [categoria, setCategoria] = useState<CategoriaDoRegistro | "todas">("todas");
+  const [pessoa, setPessoa] = useState<string>("todas");
   const [busca, setBusca] = useState("");
   const [apagandoQual, setApagandoQual] = useState<RegistroDeCampo | null>(null);
   const [falha, setFalha] = useState<string | null>(null);
 
+  // Quem da fazenda já registrou algo, em ordem alfabética.
+  const pessoas = [...new Set(registros.map((r) => r.autorNome))].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const termo = semAcento(busca.trim());
-  const visiveis = registros.filter((r) => (categoria === "todas" || tipoDoRegistro(r) === categoria) && (!termo || semAcento(`${r.texto} ${r.autorNome} ${r.talhaoNome ?? ""}`).includes(termo)));
+  const visiveis = registros.filter((r) => (categoria === "todas" || tipoDoRegistro(r) === categoria) && (pessoa === "todas" || r.autorNome === pessoa) && (!termo || semAcento(`${r.texto} ${r.autorNome} ${r.talhaoNome ?? ""}`).includes(termo)));
 
   return (
     <section className="tela tela--estreita">
@@ -43,6 +46,17 @@ export function RegistrosScreen() {
                 </option>
               ))}
             </select>
+            {pessoas.length > 1 ? (
+              <select aria-label="Quem registrou" value={pessoa} onChange={(e) => setPessoa(e.target.value)}>
+                <option value="todas">Todas as pessoas</option>
+                {pessoas.map((nome) => (
+                  <option key={nome} value={nome}>
+                    {nome}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {visiveis.length !== registros.length ? <span className="filtros__conta">{visiveis.length} de {registros.length}</span> : null}
           </div>
         ) : null}
       </Cabecalho>
