@@ -6,7 +6,12 @@ import { intervaloDeAtualizacao } from '@/shared/lib/canalAoVivo';
 import { maquinasApi } from '../api/maquinasApi';
 import { maquinasKeys } from '../maquinas.keys';
 
-export type PontosDasMaquinas = GeoJSON.FeatureCollection<GeoJSON.Point, { id: string; status: Maquina['status'] }>;
+export type PontosDasMaquinas = GeoJSON.FeatureCollection<GeoJSON.Point, { id: string; status: Maquina['status']; desenho: string }>;
+
+/** Qual desenho do mapa: o tipo da máquina, e o trator com plantadeira quando o implemento dela é de plantio. */
+function desenhoDa(m: Maquina): string {
+  return m.tipo === 'trator' && m.operacaoDoImplemento === 'plantio' ? 'trator-plantadeira' : m.tipo;
+}
 
 const VAZIO: PontosDasMaquinas = { type: 'FeatureCollection', features: [] };
 
@@ -16,7 +21,7 @@ function paraPontos(maquinas: Maquina[]): PontosDasMaquinas {
     type: 'FeatureCollection',
     features: maquinas.flatMap((m) =>
       m.posicao
-        ? [{ type: 'Feature' as const, id: m.id, properties: { id: m.id, status: m.status, tipo: m.tipo }, geometry: { type: 'Point' as const, coordinates: [m.posicao.lng, m.posicao.lat] } }]
+        ? [{ type: 'Feature' as const, id: m.id, properties: { id: m.id, status: m.status, desenho: desenhoDa(m) }, geometry: { type: 'Point' as const, coordinates: [m.posicao.lng, m.posicao.lat] } }]
         : [],
     ),
   };

@@ -4,6 +4,7 @@ import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibr
 import desenhoColheitadeira from "./imagens/maquina-colheitadeira.png";
 import desenhoPulverizador from "./imagens/maquina-pulverizador.png";
 import desenhoTrator from "./imagens/maquina-trator.png";
+import desenhoTratorPlantadeira from "./imagens/maquina-trator-plantadeira.png";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { memo, useEffect, useRef } from "react";
 
@@ -25,11 +26,11 @@ export type AreaFeitaGeo = FeatureCollection<MultiPolygon, { operacao: string; /
 export type Rotulo = { id: string; texto: string; centro: [number, number] };
 /** Para onde a câmera vai agora. Objeto novo = vai de novo. */
 export type Foco = { centro: [number, number]; zoom: number } | { limites: Limites };
-/** `tipo` (trator, colheitadeira, pulverizador) escolhe o desenho por cima do círculo, como no aplicativo. */
-export type MaquinasGeo = FeatureCollection<Point, { id: string; nome: string; status: string; tipo?: string }>;
-/** Os mesmos desenhos das máquinas do mapa do aplicativo (PNG de 96 px, branco sobre transparente). */
-const DESENHOS_DAS_MAQUINAS: Record<string, string> = { "maquina-trator": desenhoTrator, "maquina-colheitadeira": desenhoColheitadeira, "maquina-pulverizador": desenhoPulverizador };
-const TIPOS_COM_DESENHO = ["trator", "colheitadeira", "pulverizador"];
+/** `desenho` (trator, trator-plantadeira, colheitadeira, pulverizador) escolhe o desenho da máquina, como no aplicativo. */
+export type MaquinasGeo = FeatureCollection<Point, { id: string; nome: string; status: string; desenho?: string }>;
+/** Os mesmos desenhos das máquinas do mapa do aplicativo (PNG de 128 px, coloridos, vistos de cima). Mudou lá, mude aqui. */
+const DESENHOS_DAS_MAQUINAS: Record<string, string> = { "maquina-trator": desenhoTrator, "maquina-trator-plantadeira": desenhoTratorPlantadeira, "maquina-colheitadeira": desenhoColheitadeira, "maquina-pulverizador": desenhoPulverizador };
+const DESENHOS = ["trator", "trator-plantadeira", "colheitadeira", "pulverizador"];
 /** Registros de campo: um ponto por registro, todos na mesma cor (como no aplicativo): "alguém anotou algo aqui". */
 export type RegistrosGeo = FeatureCollection<Point, { id: string; categoria: string }>;
 
@@ -52,12 +53,20 @@ const CORES = { contorno: "#E040FB", selecionado: "#F4C430", /** O talhão clica
 const COR_DA_OPERACAO: maplibregl.ExpressionSpecification = ["match", ["get", "feita"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.contorno];
 /** Trabalhando desenhada por último (fica por cima), sem sinal por baixo. */
 const ORDEM_DAS_MAQUINAS: maplibregl.ExpressionSpecification = ["match", ["get", "status"], "trabalhando", 3, "parada", 2, 1];
-/** Desenho só nos tipos conhecidos; sem sinal (ponto pequeno) só leva desenho se for a selecionada. */
-const filtroDoDesenho = (selecionadaId: string | null): maplibregl.FilterSpecification => [
-  "all",
-  ["in", ["get", "tipo"], ["literal", TIPOS_COM_DESENHO]],
-  ["any", ["!=", ["get", "status"], "sem-sinal"], ["==", ["get", "id"], selecionadaId ?? ""]],
-];
+/** Desenho desconhecido aparece como trator. */
+const DESENHO_DA_MAQUINA: maplibregl.ExpressionSpecification = ["case", ["in", ["get", "desenho"], ["literal", DESENHOS]], ["concat", "maquina-", ["get", "desenho"]], "maquina-trator"];
+/** Cada estado do backend com a sua cor, no pontinho preso ao canto do desenho. */
+const COR_DO_ESTADO: maplibregl.ExpressionSpecification = ["match", ["get", "status"], "trabalhando", CORES.trabalhando, "parada", CORES.parada, CORES.semSinal];
+const tamanhoDoDesenho = (selecionadaId: string | null): maplibregl.ExpressionSpecification => ["case", ["==", ["get", "id"], selecionadaId ?? ""], 0.36, ["match", ["get", "status"], "trabalhando", 0.34, "parada", 0.3, 0.24]];
+/** O anel em volta da máquina: transparente (só para o clique e o ponteiro) e amarelo na selecionada. */
+const anelDaMaquina = (selecionadaId: string | null) => {
+  const marcada: maplibregl.ExpressionSpecification = ["==", ["get", "id"], selecionadaId ?? ""];
+  return {
+    "circle-radius": ["case", marcada, 24, 16] as maplibregl.ExpressionSpecification,
+    "circle-opacity": ["case", marcada, 0.35, 0] as maplibregl.ExpressionSpecification,
+    "circle-stroke-opacity": ["case", marcada, 1, 0] as maplibregl.ExpressionSpecification,
+  };
+};
 /** A mesma cor dos registros de campo no mapa do aplicativo. */
 const COR_DO_REGISTRO = "#FF5A4F";
 const COR_DA_AREA: maplibregl.ExpressionSpecification = ["match", ["get", "operacao"], "plantio", CORES.plantio, "pulverizacao", CORES.pulverizacao, "colheita", CORES.colheita, CORES.selecionado];
@@ -114,7 +123,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
     m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "top-right");
     m.on("load", () => {
       const d = dados.current;
-      // Os desenhos das máquinas (o mapa redesenha quando cada um chega); se um não carregar, a máquina fica só com o círculo.
+      // Os desenhos das máquinas (o mapa redesenha quando cada um chega); se um não carregar, a máquina fica só com o pontinho do estado.
       for (const [nome, endereco] of Object.entries(DESENHOS_DAS_MAQUINAS)) {
         const imagem = new Image();
         imagem.onload = () => {
@@ -137,33 +146,35 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.addLayer({ id: "rastros-borda", type: "line", source: "rastros", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "rgba(12,20,16,0.8)", "line-width": 5 } });
       m.addLayer({ id: "rastros", type: "line", source: "rastros", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": CORES.rastro, "line-width": 2.5 } });
       m.addLayer({ id: "paradas", type: "circle", source: "paradas", minzoom: 13, paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 16, 5], "circle-color": CORES.parada, "circle-stroke-color": "rgba(12,20,16,0.8)", "circle-stroke-width": 1.5 } });
-      // Máquinas como no aplicativo: círculo na cor do estado (trabalhando = maior, com auréola; sem sinal = ponto
-      // pequeno e apagado) e o desenho do tipo por cima. Assim não se confundem com os pontos dos registros de campo.
+      // Máquinas como no aplicativo: o desenho da máquina (colorido, visto de cima) e um pontinho na cor do estado preso
+      // ao canto; quem trabalha ganha a auréola. Sem sinal fica menor e apagada.
       m.addLayer({ id: "maquinas-aureola", type: "circle", source: "maquinas", filter: ["==", ["get", "status"], "trabalhando"], paint: { "circle-radius": 24, "circle-color": CORES.folhaClara, "circle-opacity": 0.4, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.9 } });
+      const anel = anelDaMaquina(d.maquinaSelecionadaId);
       m.addLayer({
         id: "maquinas",
         type: "circle",
         source: "maquinas",
-        layout: { "circle-sort-key": ORDEM_DAS_MAQUINAS },
-        paint: {
-          "circle-radius": ["case", ["==", ["get", "id"], d.maquinaSelecionadaId ?? ""], 18, ["match", ["get", "status"], "trabalhando", 16, "parada", 14, 8]],
-          "circle-color": ["match", ["get", "status"], "trabalhando", CORES.trabalhando, "parada", CORES.parada, CORES.semSinal],
-          "circle-stroke-color": ["case", ["==", ["get", "id"], d.maquinaSelecionadaId ?? ""], CORES.selecionado, "#FFFFFF"],
-          "circle-stroke-width": ["case", ["==", ["get", "id"], d.maquinaSelecionadaId ?? ""], 4, ["match", ["get", "status"], "trabalhando", 3, "parada", 2.5, 1.5]],
-        },
+        paint: { "circle-radius": anel["circle-radius"], "circle-color": "#FFFFFF", "circle-opacity": anel["circle-opacity"], "circle-stroke-color": CORES.selecionado, "circle-stroke-width": 3, "circle-stroke-opacity": anel["circle-stroke-opacity"] },
       });
       m.addLayer({
         id: "maquinas-tipo",
         type: "symbol",
         source: "maquinas",
-        filter: filtroDoDesenho(d.maquinaSelecionadaId),
         layout: {
           "symbol-sort-key": ORDEM_DAS_MAQUINAS,
-          "icon-image": ["concat", "maquina-", ["get", "tipo"]],
-          "icon-size": ["match", ["get", "status"], "trabalhando", 0.28, 0.25],
+          "icon-image": DESENHO_DA_MAQUINA,
+          "icon-size": tamanhoDoDesenho(d.maquinaSelecionadaId),
           "icon-allow-overlap": true,
           "icon-ignore-placement": true,
         },
+        paint: { "icon-opacity": ["match", ["get", "status"], "sem-sinal", 0.6, 1] },
+      });
+      m.addLayer({
+        id: "maquinas-estado",
+        type: "circle",
+        source: "maquinas",
+        layout: { "circle-sort-key": ORDEM_DAS_MAQUINAS },
+        paint: { "circle-radius": ["match", ["get", "status"], "sem-sinal", 4.5, 6], "circle-color": COR_DO_ESTADO, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2, "circle-translate": [12, 12] },
       });
       // Registros de campo por cima de tudo, com borda branca (o selecionado, maior e com a borda amarela).
       m.addLayer({
@@ -246,11 +257,8 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
   useEffect(() => {
     const m = mapa.current;
     if (!m || !pronto.current) return;
-    const marcada: maplibregl.ExpressionSpecification = ["==", ["get", "id"], maquinaSelecionadaId ?? ""];
-    m.setPaintProperty("maquinas", "circle-radius", ["case", marcada, 18, ["match", ["get", "status"], "trabalhando", 16, "parada", 14, 8]]);
-    m.setPaintProperty("maquinas", "circle-stroke-color", ["case", marcada, CORES.selecionado, "#FFFFFF"]);
-    m.setPaintProperty("maquinas", "circle-stroke-width", ["case", marcada, 4, ["match", ["get", "status"], "trabalhando", 3, "parada", 2.5, 1.5]]);
-    m.setFilter("maquinas-tipo", filtroDoDesenho(maquinaSelecionadaId));
+    for (const [nome, valor] of Object.entries(anelDaMaquina(maquinaSelecionadaId))) m.setPaintProperty("maquinas", nome, valor);
+    m.setLayoutProperty("maquinas-tipo", "icon-size", tamanhoDoDesenho(maquinaSelecionadaId));
   }, [maquinaSelecionadaId]);
 
   // Nomes dos talhões: elementos da página presos ao mapa. Só aparecem os que cabem sem um cobrir o outro (os
