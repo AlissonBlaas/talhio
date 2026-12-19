@@ -26,10 +26,10 @@ type Props = {
 
 /** Desenhos próprios do Talhio, coloridos, vistos de cima (128 px). Carregados uma vez só. */
 const IMAGENS = {
-  'maquina-trator': require('../imagens/maquina-trator.png'),
-  'maquina-trator-plantadeira': require('../imagens/maquina-trator-plantadeira.png'),
-  'maquina-colheitadeira': require('../imagens/maquina-colheitadeira.png'),
-  'maquina-pulverizador': require('../imagens/maquina-pulverizador.png'),
+  'desenho-trator': require('../imagens/maquina-trator.png'),
+  'desenho-trator-plantadeira': require('../imagens/maquina-trator-plantadeira.png'),
+  'desenho-colheitadeira': require('../imagens/maquina-colheitadeira.png'),
+  'desenho-pulverizador': require('../imagens/maquina-pulverizador.png'),
   // Selo com a quantidade, pendurado embaixo do marcador de máquinas empilhadas (o estilo do mapa não tem letras: o número é desenho).
   'grupo-2': require('../imagens/grupo-2.png'),
   'grupo-3': require('../imagens/grupo-3.png'),
@@ -153,7 +153,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         filter={SOLTA}
         layout={{
           'symbol-sort-key': ORDEM,
-          'icon-image': ['case', ['in', ['get', 'desenho'], ['literal', DESENHOS]], ['concat', 'maquina-', ['get', 'desenho']], 'maquina-trator'],
+          'icon-image': ['case', ['in', ['get', 'desenho'], ['literal', DESENHOS]], ['concat', 'desenho-', ['get', 'desenho']], 'desenho-trator'],
           // Trabalhando é a maior; sem sinal fica menor e apagada (cresce só se for a selecionada).
           'icon-size': ['case', ativa, 0.36, ['match', STATUS, 'trabalhando', 0.34, 'parada', 0.3, 0.24]],
           'icon-allow-overlap': true,
@@ -190,7 +190,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         id="maquinas-grupo-tipo"
         source="maquinas"
         filter={EH_GRUPO}
-        layout={{ 'icon-image': 'maquina-trator', 'icon-size': 0.28, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
+        layout={{ 'icon-image': 'desenho-trator', 'icon-size': 0.28, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
       />
       {/* O estado mais importante do grupo, no mesmo canto que o pontinho de uma máquina só. */}
       <Layer
