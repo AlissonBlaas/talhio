@@ -17,6 +17,7 @@ const TELAS: { para: string; rotulo: string; icone: NomeIcone; soAdmin?: boolean
   { para: "/talhoes", rotulo: "Talhões", icone: "expandir" },
   { para: "/relatorios", rotulo: "Relatórios", icone: "grafico" },
   { para: "/escala", rotulo: "Escala", icone: "calendario" },
+  { para: "/gestao", rotulo: "Gestão da safra", icone: "historico" },
 ];
 const CONTA: typeof TELAS = [
   { para: "/notificacoes", rotulo: "Notificações", icone: "sino" },

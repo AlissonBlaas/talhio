@@ -2091,6 +2091,468 @@ input[type="date"] {
   }
 }
 
+/* Links da política de privacidade e dos termos (tela de entrar e Config). */
+.links-legais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.links-legais a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Gestão da safra (18/12): custos, caderno do talhão, estoque e formulários. */
+.rotulo {
+  font: 600 0.8rem var(--titulo);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tinta-suave);
+}
+.gestao__topo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 18px;
+}
+.gestao__lado {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+.gestao__caderno {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.gestao__custo {
+  position: sticky;
+  top: 110px;
+}
+@media (max-width: 900px) {
+  .gestao__topo,
+  .gestao__caderno {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gestao__custo {
+    position: static;
+  }
+}
+.custos {
+  display: grid;
+  gap: 10px;
+}
+.custos__barra {
+  display: flex;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  gap: 2px;
+}
+.custos__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.custos__lista li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+}
+.custos__ponto {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.tabela__linha--elo {
+  cursor: pointer;
+}
+.tabela__nome a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+.linha-do-tempo {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.manejo {
+  position: relative;
+  padding: 0 0 16px 34px;
+}
+/* O fio liga uma bolinha à seguinte: cheio no que foi feito, tracejado no que falta. */
+.manejo::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 22px;
+  bottom: 0;
+  border-left: 3px solid var(--cor);
+}
+.manejo--planejado::before,
+.manejo--em-andamento::before {
+  border-left-style: dashed;
+}
+.manejo:last-child::before {
+  display: none;
+}
+.manejo__bolinha {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 3px solid var(--cor);
+  background: var(--cor);
+  box-sizing: border-box;
+}
+.manejo--planejado .manejo__bolinha {
+  background: var(--algodao);
+}
+.manejo--em-andamento .manejo__bolinha {
+  background: var(--milho);
+}
+.manejo--planejado .manejo__cartao {
+  border-style: dashed;
+  background: transparent;
+}
+.manejo__cartao {
+  gap: 6px;
+  padding: 16px 18px;
+}
+.manejo__cabeca {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.manejo__titulo {
+  margin: 0;
+  font-weight: 700;
+}
+.manejo__insumos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.manejo__insumos li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.manejo__andamento {
+  display: grid;
+  gap: 4px;
+}
+.manejo__andamento p,
+.manejo__cartao p {
+  margin: 0;
+}
+.manejo__destaque {
+  font: 700 1.05rem var(--titulo);
+}
+.manejo__observacao {
+  font-style: italic;
+}
+.manejo__pe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+.insumo {
+  align-content: start;
+}
+.insumo p {
+  margin: 0;
+}
+.insumo--falta {
+  border-color: var(--alerta);
+  background: var(--alerta-fundo);
+}
+.insumo__topo {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.insumo__saldo {
+  display: grid;
+  text-align: right;
+}
+.insumo__saldo strong {
+  font: 700 1.2rem var(--titulo);
+}
+.insumo__alerta {
+  color: var(--alerta);
+  font-weight: 700;
+}
+.insumo__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.formulario {
+  max-width: 860px;
+  gap: 18px;
+}
+.formulario p {
+  margin: 0;
+}
+.campo input[type="text"],
+.campo textarea,
+.insumo-do-manejo input[type="text"] {
+  font: inherit;
+  font-weight: 400;
+  color: var(--tinta);
+}
+.campo textarea {
+  padding: 12px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--borda);
+  background: var(--papel);
+  resize: vertical;
+}
+.segmentos--claro {
+  flex-wrap: wrap;
+  border-radius: 24px;
+}
+.segmentos--claro .segmento:disabled:not(.segmento--ativo) {
+  opacity: 0.4;
+  cursor: default;
+}
+.insumos-do-manejo {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.insumos-do-manejo legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.insumo-do-manejo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--borda);
+  border-radius: 18px;
+  font-weight: 400;
+}
+.insumo-do-manejo--marcado {
+  border-color: var(--folha);
+  background: var(--broto);
+}
+.insumo-do-manejo label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.insumo-do-manejo label .apoio {
+  margin-left: auto;
+}
+.insumo-do-manejo input[type="text"] {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--borda);
+  background: var(--papel);
+}
+.tela__topo > .segmentos {
+  justify-self: start;
+}
+
+/* Gestão da safra: páginas da lista de talhões. */
+.paginas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* Tela de importação depois de conectar a John Deere (tela cheia, fora da casca). */
+.importando {
+  min-height: 100vh;
+  background: var(--mata);
+  color: var(--algodao);
+  display: grid;
+  place-items: center;
+  padding: 48px 20px;
+}
+.importando__centro {
+  width: min(460px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.importando h1 {
+  font-family: var(--titulo);
+  font-size: 2rem;
+  margin: 18px 0 0;
+  color: var(--algodao);
+}
+.importando__apoio {
+  margin: 0;
+  color: var(--suave-sobre-escuro);
+  line-height: 1.5;
+}
+.importando__lista {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+}
+.importando__linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  color: var(--suave-sobre-escuro);
+  font-weight: 500;
+}
+.importando__linha--pronta {
+  color: var(--algodao);
+}
+.importando__marca {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid rgba(231, 179, 31, 0.45);
+  color: var(--milho);
+}
+.importando__marca--pronta {
+  background: var(--milho);
+  border-color: var(--milho);
+  color: var(--mata);
+}
+.importando__girando {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(231, 179, 31, 0.3);
+  border-top-color: var(--milho);
+  animation: importando-gira 0.9s linear infinite;
+}
+.importando__girando--grande {
+  width: 36px;
+  height: 36px;
+  border-width: 3px;
+}
+.importando__nota {
+  margin: 6px 0 0;
+  font-style: italic;
+  font-size: 0.85rem;
+  color: var(--suave-sobre-escuro);
+  opacity: 0.85;
+  text-align: left;
+}
+.importando__seguir {
+  margin-top: 20px;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: 2px solid var(--milho);
+  background: none;
+  color: var(--milho);
+  font-family: var(--titulo);
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.trator-andando {
+  --largura: 260px;
+  --trator: 56px;
+  position: relative;
+  width: var(--largura);
+  height: calc(var(--trator) + 44px);
+  display: flex;
+  flex-direction: column;
+}
+.trator-andando__antiga {
+  height: 4px;
+  border-radius: 2px;
+  margin-bottom: 12px;
+  background: #9cc46a;
+  opacity: 0.35;
+}
+.trator-andando__falta,
+.trator-andando__feito {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  border-radius: 2px;
+}
+.trator-andando__falta {
+  width: 100%;
+  opacity: 0.55;
+  background: repeating-linear-gradient(90deg, var(--suave-sobre-escuro) 0 8px, transparent 8px 16px);
+}
+.trator-andando__feito {
+  background: var(--milho);
+  animation: trator-feito 3.6s ease-in-out infinite;
+}
+.trator-andando__trator {
+  position: absolute;
+  left: 0;
+  bottom: -6px;
+  color: var(--milho);
+  animation: trator-anda 3.6s ease-in-out infinite;
+}
+.trator-andando__trator .icone {
+  animation: trator-balanca 0.36s ease-in-out infinite;
+}
+@keyframes trator-anda {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(var(--largura) - var(--trator))); }
+}
+@keyframes trator-feito {
+  from { width: calc(var(--trator) / 2); }
+  to { width: calc(var(--largura) - var(--trator) / 2); }
+}
+@keyframes trator-balanca {
+  50% { transform: translateY(-1.5px); }
+}
+@keyframes importando-gira {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trator-andando__trator,
+  .trator-andando__trator .icone,
+  .trator-andando__feito,
+  .importando__girando {
+    animation: none;
+  }
+  .trator-andando__trator {
+    transform: translateX(calc((var(--largura) - var(--trator)) / 2));
+  }
+  .trator-andando__feito {
+    width: 50%;
+  }
+}
+
 /* Registros de campo */
 .lista-de-registros {
   display: grid;

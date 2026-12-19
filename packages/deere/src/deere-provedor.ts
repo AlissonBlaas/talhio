@@ -37,6 +37,7 @@ import {
   type PontoDeere,
 } from './deere-mapeadores';
 import type { FazendaImportada } from './gen4';
+import { manejoDaOperacao, MEDICAO_DO_MANEJO, tipoDoManejo, type ManejoDaOperacao, type MedicaoDoManejoDeere, type OperacaoComProdutosDeere } from './manejos';
 import type { ProvedorMaquinas } from './provedor-maquinas';
 import type {
   AtividadeDiariaExterna,
@@ -921,6 +922,9 @@ function ate<T>(promessa: Promise<T>, ms: number, padrao: T): Promise<T> {
   });
   return Promise.race([promessa.catch(() => padrao), prazo]).finally(() => clearTimeout(relogio));
 }
+
+/** Teto de medições de manejo lidas por rodada (a primeira leitura de uma safra inteira se divide em várias). */
+const MEDICOES_POR_RODADA = 150;
 
 async function emLotes<T, R>(itens: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
   const saida: R[] = [];
@@ -3478,6 +3482,54 @@ export class DeereProvedor implements ProvedorMaquinas {
       });
     this.cacheAreas.set(op.id, area);
     return area;
+  }
+
+  /**
+   * Manejos do caderno de campo lidos das operações de campo (plantio, aplicação, colheita, preparo) que começaram a
+   * partir de `desde` (AAAA-MM-DD). Usa as MESMAS listas de operações por talhão que o resto do provedor já lê e guarda
+   * (nenhuma lista nova); a única chamada a mais é UMA medição por operação nova ou mudada (`modifiedTime` diferente do
+   * que está em `jaLidos`), no máximo `MEDICOES_POR_RODADA` por vez: o que sobra fica para a próxima rodada. Operação
+   * cuja medição falhou (fora 404) não volta, para ser tentada de novo. `existentes` são todas as operações do período
+   * que a John Deere ainda tem: quem guarda apaga as outras (operação apagada ou juntada lá).
+   */
+  async manejosDasOperacoes(orgId: string, desde: string, jaLidos: Map<string, string | null>): Promise<{ manejos: ManejoDaOperacao[]; existentes: string[]; medicoesLidas: number; falhas: number; faltam: number }> {
+    const inicio = inicioDoDia(desde);
+    const doPeriodo = (await this.operacoesDaFazenda(orgId))
+      .map(({ op, talhaoId }) => ({ op: op as unknown as OperacaoComProdutosDeere, talhaoId }))
+      .filter(({ op }) => {
+        const ini = Date.parse(op.startDate ?? '');
+        return Number.isFinite(ini) && ini >= inicio && tipoDoManejo(op) !== null;
+      });
+    const novas = doPeriodo.filter(({ op }) => !jaLidos.has(op.id) || jaLidos.get(op.id) !== (op.modifiedTime ?? null));
+    const agora = novas.slice(0, MEDICOES_POR_RODADA);
+    let medicoesLidas = 0;
+    let falhas = 0;
+    const lidos = await emLotes(agora, async ({ op, talhaoId }) => {
+      const nome = MEDICAO_DO_MANEJO[tipoDoManejo(op)!];
+      let medicao: MedicaoDoManejoDeere | null = null;
+      if (nome) {
+        try {
+          medicoesLidas++;
+          // Métrico sempre (a fazenda pode estar em acres); colheita em massa (sacas saem de kg, não de bushels).
+          const cabecalhos: Record<string, string> = { 'Accept-UOM-System': 'METRIC', ...(nome.startsWith('Harvest') ? { 'Accept-Yield-Preference': 'MASS' } : {}) };
+          medicao = await this.cliente.obter<MedicaoDoManejoDeere>(orgId, `/fieldOperations/${encodeURIComponent(op.id)}/measurementTypes/${nome}`, cabecalhos);
+        } catch (erro) {
+          if (!(erro instanceof DeereErro && erro.status === 404)) {
+            falhas++;
+            this.config.registrar?.(`[Deere] manejo da operação ${op.id}: medição ${nome} falhou (${erro instanceof Error ? erro.message : String(erro)}); tenta na próxima rodada`);
+            return null;
+          }
+        }
+      }
+      return manejoDaOperacao(op, talhaoId, medicao);
+    });
+    return {
+      manejos: lidos.filter((m): m is ManejoDaOperacao => m !== null),
+      existentes: doPeriodo.map(({ op }) => op.id),
+      medicoesLidas,
+      falhas,
+      faltam: Math.max(0, novas.length - agora.length),
+    };
   }
 
   private pendente(api: string): Promise<never> {

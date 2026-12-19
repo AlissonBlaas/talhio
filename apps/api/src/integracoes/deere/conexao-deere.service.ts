@@ -71,7 +71,7 @@ export class ConexaoDeereService {
   }
 
   /** Endereço de login da Deere. O `state` assinado liga a volta do navegador a esta fazenda. */
-  async iniciar(orgId: string, agora = Date.now()): Promise<InicioDaConexao> {
+  async iniciar(orgId: string, agora = Date.now(), destino: 'app' | 'web' = 'app'): Promise<InicioDaConexao> {
     this.recusarDemonstracao(orgId);
     const d = this.deere;
     const { authorization_endpoint } = await this.descobrir();
@@ -81,7 +81,7 @@ export class ConexaoDeereService {
       client_id: d.clientId,
       redirect_uri: d.redirectUri,
       scope: d.escopos,
-      state: this.assinarEstado(orgId, agora),
+      state: this.assinarEstado(orgId, agora, destino),
     }).toString();
     return { url: url.toString() };
   }
@@ -93,7 +93,11 @@ export class ConexaoDeereService {
    * mandou o link.
    */
   voltaDoNavegador(entrada: { code?: string; state?: string; error?: string }): string {
-    const para = (campos: Record<string, string>) => `${this.deere.appRetorno}?${new URLSearchParams(campos)}`;
+    // Para onde voltar vem do `state` ASSINADO (o painel web ou o app), nunca de um parâmetro solto: os dois destinos são
+    // fixos na configuração, então ninguém usa esta rota aberta para mandar o navegador a outro endereço.
+    const web = !!this.deere.webRetorno && !!entrada.state && this.destinoDoEstado(entrada.state) === 'web';
+    const base = web ? this.deere.webRetorno! : this.deere.appRetorno;
+    const para = (campos: Record<string, string>) => `${base}?${new URLSearchParams(campos)}`;
     if (entrada.error) return para({ erro: entrada.error === 'access_denied' ? 'negado' : 'falhou' });
     if (!entrada.code || !entrada.state || entrada.code.length > 4000 || entrada.state.length > 1000) return para({ erro: 'sessao-invalida' });
     return para({ codigo: entrada.code, estado: entrada.state });
@@ -518,9 +522,24 @@ export class ConexaoDeereService {
   }
 
   // O state vai e volta pelo navegador: assinado, com validade e um sorteio, para ninguém forjar ou reaproveitar.
-  private assinarEstado(orgId: string, agora: number): string {
-    const corpo = Buffer.from(JSON.stringify({ o: orgId, e: agora + VALIDADE_DO_ESTADO_MS, n: randomBytes(8).toString('hex') })).toString('base64url');
+  private assinarEstado(orgId: string, agora: number, destino: 'app' | 'web' = 'app'): string {
+    const dados = { o: orgId, e: agora + VALIDADE_DO_ESTADO_MS, n: randomBytes(8).toString('hex'), ...(destino === 'web' ? { d: 'web' } : {}) };
+    const corpo = Buffer.from(JSON.stringify(dados)).toString('base64url');
     return `${corpo}.${this.assinatura(corpo)}`;
+  }
+
+  /** Destino gravado no `state` (só se a assinatura confere; a validade não importa para escolher a volta). */
+  private destinoDoEstado(estado: string): 'app' | 'web' {
+    const [corpo, assinatura] = estado.split('.');
+    if (!corpo || !assinatura) return 'app';
+    const esperada = Buffer.from(this.assinatura(corpo));
+    const recebida = Buffer.from(assinatura);
+    if (esperada.length !== recebida.length || !timingSafeEqual(esperada, recebida)) return 'app';
+    try {
+      return (JSON.parse(Buffer.from(corpo, 'base64url').toString('utf8')) as { d?: string }).d === 'web' ? 'web' : 'app';
+    } catch {
+      return 'app';
+    }
   }
 
   private lerEstado(estado: string, agora: number): string | null {

@@ -305,9 +305,9 @@ a {
   inset: 0;
 }
 
-/* Sem vídeo: fileiras de plantio deslizando devagar. */
+/* Sem vídeo: fileiras de plantio deslizando devagar, em tons claros (a marca e a frase da abertura são escuras). */
 .fundo-linhas {
-  background: repeating-linear-gradient(100deg, var(--mata) 0 26px, var(--mata-2) 26px 52px);
+  background: repeating-linear-gradient(100deg, var(--algodao) 0 26px, var(--broto) 26px 52px);
   background-size: 200% 100%;
   animation: fileiras 40s linear infinite;
 }
@@ -1304,6 +1304,12 @@ h1 {
   color: #fff;
 }
 
+.rodape-email {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
 .rodape-email a {
   color: #fff;
   font-weight: 700;
@@ -1329,6 +1335,78 @@ h1 {
   gap: 16px;
   width: min(640px, 100% - 40px);
   margin: 20vh auto;
+}
+
+/* ---------- Páginas legais (privacidade e termos): texto em papel, fácil de ler ---------- */
+.legal-topo {
+  padding: 18px 0;
+  color: var(--mata);
+}
+
+.legal-topo-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.legal-voltar {
+  padding: 10px 18px;
+  border: 2px solid var(--mata);
+  border-radius: 999px;
+  color: var(--mata);
+  font: 600 0.95rem/1 var(--titulo);
+  text-decoration: none;
+}
+
+.legal {
+  padding-block: clamp(12px, 3vw, 40px) 0;
+}
+
+.legal-papel {
+  max-width: 46rem;
+  margin-inline: auto;
+  padding: clamp(24px, 5vw, 56px);
+  border-radius: var(--raio);
+  background: var(--papel);
+  box-shadow: var(--sombra);
+}
+
+.legal-papel h1 {
+  font: 700 clamp(2rem, 5vw, 2.8rem) / 1.1 var(--titulo);
+  letter-spacing: -0.02em;
+  color: var(--mata);
+}
+
+.legal-papel h2 {
+  margin-top: 2.2em;
+  font: 700 1.3rem/1.25 var(--titulo);
+  color: var(--mata);
+}
+
+.legal-papel p,
+.legal-papel ul {
+  margin-top: 0.9em;
+}
+
+.legal-papel ul {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.legal-papel li + li {
+  margin-top: 0.5em;
+}
+
+.legal-papel a {
+  color: var(--folha);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.legal-data {
+  color: var(--tinta-suave);
+  font-size: 0.95rem;
 }
 
 /* O aplicativo: a captura da tela Início dentro da moldura do celular. */

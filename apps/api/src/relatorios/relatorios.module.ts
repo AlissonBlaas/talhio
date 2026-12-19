@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AjustesModule } from '../ajustes/ajustes.module.js';
+import { GestaoModule } from '../gestao/gestao.module.js';
 import { MaquinasModule } from '../maquinas/maquinas.module.js';
 import { EscalaRepository } from '../escala/escala.repository.js';
 import { PlanosRepository } from '../planos/planos.repository.js';
@@ -11,5 +12,5 @@ import { RelatoriosController } from './relatorios.controller.js';
 import { RelatoriosService } from './relatorios.service.js';
 import { ResumoSemanalService } from './resumo-semanal.service.js';
 
-@Module({ imports: [MaquinasModule, WhatsappModule, AjustesModule], controllers: [RelatoriosController, FechamentoDeDieselController], providers: [RelatoriosService, RelatoriosEnvioService, ResumoSemanalService, FechamentoDeDieselService, PlanosRepository, EscalaRepository], exports: [RelatoriosService, RelatoriosEnvioService] })
+@Module({ imports: [MaquinasModule, WhatsappModule, AjustesModule, GestaoModule], controllers: [RelatoriosController, FechamentoDeDieselController], providers: [RelatoriosService, RelatoriosEnvioService, ResumoSemanalService, FechamentoDeDieselService, PlanosRepository, EscalaRepository], exports: [RelatoriosService, RelatoriosEnvioService] })
 export class RelatoriosModule {}

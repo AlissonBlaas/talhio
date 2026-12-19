@@ -26,6 +26,13 @@ export type ConexaoDeere = z.infer<typeof ConexaoDeereSchema>;
 export const InicioDaConexaoSchema = z.object({ url: z.string().url() });
 export type InicioDaConexao = z.infer<typeof InicioDaConexaoSchema>;
 
+/**
+ * Quem começa a conexão: o aplicativo (volta por `talhio://deere`) ou o painel web (volta para a página do painel que
+ * conclui). Vai dentro do `state` assinado, então a volta do navegador não escolhe destino nenhum por conta própria.
+ */
+export const IniciarConexaoSchema = z.object({ destino: z.enum(['app', 'web']).default('app') });
+export type IniciarConexao = z.infer<typeof IniciarConexaoSchema>;
+
 /** O que o navegador trouxe de volta da John Deere, entregue pelo app (logado) para concluir a conexão. */
 export const ConcluirConexaoSchema = z.object({ codigo: z.string().min(1).max(4000), estado: z.string().min(1).max(1000) });
 export type ConcluirConexao = z.infer<typeof ConcluirConexaoSchema>;

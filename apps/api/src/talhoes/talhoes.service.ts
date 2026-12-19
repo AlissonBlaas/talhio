@@ -103,6 +103,18 @@ export class TalhoesService {
     return dado;
   }
   /**
+   * Chão coberto por máquina, talhão e dia entre dois dias, só o que tem largura (rastro não vira hectare), com o id do
+   * talhão NO TALHIO (a cobertura é guardada com o id do provedor, que no talhão com cópia na John Deere é o de lá).
+   * Usado pela gestão da safra para medir a área feita de cada plano em cada talhão.
+   */
+  async coberturaPorDia(orgId: string, de: string, ate: string): Promise<Awaited<ReturnType<NonNullable<ProvedorMaquinas['coberturaNoPeriodo']>>>> {
+    if (!this.provedor.coberturaNoPeriodo) return [];
+    const [copias, dias] = await Promise.all([this.repositorio.naDeere(orgId), this.provedor.coberturaNoPeriodo(orgId, de, ate)]);
+    const doTalhio = new Map([...copias].map(([talhio, deere]) => [deere, talhio]));
+    return dias.filter(temArea).map((d) => ({ ...d, talhaoId: doTalhio.get(d.talhaoId) ?? d.talhaoId }));
+  }
+
+  /**
    * O app pede isto a cada 15 s com o talhão aberto, para a passada acompanhar o trator. Por isso a conta é em duas
    * partes: os dias PASSADOS (lidos do banco, só mudam quando um dia fecha) ficam 10 min guardados por talhão; HOJE
    * sai do caminho em memória a cada pedido, que é barato. Pedidos iguais em 8 s dividem a mesma resposta.
@@ -639,6 +651,11 @@ export class TalhoesService {
    * Para onde mandar na John Deere o que é de um talhão (a linha AB): o id dele LÁ. Talhão desenhado no app sem cópia
    * na Deere devolve nulo (não há para onde mandar); talhão que veio da própria Deere usa o id que já tem.
    */
+  /** Id na John Deere de cada talhão do Talhio que tem cópia lá (desenhado no app ou de arquivo): talhão do Talhio -> id lá. */
+  copiasNaDeere(orgId: string): Promise<Map<string, string>> {
+    return this.repositorio.naDeere(orgId);
+  }
+
   async idNaDeere(orgId: string, talhaoId: string): Promise<string | null> {
     const copia = (await this.repositorio.naDeere(orgId)).get(talhaoId);
     if (copia) return copia;

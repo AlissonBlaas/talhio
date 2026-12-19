@@ -1130,6 +1130,107 @@ Backend (`apps/api/src`)
   tabela com nome, grupo, área, busca e marcar por grupo) no lugar da parede de siglas. Nada disso foi visto num
   aparelho: só typecheck e os testes da API.
 
+- Gestão da safra (18/12, pedido do Alisson a partir da ideia do Maurício: manejos, estoque e custos, "sem parte fiscal e
+  contábil"; começou com dados de exemplo e virou de verdade no mesmo dia). Contrato em `packages/shared/src/gestao.ts`;
+  API em `apps/api/src/gestao` (`/v1/gestao`: `GET resumo`, `GET talhoes/:id` (caderno), `GET estoque`,
+  `GET area-feita?talhaoId=&dia=`, `POST manejos`, `DELETE manejos/:id`, `POST compras`; escrita só `@SoAdmin`);
+  tabelas `insumos`, `compras_de_insumo` e `manejos` (migração 0051). Safra = 1º de julho a 30 de junho (`safraDe`).
+  FONTE PRINCIPAL = os PLANOS da safra (a Mangueira não usa o Operations Center, então dose e produto não vêm da John
+  Deere): cada plano vira um manejo em cada talhão dele, montado na hora (não é gravado). Área feita = cobertura das
+  MÁQUINAS DO PLANO no talhão desde o início (`TalhoesService.coberturaPorDia`, só passada com largura, ids do
+  Talhio; cada passada vai para o plano mais novo que inclui máquina e talhão, como no relatório); 95% coberto conta
+  como feito; plano mais velho que os 184 dias da cobertura conta o talhão inteiro. Consumo do plano = dose x área
+  feita, sempre ESTIMADO (`estimado: true`, "≈" no app) até alguém CONFIRMAR: `POST manejos` com `planoId` grava os
+  números de verdade e o plano some daquele talhão (`PLANO_JA_CONFIRMADO` se repetir). Produto e variedade escritos
+  no plano viram insumo sozinhos (`garantirInsumos`, um por nome sem acento: `insumos.nome_busca`), com a unidade
+  padrão do grupo (semente sc, fertilizante kg, defensivo L). Semente: a dose é SEMPRE sementes/ha; sem
+  `sementes_por_unidade` (informado na compra) não baixa do estoque. Saldo e aviso de falta SÓ para insumo com compra
+  lançada (`emFalta` em `packages/shared`). Preço = preço médio das compras com preço. Diesel não é insumo: entra no
+  custo da safra (não do talhão) com os litros do monitor desde o início da safra x preço da Config. App:
+  `features/gestao` (rotas `/gestao`, `/gestao/[id]`, `/gestao/estoque`, `/gestao/lancar?talhaoId=&planoId=`,
+  `/gestao/compra?insumoId=`), entrada pelo menu da conta; "Lançar manejo" já vem com a área que as máquinas cobriram
+  no dia. Relatório enviado ao grupo do WhatsApp (botão, IA e resumo semanal) leva logo depois uma mensagem
+  "📦 Insumos" (`gestao/texto-insumos.ts`, `RelatoriosEnvioService.enviarInsumos`): só insumos com compra, usado no
+  período ("≈" se estimado), saldo, o que os planos ainda vão usar e quanto falta; não vai em relatório de só algumas
+  máquinas; falha nela não desfaz o relatório. Web (18/12, pedido do Alisson: "faça as telas para o web"): `apps/web/app/features/gestao`, mesma API e mesmas regras do app,
+  rotas `/gestao`, `/gestao/estoque`, `/gestao/compra?insumoId=`, `/gestao/talhoes/:id` e `/gestao/talhoes/:id/lancar?planoId=`,
+  item "Gestão da safra" no menu; talhões em tabela. FALTA: aviso de falta sozinho por push, IA. Não visto num aparelho.
+- Gestão da safra editável (18/12, revisão do PR 4; o Alisson: "tem que dar para editar tudo isso"). `PUT|DELETE
+  /v1/gestao/compras/:id`, `PUT|DELETE /v1/gestao/insumos/:id`, `PUT /v1/gestao/manejos/:id` (todas `@SoAdmin`).
+  Insumo: nome (o antigo vira `insumos.apelidos`, o plano escrito com ele continua achando), grupo, unidade, mínimo e
+  conversões; trocar a unidade de insumo com compra ou lançamento exige `fator` (unidades novas em 1 antiga) e converte
+  compras, preço e doses lançadas numa transação (`UNIDADE_PRECISA_DE_CONVERSAO` sem ele). Compra "nova" com nome que já
+  existe em outra unidade ou grupo: 409 `INSUMO_JA_EXISTE` (antes 10 t viravam 10 kg). A dose do PLANO é em kg/ha (adubo)
+  ou L/ha (defensivo) e é convertida para a unidade do estoque (`fatorDaDose`: kg/t/g e L/mL sozinhos; outra unidade, como
+  saco, só com `insumos.dose_por_unidade`, migração 0052; sem ele não baixa e o estoque mostra `semConversao`).
+  `InsumoUsado.doseNoEstoque` é a dose do plano já na unidade do estoque (o "Confirmar" vem preenchido com ela).
+  Confirmar o mesmo plano no mesmo talhão duas vezes ao mesmo tempo grava uma só (`pg_advisory_xact_lock` em
+  `GestaoRepository.lancar`). Plano mais velho que a janela da cobertura (184 dias) e sem medida NÃO baixa estoque nem conta
+  custo (antes contava o talhão inteiro). Lista de talhões da safra com busca e páginas de 20 (`useTalhoesDaSafra`, app e
+  web). Visto só no painel web com a API local de demonstração.
+- Gestão da safra com o que a fazenda documenta na John Deere (18/12, pergunta do Alisson: "se tiver na John Deere do
+  cliente, deve vir?"). `manejoDaOperacao` (`packages/deere/src/manejos.ts`, puro) traduz uma operação de campo (plantio,
+  aplicação, colheita, preparo; "carting" fica de fora) em manejo: cultura, variedade ou produtos (calda vira um insumo por
+  componente, sem a água), dose média REAL e total, em L, kg ou sementes por hectare (`paraBase`: galão, libra, acre,
+  milhares de sementes...; unidade desconhecida = nulo), e na colheita a produtividade em kg/ha (massa; bushel pelo peso da
+  cultura) e a umidade. Aplicação é adubação se todo produto é `FERTILIZER` ou, sem tipo, se a dose é em massa (SUPOSIÇÃO).
+  `DeereProvedor.manejosDasOperacoes(orgId, desde, jaLidos)` usa as MESMAS listas de operações por talhão que o resto já lê
+  (nenhuma lista nova) e busca só a medição Result (`SeedingVarietiesResult`, `ApplicationRateResult`,
+  `HarvestYieldResult`, com `Accept-UOM-System: METRIC` e, na colheita, `Accept-Yield-Preference: MASS`) das operações
+  novas ou com `modifiedTime` mudado, até 150 por rodada (`MEDICOES_POR_RODADA`); 404 = manejo sem totais; outro erro =
+  tenta na próxima rodada. `ManejosDaDeereService` roda no fim de cada rodada do `AreaOperacoesService` (a cada 6 h) e grava
+  na tabela `manejos_da_deere` (migração 0053; uma linha por operação, safra atual), apagando o que a Deere não tem mais.
+  Na gestão (`GestaoService`, repositório `@Optional()`): o talhão da Deere vira o do Talhio pela cópia
+  (`TalhoesService.copiasNaDeere`); cada operação vira manejo `origem: 'john-deere'`, `situacao: 'feito'`; o total medido
+  baixa o estoque (`Dose.totalReal`); o plano do MESMO serviço no talhão (`planoQueAOperacaoFez`: mais novo, começado até 3
+  dias depois; pulverização e adubação valem uma pela outra) deixa de estimar ali; se o plano já foi confirmado à mão, a
+  operação aparece mas não baixa de novo. Produto e variedade novos viram insumo sozinhos. Compras, preço, saldo e custo
+  continuam do Talhio. Chamadas a mais: uma por operação nova ou mudada; fazenda que não documenta (a Mangueira) = zero.
+  NÃO conferido com conta real: formas das respostas, se a lista traz `products`/`varieties` sem `embed`, os `unitId` em
+  métrico, a colheita em massa e o `productType` dos totais. Testes usam os exemplos da documentação.
+- Área do lançamento à mão sempre preenchida (18/12, o Alisson: "a área feita não deveria vir preenchida?"): vem a cobertura das máquinas no talhão e dia (`GET /v1/gestao/area-feita`); sem máquina com sinal no dia, vem a área do talhão inteiro (`areaDoTalhaoHa`), com o aviso dizendo de onde veio. No app e na web (`useFormularioDoManejo`, `AjudaDaArea`).
+- Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
+  (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,
+  `routes/termos.tsx`, moldura `componentes/PaginaLegal.tsx` com a data da versão e o responsável: o EI do CNPJ
+  34.563.971/0001-61), no prerender, no sitemap e no rodapé. O texto só afirma o que o código faz: o que é lido e escrito
+  na John Deere, cada tabela que guarda dado de pessoa, fornecedores (AWS São Paulo, Anthropic sem treino, WhatsApp pelo
+  Baileys, Expo/Apple/Google para push, Esri para a foto de satélite), fotos no S3, localização que só sai do aparelho
+  ao salvar registro ou canto, voz pelo reconhecimento do SISTEMA do celular (o app não pede `requiresOnDeviceRecognition`:
+  Apple/Google podem processar nos servidores deles; o áudio não vem ao Talhio), sem exclusão automática (os dados
+  ficam enquanto a fazenda usar; cópias do banco somem em até 37 dias), pedido de exclusão por e-mail. Mudou coleta,
+  guarda ou fornecedor: atualizar a política e `ATUALIZADO_EM`. App: `features/legal` (`LinksLegais`) no login,
+  cadastro, convite e Config; web: `features/legal` na tela de entrar e na Config. (2) Plano de incidentes em
+  `docs/RESPOSTA-A-INCIDENTES.md` (John Deere em até 24 h por apidevsupport@johndeere.com, chamado 4734914). (3) Marca
+  (cláusula 6.2): o site só se refere à John Deere como "compatível com o John Deere Operations Center" e em texto
+  corrido, sem logo; o menu diz "Compatibilidade"; o rodapé diz que não é feito, patrocinado nem endossado pela Deere.
+  O vídeo da abertura (`1-soja`, pulverizador verde e amarelo que lembra máquina John Deere) foi tirado e VOLTOU no
+  mesmo dia por decisão do Alisson ("vamos manter o pulverizador"), sabendo do risco com a cláusula 6.2. Sem vídeo, o
+  fundo de fileiras agora é claro (a marca da abertura é escura). App e web: a Config diz o mesmo. FALTA:
+  `public/og.png` ainda diz "Máquinas John Deere" e o lema antigo; a ficha das lojas (texto e capturas) não está no
+  repositório e precisa da mesma revisão. Segurança conferida na produção em 14/12 (só leitura): ver a memória do projeto.
+- Tela de importação depois de conectar a John Deere (18/12, pedido do Alisson: "uma tela de loading com um tratorzinho e
+  embaixo as frases de importando informações, talhões etc., até a gente ter todos os dados"). Rota `/importando`
+  (`ImportandoScreen`, feature `onboarding`; sem voltar por gesto). Abre quando a ligação fica `pronto` depois de uma ação
+  da pessoa (`useAbrirImportacao` em `features/conexao`: concluir o login, escolher organizações ou "Já liberei"; nunca na
+  demonstração), que antes invalida TODAS as consultas. `useImportacaoDaFazenda` espera as consultas de verdade das telas
+  (máquinas com posição, talhões, implementos e o relatório de hoje) e cada frase vira check com o que chegou ("12
+  máquinas, 9 com posição"); etapa que falha não segura a tela. Sai sozinha 1,4 s depois de tudo chegar (o onboarding cai
+  no passo 2); depois de 60 s aparece "Entrar enquanto termina". `TratorAndando`: trator na passada, linha cheia atrás e
+  tracejada na frente. O histórico de 12 meses NÃO é esperado (vem por trás; a tela diz isso). Só em desenvolvimento, a
+  Config tem "Ver a tela de importação (dev)" (`/importando?previa=1`: busca tudo de novo e fecha sozinha como a de
+  verdade). Volta para onde a pessoa estava (Config ou Primeiros passos, que pula para o passo 2 ao conectar). Não
+  visto num aparelho.
+- Conectar a John Deere pelo painel web, com a mesma tela de importação (18/12, o Alisson: "coloca no web a mesma coisa").
+  `POST /deere/conexao/iniciar` aceita `{ destino: 'app' | 'web' }` (`IniciarConexaoSchema`); o destino vai DENTRO do
+  `state` assinado e a volta do navegador (`/deere/callback`, aberta) só manda para `WEB_RETORNO_DEERE` (padrão
+  `https://app.talhio.com.br/conexao-deere`) se a assinatura confere; senão, `talhio://deere`. Nenhum endereço vem
+  de parâmetro solto (sem redirecionamento aberto). Web: feature `conexao` (`ConexaoDeere` na Config: conectar,
+  escolher organizações, "Já liberei"), `/conexao-deere` (`VoltaDaDeereScreen`, conclui logado) e `/importando`
+  (`ImportandoScreen`, tela cheia fora da casca; máquinas, talhões e relatório de hoje; a web não tem implementos),
+  que volta ao caminho guardado em `sessionStorage` ao iniciar (`volta.ts`; padrão `/config`). `?previa=1` busca tudo
+  de novo. O link "liberar acesso" da organização continua voltando para `talhio://` (no navegador a pessoa fecha a aba
+  e clica em "Já liberei"). Conferido só com a API local de demonstração (que não tem John Deere para conectar).
+
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans
 (`regular/medio/semi/italico`), trocadas das condensadas porque o Alisson não gostou delas. Formas sempre arredondadas (pílulas, raios grandes, sem cantos retos). `Marca` é o

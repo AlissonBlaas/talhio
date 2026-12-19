@@ -1,0 +1,681 @@
+/*
+ * Apresentação da Gestão da safra (`ApresentacaoScreen`). Mesmas variáveis de `web.css`. O andamento usa o conceito
+ * da "passada" da marca: linha cheia = feito, tracejada = falta. Os desenhos imitam as telas de verdade, em papel.
+ */
+.apresentacao {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-height: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding-top: 8px;
+}
+
+/* Topo: passadas, contagem e pular */
+.apresentacao__topo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.apresentacao__contagem {
+  font: 600 0.9rem var(--titulo);
+  color: var(--tinta-suave);
+  white-space: nowrap;
+}
+.passadas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  flex: 1;
+}
+.passadas li {
+  flex: 1;
+}
+.passada {
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+}
+.passada__traco {
+  --cor: #c4c8b8;
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: repeating-linear-gradient(90deg, var(--cor) 0 12px, transparent 12px 20px);
+  transition: background 0.3s ease;
+}
+.passada--feita .passada__traco {
+  background: var(--milho);
+}
+.passada--atual .passada__traco {
+  height: 6px;
+  background: var(--mata);
+}
+.passada--falta:hover .passada__traco {
+  --cor: var(--folha);
+}
+
+/* Corpo: texto à esquerda, desenho à direita */
+.apresentacao__corpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 48px;
+  align-items: center;
+  flex: 1;
+}
+.apresentacao__texto {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: apresentacao-entra 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.apresentacao__texto h1 {
+  font-size: clamp(1.8rem, 3vw, 2.6rem);
+  line-height: 1.08;
+  color: var(--mata);
+  margin-bottom: 4px;
+}
+.apresentacao__texto p {
+  font-size: 1.05rem;
+  color: var(--tinta-media);
+  max-width: 46ch;
+}
+.apresentacao__dica {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem !important;
+  color: var(--tinta-suave) !important;
+}
+.traco {
+  display: inline-block;
+  width: 34px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--mata);
+}
+.traco--tracejado {
+  background: repeating-linear-gradient(90deg, #b9bdac 0 7px, transparent 7px 12px);
+  margin-left: 10px;
+}
+.apresentacao__lado {
+  position: relative;
+  background: var(--mata);
+  border-radius: 32px;
+  padding: 40px;
+  min-height: 420px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  animation: apresentacao-lado 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* Fileiras de lavoura ao fundo do painel escuro, no lugar de um desenho decorativo solto. */
+.apresentacao__lado::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(115deg, transparent 0 26px, rgb(255 255 255 / 0.035) 26px 28px);
+  pointer-events: none;
+}
+.apresentacao__lado > * {
+  position: relative;
+}
+.apresentacao__lado--claro {
+  background: var(--broto);
+  align-items: stretch;
+}
+.apresentacao__lado--claro::before {
+  background: repeating-linear-gradient(115deg, transparent 0 26px, rgb(21 50 31 / 0.04) 26px 28px);
+}
+.apresentacao__diesel {
+  width: 100%;
+  align-self: center;
+}
+
+.apresentacao__rodape {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+.apresentacao__rodape .botao--principal {
+  min-width: 180px;
+}
+
+@keyframes apresentacao-entra {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes apresentacao-lado {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.985);
+  }
+}
+@keyframes apresentacao-cresce {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes apresentacao-surge {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* Papel de exemplo (os desenhos) */
+.papel-exemplo {
+  width: 100%;
+  max-width: 440px;
+  background: var(--papel);
+  border-radius: 24px;
+  padding: 24px;
+  box-shadow: 0 24px 48px -24px rgb(0 0 0 / 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transform: rotate(-1.2deg);
+}
+.papel-exemplo__rotulo {
+  font: 600 0.75rem var(--titulo);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tinta-suave);
+}
+.papel-exemplo__numeros {
+  display: flex;
+  gap: 32px;
+}
+.papel-exemplo__numeros small,
+.conta-exemplo small {
+  display: block;
+  color: var(--tinta-suave);
+  font-size: 0.8rem;
+}
+.papel-exemplo__numeros strong {
+  font: 700 2rem/1.1 var(--titulo);
+  color: var(--mata);
+}
+.barra-exemplo {
+  display: flex;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 3px;
+}
+.barra-exemplo span {
+  border-radius: 999px;
+  transform-origin: left;
+  animation: apresentacao-cresce 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.legenda-exemplo {
+  list-style: none;
+  margin: -6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.8rem;
+  color: var(--tinta-suave);
+}
+.legenda-exemplo i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.papel-exemplo__linhas {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--divisor);
+}
+.papel-exemplo__linhas div {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr auto;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--divisor);
+  font-size: 0.88rem;
+  color: var(--tinta-media);
+}
+.papel-exemplo__linhas strong {
+  font-family: var(--titulo);
+  color: var(--tinta);
+}
+
+/* Linha do tempo do caderno */
+.linha-do-tempo-exemplo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.linha-do-tempo-exemplo li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 12px;
+  padding-bottom: 18px;
+  animation: apresentacao-surge 0.45s ease both;
+}
+.linha-do-tempo-exemplo li::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 20px;
+  bottom: -2px;
+  width: 4px;
+  background: var(--cor);
+  border-radius: 999px;
+}
+.linha-do-tempo-exemplo li:last-child::before {
+  display: none;
+}
+/* o trecho que leva ao que ainda é planejado fica tracejado */
+.linha-do-tempo-exemplo li:nth-last-child(2)::before {
+  background: repeating-linear-gradient(180deg, #b9bdac 0 6px, transparent 6px 11px);
+}
+.linha-do-tempo-exemplo__ponto {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--cor);
+  box-shadow: 0 0 0 4px var(--papel);
+}
+.planejado .linha-do-tempo-exemplo__ponto {
+  background: var(--papel);
+  border: 3px dashed var(--cor);
+}
+.linha-do-tempo-exemplo strong {
+  font-family: var(--titulo);
+}
+.linha-do-tempo-exemplo__dia {
+  margin-left: 8px;
+  font-size: 0.82rem;
+  color: var(--tinta-suave);
+}
+.linha-do-tempo-exemplo p {
+  font-size: 0.88rem;
+  color: var(--tinta-media);
+}
+.planejado p {
+  color: var(--tinta-suave);
+  font-style: italic;
+}
+
+/* Conta da baixa */
+.conta-exemplo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.conta-exemplo__peca {
+  flex: 1 1 0;
+  min-width: 0;
+  background: var(--algodao);
+  border-radius: 18px;
+  padding: 12px 14px;
+  animation: apresentacao-surge 0.45s ease both;
+}
+.conta-exemplo__peca:nth-of-type(2) {
+  animation-delay: 0.12s;
+}
+.conta-exemplo__peca--resultado {
+  background: var(--alerta-fundo);
+  animation-delay: 0.26s;
+}
+.conta-exemplo__peca strong {
+  white-space: nowrap;
+  font: 700 1.35rem/1.2 var(--titulo);
+  color: var(--mata);
+}
+.conta-exemplo__sinal {
+  font: 700 1.4rem var(--titulo);
+  color: var(--tinta-suave);
+}
+.confirmar-exemplo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px dashed var(--borda);
+  padding-top: 16px;
+}
+.confirmar-exemplo > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+  color: var(--tinta-suave);
+}
+.confirmar-exemplo strong {
+  font: 700 1.15rem var(--titulo);
+  color: var(--tinta);
+}
+.confirmar-exemplo__antes strong {
+  color: var(--tinta-suave);
+  text-decoration: line-through;
+  text-decoration-color: var(--milho);
+  text-decoration-thickness: 2px;
+}
+.confirmar-exemplo__depois {
+  background: var(--broto);
+  border-radius: 16px;
+  padding: 10px 12px;
+}
+.confirmar-exemplo__depois strong {
+  color: var(--folha);
+}
+.confirmar-exemplo__seta {
+  font: 700 1.3rem var(--titulo);
+  color: var(--milho);
+}
+
+/* Compras que faltam (dados de verdade) */
+.compras-que-faltam {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: flex-start;
+}
+.compras-que-faltam__carregando {
+  align-self: center;
+}
+.compras-que-faltam__placar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.95rem;
+  color: var(--tinta-media);
+}
+.compras-que-faltam__placar strong {
+  font: 700 1.5rem var(--titulo);
+  color: var(--mata);
+}
+.compras-que-faltam__tracos {
+  display: flex;
+  gap: 5px;
+}
+.compras-que-faltam__tracos span {
+  flex: 1;
+  max-width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: repeating-linear-gradient(90deg, rgb(21 50 31 / 0.3) 0 6px, transparent 6px 10px);
+}
+.compras-que-faltam__tracos span.cheio {
+  background: var(--folha);
+}
+.compras-que-faltam__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.compras-que-faltam__lista li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--papel);
+  border-radius: 18px;
+  padding: 12px 12px 12px 18px;
+  animation: apresentacao-surge 0.4s ease both;
+}
+.compras-que-faltam__lista li:nth-child(2) { animation-delay: 0.05s; }
+.compras-que-faltam__lista li:nth-child(3) { animation-delay: 0.1s; }
+.compras-que-faltam__lista li:nth-child(4) { animation-delay: 0.15s; }
+.compras-que-faltam__lista li:nth-child(5) { animation-delay: 0.2s; }
+.compras-que-faltam__lista li:nth-child(6) { animation-delay: 0.25s; }
+.compras-que-faltam__lista li > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.compras-que-faltam__lista strong {
+  font-family: var(--titulo);
+}
+.compras-que-faltam__lista .apoio {
+  font-size: 0.85rem;
+}
+.compras-que-faltam__mais {
+  background: none !important;
+  padding: 4px 18px !important;
+}
+.compras-que-faltam__pronto,
+.situacao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.compras-que-faltam__pronto,
+.situacao--pronta {
+  color: var(--folha);
+}
+.situacao {
+  font-size: 0.95rem !important;
+  color: var(--alerta) !important;
+  background: var(--alerta-fundo);
+  border-radius: 16px;
+  padding: 10px 14px;
+  max-width: none !important;
+}
+.situacao--pronta {
+  color: var(--folha) !important;
+  background: var(--broto);
+}
+
+/* Conversa do WhatsApp */
+.conversa-exemplo {
+  width: 100%;
+  max-width: 420px;
+  background: #efeae2;
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow: 0 24px 48px -24px rgb(0 0 0 / 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 16px;
+  font-size: 0.86rem;
+  color: #111b21;
+}
+.conversa-exemplo__topo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--papel);
+  padding: 12px 16px;
+}
+.conversa-exemplo__topo small {
+  display: block;
+  color: #667781;
+}
+.conversa-exemplo__foto {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--folha);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font: 700 1rem var(--titulo);
+}
+.conversa-exemplo__balao {
+  position: relative;
+  align-self: flex-end;
+  margin: 0 12px 0 40px;
+  background: #d9fdd3;
+  border-radius: 16px 4px 16px 16px;
+  padding: 10px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.08);
+  animation: apresentacao-surge 0.45s ease both;
+}
+.conversa-exemplo__balao + .conversa-exemplo__balao {
+  animation-delay: 0.25s;
+}
+.conversa-exemplo__balao--arquivo {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+}
+.conversa-exemplo__balao--arquivo small {
+  display: block;
+  color: #667781;
+}
+.conversa-exemplo__pdf {
+  background: #e5493a;
+  color: #fff;
+  font: 700 0.7rem var(--titulo);
+  border-radius: 8px;
+  padding: 8px 6px;
+}
+.conversa-exemplo__nota {
+  font-style: italic;
+  color: #54656f;
+}
+.conversa-exemplo__hora {
+  position: absolute;
+  right: 10px;
+  bottom: 4px;
+  font-size: 0.7rem;
+  color: #667781;
+}
+
+/* Botão "Ver o passo a passo" na tela da gestão */
+.botao-passo-a-passo .icone {
+  margin-right: -2px;
+}
+
+@media (max-width: 900px) {
+  .apresentacao__corpo {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+  .apresentacao__lado {
+    min-height: 0;
+    padding: 28px 20px;
+  }
+  .papel-exemplo {
+    transform: none;
+  }
+  .apresentacao__topo {
+    flex-wrap: wrap;
+  }
+  .passadas {
+    flex-basis: 100%;
+    order: -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apresentacao *,
+  .apresentacao *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.sem-quebra {
+  white-space: nowrap;
+}
+.compras-que-faltam__feito {
+  background: rgb(251 250 244 / 0.55) !important;
+}
+.compras-que-faltam__feito strong {
+  color: var(--tinta-suave);
+}
+.compras-que-faltam__selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--folha);
+  color: #fff;
+  font: 600 0.85rem var(--titulo);
+}
+.apresentacao__diesel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.papel-exemplo--reto {
+  transform: none;
+  max-width: none;
+  box-shadow: 0 16px 32px -24px rgb(0 0 0 / 0.35);
+  padding: 20px 22px;
+  gap: 12px;
+}
+.custo-exemplo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.custo-exemplo li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--divisor);
+  animation: apresentacao-surge 0.4s ease both;
+}
+.custo-exemplo i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.custo-exemplo strong {
+  display: block;
+  font-family: var(--titulo);
+  font-size: 0.95rem;
+}
+.custo-exemplo small,
+.custo-exemplo__total small {
+  color: var(--tinta-suave);
+  font-size: 0.8rem;
+}
+.custo-exemplo li > span {
+  font: 600 0.95rem var(--titulo);
+}
+.custo-exemplo__total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.custo-exemplo__total strong {
+  font: 700 1.4rem var(--titulo);
+  color: var(--mata);
+}

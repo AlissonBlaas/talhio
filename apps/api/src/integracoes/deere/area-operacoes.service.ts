@@ -1,10 +1,11 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import type { ProvedorMaquinas } from '@talhio/deere';
 import { CONFIG, type Config } from '../../core/config.js';
 import { diaLocal } from '../../shared/dia.js';
 import { AreaOperacoesRepository } from './area-operacoes.repository.js';
 import { AtividadeDeereRepository } from './atividade-deere.repository.js';
 import { PROVEDOR_MAQUINAS } from './deere.tokens.js';
+import { ManejosDaDeereService } from './manejos-da-deere.service.js';
 
 /** De quanto em quanto tempo o mês atual e o anterior são relidos. */
 const INTERVALO_MS = 6 * 60 * 60_000;
@@ -48,6 +49,7 @@ export class AreaOperacoesService implements OnApplicationBootstrap, OnApplicati
     @Inject(PROVEDOR_MAQUINAS) private readonly provedor: ProvedorMaquinas,
     @Inject(AtividadeDeereRepository) private readonly fazendas: AtividadeDeereRepository,
     @Inject(AreaOperacoesRepository) private readonly repo: AreaOperacoesRepository,
+    @Optional() @Inject(ManejosDaDeereService) private readonly manejos?: ManejosDaDeereService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -104,6 +106,8 @@ export class AreaOperacoesService implements OnApplicationBootstrap, OnApplicati
       }
       await esperar(PAUSA_ENTRE_MESES_MS);
     }
+    // Com as listas de operações recém-lidas, os manejos da safra (produto, dose, produtividade) custam só as medições novas.
+    await this.manejos?.fazenda(orgId, agora);
     this.log.log(`Fazenda ${orgId}: área das operações de campo, ${lidos} mês(es) lidos (${lista[0]!.mes} a ${lista.at(-1)!.mes}): ${gravados} dia(s) de máquina gravados, ${falhas} falha(s)`);
   }
 }

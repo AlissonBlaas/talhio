@@ -18,7 +18,7 @@ export function useRelatorio(periodo: Periodo, data: string | null, maquinaIds: 
     queryFn: () => relatoriosApi.buscar(periodo, data, maquinaIds),
     placeholderData: (anterior, consultaAnterior) => (consultaAnterior?.queryKey[3] === relatoriosKeys.um(periodo, data, maquinaIds)[3] ? keepPreviousData(anterior) : undefined),
   });
-  return { relatorio: consulta.data, carregando: consulta.isPending, trocando: consulta.isPlaceholderData, buscando: consulta.isFetching, erro: consulta.error, atualizar: () => void consulta.refetch() };
+  return { relatorio: consulta.data, carregando: consulta.isPending, atualizando: consulta.isRefetching, trocando: consulta.isPlaceholderData, buscando: consulta.isFetching, erro: consulta.error, atualizar: () => void consulta.refetch() };
 }
 
 /** Baixar o PDF do relatório e a planilha de diesel do mesmo período. */

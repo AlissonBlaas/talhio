@@ -40,6 +40,16 @@ export class PlanosRepository {
       .limit(60);
   }
 
+  /** Todos os planos que começam entre dois dias (uma safra inteira), do mais novo para o mais antigo. */
+  daSafra(orgId: string, de: string, ate: string): Promise<PlanoGravado[]> {
+    return this.db
+      .select()
+      .from(planos)
+      .where(and(eq(planos.orgId, orgId), gte(planos.dataInicio, de), lte(planos.dataInicio, ate)))
+      .orderBy(desc(planos.dataInicio), desc(planos.criadoEm))
+      .limit(1000);
+  }
+
   /** Apaga o plano e o registro dos envios dele, de uma vez. */
   async apagar(orgId: string, id: string): Promise<void> {
     await this.db.transaction(async (tx) => {

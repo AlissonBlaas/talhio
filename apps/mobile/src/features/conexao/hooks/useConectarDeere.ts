@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 
 import { conexaoApi } from '../api/conexaoApi';
 import { conexaoKeys } from '../conexao.keys';
+import { useAbrirImportacao } from './useAbrirImportacao';
 
 const RETORNO = 'talhio://deere';
 
@@ -16,6 +17,7 @@ const MOTIVOS: Record<string, string> = {
 /** Abre o login da John Deere no navegador do aparelho e volta para o app quando a fazenda autoriza. */
 export function useConectarDeere() {
   const queryClient = useQueryClient();
+  const abrirImportacao = useAbrirImportacao();
   const mutacao = useMutation({
     mutationFn: async () => {
       const { url } = await conexaoApi.iniciar();
@@ -29,8 +31,10 @@ export function useConectarDeere() {
       // confere que o pedido de conexão saiu desta mesma fazenda antes de guardar qualquer coisa.
       const codigo = queryParams?.codigo;
       const estado = queryParams?.estado;
-      if (typeof codigo === 'string' && typeof estado === 'string') await conexaoApi.concluir(codigo, estado);
+      if (typeof codigo === 'string' && typeof estado === 'string') return conexaoApi.concluir(codigo, estado);
     },
+    // Já com a organização escolhida (reconexão), a fazenda fica pronta aqui: abre a importação.
+    onSuccess: abrirImportacao,
     onSettled: () => void queryClient.invalidateQueries({ queryKey: conexaoKeys.todas }),
   });
   return { conectar: () => mutacao.mutate(), conectando: mutacao.isPending, erro: mutacao.error };

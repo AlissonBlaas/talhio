@@ -4,6 +4,7 @@ import { useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LinksLegais } from '@/features/legal';
 import { Icone } from '@/shared/components/Icone';
 import { Marca } from '@/shared/components/Marca';
 import { IMAGEM_DEMO } from '@/shared/lib/fazendaDemo';
@@ -114,6 +115,7 @@ export function LoginScreen() {
         </Pressable>
 
         <Text style={styles.rodape}>Esqueceu a senha? Fale com o administrador da fazenda.</Text>
+        <LinksLegais />
       </ScrollView>
     </KeyboardAvoidingView>
   );

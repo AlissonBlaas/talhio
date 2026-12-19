@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSair } from '@/features/auth';
 import { PrecoDoDiesel, ResumoSemanal } from '@/features/ajustes';
 import { PassoConexao, useConexaoDeere, useMudarConexao } from '@/features/conexao';
+import { LinksLegais } from '@/features/legal';
 import { PassoWhatsapp } from '@/features/whatsapp';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
@@ -63,12 +64,23 @@ export function ConfigScreen() {
                 <Text style={styles.perigoTexto}>{desconectando ? 'Desconectando…' : 'Desconectar a John Deere'}</Text>
               </Pressable>
             ) : null}
+            <Text style={styles.passosApoio}>
+              O Talhio é compatível com o John Deere Operations Center. É um produto independente, sem patrocínio nem endosso da Deere & Company.
+            </Text>
           </Secao>
 
           {admin ? (
             <Pressable accessibilityRole="button" onPress={() => router.push('/onboarding')} style={styles.passos}>
               <Text style={styles.passosTexto}>Rever os primeiros passos</Text>
               <Text style={styles.passosApoio}>John Deere, talhões, WhatsApp e largura dos implementos</Text>
+            </Pressable>
+          ) : null}
+
+          {__DEV__ ? (
+            // Só em desenvolvimento: ver a tela de importação sem refazer o login da John Deere.
+            <Pressable accessibilityRole="button" onPress={() => router.push('/importando?previa=1')} style={styles.passos}>
+              <Text style={styles.passosTexto}>Ver a tela de importação (dev)</Text>
+              <Text style={styles.passosApoio}>Busca tudo de novo e fecha sozinha quando os dados chegam</Text>
             </Pressable>
           ) : null}
 
@@ -81,6 +93,8 @@ export function ConfigScreen() {
             <Icone nome="sair" cor={cores.mata} tamanho={20} />
             <Text style={styles.sairTexto}>Sair da conta</Text>
           </Pressable>
+
+          <LinksLegais aviso="Para pedir uma cópia ou a exclusão dos seus dados, escreva para suporte@talhio.com.br." />
         </View>
       </ScrollView>
     </View>

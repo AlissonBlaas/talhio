@@ -73,6 +73,8 @@ export default function RootLayout() {
           <Stack.Screen name="caminho-da-maquina" />
           <Stack.Screen name="importar" />
           <Stack.Screen name="onboarding" />
+          {/* Depois de conectar a John Deere: sem voltar por gesto, sai sozinha quando os dados chegam. */}
+          <Stack.Screen name="importando" options={{ gestureEnabled: false, animation: 'fade' }} />
           <Stack.Screen name="config" />
           <Stack.Screen name="equipe" />
           <Stack.Screen name="talhoes" />
@@ -81,6 +83,13 @@ export default function RootLayout() {
           <Stack.Screen name="registros" />
           <Stack.Screen name="registro/[id]" />
           <Stack.Screen name="novo-registro" />
+          <Stack.Screen name="gestao/index" />
+          <Stack.Screen name="gestao/[id]" />
+          <Stack.Screen name="gestao/estoque" />
+          <Stack.Screen name="gestao/lancar" />
+          <Stack.Screen name="gestao/compra" />
+          <Stack.Screen name="gestao/insumo" />
+          <Stack.Screen name="gestao/passo-a-passo" />
         </Stack.Protected>
         <Stack.Protected guard={!logado}>
           <Stack.Screen name="login" />
