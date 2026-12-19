@@ -119,7 +119,7 @@ export function useMapaDaFazenda() {
     [talhoes, feitoPorTalhao],
   );
   const maquinasGeo = useMemo<MaquinasGeo>(
-    () => ({ type: "FeatureCollection", features: maquinas.flatMap((m) => (m.posicao ? [{ type: "Feature" as const, id: m.id, properties: { id: m.id, nome: m.nome, status: m.status }, geometry: { type: "Point" as const, coordinates: [m.posicao.lng, m.posicao.lat] } }] : [])) }),
+    () => ({ type: "FeatureCollection", features: maquinas.flatMap((m) => (m.posicao ? [{ type: "Feature" as const, id: m.id, properties: { id: m.id, nome: m.nome, status: m.status, tipo: m.tipo }, geometry: { type: "Point" as const, coordinates: [m.posicao.lng, m.posicao.lat] } }] : [])) }),
     [maquinas],
   );
   // Caminho de hoje: só das máquinas que estão no mapa.
