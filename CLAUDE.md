@@ -1310,3 +1310,13 @@ Regras: (1) só vai o que está COMMITADO; mudança sem commit fica de fora e o 
 typecheck e os testes do que mudou, e commitar. (2) **Nunca** usar `infra/publicar.sh` para isso: ele cria ECS Express e
 RDS cobrados por hora e não atualiza `api.talhio.com.br`. (3) O app do celular não é publicado por aqui (é build do
 EAS/lojas). (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; não imprimir.
+- Ícones de máquina novos no mapa (19/12, o Alisson mandou `talhio-icones-maquinario`): desenhos COLORIDOS vistos de cima
+  (PNG de 128 px, reduzidos dos de 512) em `mapa-motor/imagens/maquina-*.png` do app e da web (cópia; mudou lá, mude
+  aqui). Saiu o círculo colorido atrás do desenho: o estado do backend (trabalhando verde `folha`, parada amarelo,
+  sem sinal cinza e o desenho apagado) virou um pontinho com borda branca no canto de baixo à direita; a selecionada
+  ganha um anel. A propriedade do ponto é `desenho` (não mais `tipo`): trator com implemento de plantio usa
+  `trator-plantadeira`. O pacote também tinha trator articulado e veículo de apoio, que NÃO entraram (o backend só
+  conhece trator, pulverizador e colheitadeira). Os ícones de máquina das listas e cartões (`Icone`) não mudaram.
+  Máquinas perto umas das outras (o Alisson: "não tá legal quando tem 2 tratores próximos"): o grupo agora junta a
+  menos de 44 pt (o desenho tem uns 40) e é uma base branca redonda com o trator dentro, o pontinho do estado mais
+  importante no mesmo canto da máquina sozinha e a quantidade no canto de cima à direita (não mais solta embaixo).

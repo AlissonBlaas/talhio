@@ -8,7 +8,10 @@ import { useDeslize } from '../useDeslize';
 import { useEventoEstavel } from '../useEventoEstavel';
 
 type Props = {
-  /** Um ponto por máquina, com `id`, `status` (trabalhando | parada | sem-sinal) e `tipo` (trator | colheitadeira | pulverizador) nas propriedades. */
+  /**
+   * Um ponto por máquina, com `id`, `status` (trabalhando | parada | sem-sinal) e `desenho` (trator | trator-plantadeira |
+   * colheitadeira | pulverizador) nas propriedades.
+   */
   geo: GeoJSON.FeatureCollection<GeoJSON.Point>;
   selecionadaId?: string | null;
   aoTocar?: (id: string) => void;
@@ -21,11 +24,12 @@ type Props = {
   esconderSemSinal?: boolean;
 };
 
-/** Desenhos próprios do Talhio, em branco, para ficar sobre o círculo da cor do estado. Carregados uma vez só. */
+/** Desenhos próprios do Talhio, coloridos, vistos de cima (128 px). Carregados uma vez só. */
 const IMAGENS = {
-  'maquina-trator': require('../imagens/maquina-trator.png'),
-  'maquina-colheitadeira': require('../imagens/maquina-colheitadeira.png'),
-  'maquina-pulverizador': require('../imagens/maquina-pulverizador.png'),
+  'desenho-trator': require('../imagens/maquina-trator.png'),
+  'desenho-trator-plantadeira': require('../imagens/maquina-trator-plantadeira.png'),
+  'desenho-colheitadeira': require('../imagens/maquina-colheitadeira.png'),
+  'desenho-pulverizador': require('../imagens/maquina-pulverizador.png'),
   // Selo com a quantidade, pendurado embaixo do marcador de máquinas empilhadas (o estilo do mapa não tem letras: o número é desenho).
   'grupo-2': require('../imagens/grupo-2.png'),
   'grupo-3': require('../imagens/grupo-3.png'),
@@ -38,8 +42,8 @@ const IMAGENS = {
   'grupo-mais': require('../imagens/grupo-mais.png'),
 };
 
-/** Máquinas a menos disso na tela (em pontos) viram um grupo com a quantidade. */
-const RAIO_DO_GRUPO = 24;
+/** Máquinas a menos disso na tela (em pontos) viram um grupo com a quantidade: o desenho tem uns 40 pt, então abaixo disso elas se cobririam. */
+const RAIO_DO_GRUPO = 44;
 /** Acima do zoom máximo do mapa: máquina parada no mesmo lugar que outra continua agrupada por mais que se aproxime. */
 const ZOOM_MAXIMO_DO_GRUPO = 20;
 /** O que cada grupo sabe dos seus: quantas trabalhando e quantas paradas com sinal (para a cor em volta do número). */
@@ -58,6 +62,12 @@ const STATUS: ['get', string] = ['get', 'status'];
  */
 const ORDEM: ExpressionSpecification = ['match', STATUS, 'trabalhando', 3, 'parada', 2, 1];
 const AREA_DE_TOQUE = { top: 14, right: 14, bottom: 14, left: 14 };
+/** Os desenhos que existem; máquina com outro desenho aparece como trator. */
+const DESENHOS = ['trator', 'trator-plantadeira', 'colheitadeira', 'pulverizador'];
+/** A cor de cada estado do backend, no pontinho preso ao desenho. */
+const COR_DO_ESTADO: ExpressionSpecification = ['match', STATUS, 'trabalhando', cores.folha, 'parada', cores.parada, cores.semSinalNoMapa];
+/** O pontinho do estado fica no canto de baixo, à direita do desenho (em pontos de tela). */
+const CANTO_DO_ESTADO: [number, number] = [12, 12];
 
 /**
  * Máquinas: UMA fonte e UMA camada para todas, desenhadas pela placa de vídeo.
@@ -127,57 +137,76 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
           'circle-stroke-opacity': 0.9,
         }}
       />
+      {/* A máquina selecionada ganha um anel branco em volta do desenho. */}
       <Layer
         type="circle"
-        id="maquinas-pontos"
+        id="maquinas-selecionada"
         source="maquinas"
-        filter={SOLTA}
-        layout={{ 'circle-sort-key': ORDEM }}
-        paint={{
-          // Trabalhando é a maior; sem sinal vira um ponto pequeno e apagado (cresce só se for a selecionada).
-          'circle-radius': ['case', ativa, 18, ['match', STATUS, 'trabalhando', 16, 'parada', 14, 8]],
-          'circle-color': ['match', STATUS, 'trabalhando', cores.folha, 'parada', cores.parada, cores.semSinalNoMapa],
-          'circle-opacity': ['case', ativa, 1, ['match', STATUS, 'sem-sinal', 0.8, 1]],
-          'circle-stroke-color': '#FFFFFF',
-          'circle-stroke-width': ['case', ativa, 4, ['match', STATUS, 'trabalhando', 3, 'parada', 2.5, 1.5]],
-          'circle-stroke-opacity': ['case', ativa, 1, ['match', STATUS, 'sem-sinal', 0.7, 1]],
-        }}
+        filter={['all', SOLTA, ativa]}
+        paint={{ 'circle-radius': 22, 'circle-color': '#FFFFFF', 'circle-opacity': 0.3, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2.5 }}
       />
-      {/* O desenho do tipo da máquina por cima do círculo; tipo desconhecido fica só com o círculo. */}
+      {/* O desenho da máquina (o tipo, e o trator com plantadeira quando o implemento dela planta). */}
       <Layer
         type="symbol"
         id="maquinas-tipo"
         source="maquinas"
-        // Sem sinal não leva desenho (o ponto é pequeno demais), a não ser que seja a selecionada.
-        filter={['all', SOLTA, ['in', ['get', 'tipo'], ['literal', ['trator', 'colheitadeira', 'pulverizador']]], ['any', ['!', semSinal], ativa]]}
+        filter={SOLTA}
         layout={{
           'symbol-sort-key': ORDEM,
-          'icon-image': ['concat', 'maquina-', ['get', 'tipo']],
-          'icon-size': ['case', ativa, 0.3, ['match', STATUS, 'trabalhando', 0.28, 0.25]],
+          'icon-image': ['case', ['in', ['get', 'desenho'], ['literal', DESENHOS]], ['concat', 'desenho-', ['get', 'desenho']], 'desenho-trator'],
+          // Trabalhando é a maior; sem sinal fica menor e apagada (cresce só se for a selecionada).
+          'icon-size': ['case', ativa, 0.36, ['match', STATUS, 'trabalhando', 0.34, 'parada', 0.3, 0.24]],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         }}
+        paint={{ 'icon-opacity': ['case', ativa, 1, ['match', STATUS, 'sem-sinal', 0.6, 1]] }}
       />
-      {/* Máquinas uma em cima da outra: UM marcador de máquina, na cor do estado mais importante do grupo, com a quantidade embaixo. */}
+      {/* O estado: um pontinho na cor dele, com borda branca, preso ao canto do desenho. */}
+      <Layer
+        type="circle"
+        id="maquinas-estado"
+        source="maquinas"
+        filter={SOLTA}
+        layout={{ 'circle-sort-key': ORDEM }}
+        paint={{
+          'circle-radius': ['case', ativa, 6.5, ['match', STATUS, 'sem-sinal', 4.5, 6]],
+          'circle-color': COR_DO_ESTADO,
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': 2,
+          'circle-translate': CANTO_DO_ESTADO,
+        }}
+      />
+      {/* Máquinas perto demais umas das outras: UM marcador, com o pontinho do estado mais importante do grupo e a quantidade no canto. */}
+      {/* O grupo fica numa base branca redonda (é o que diz "várias aqui"), com o trator dentro. */}
       <Layer
         type="circle"
         id="maquinas-grupo-fundo"
         source="maquinas"
         filter={EH_GRUPO}
-        paint={{
-          'circle-radius': 16,
-          'circle-color': ['case', ['>', ['to-number', ['get', 'trabalhando'], 0], 0], cores.folha, ['>', ['to-number', ['get', 'paradas'], 0], 0], cores.parada, cores.semSinalNoMapa],
-          'circle-stroke-color': '#FFFFFF',
-          'circle-stroke-width': 3,
-        }}
+        paint={{ 'circle-radius': 21, 'circle-color': '#FFFFFF', 'circle-opacity': 0.92, 'circle-stroke-color': cores.mata, 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.25 }}
       />
       <Layer
         type="symbol"
         id="maquinas-grupo-tipo"
         source="maquinas"
         filter={EH_GRUPO}
-        layout={{ 'icon-image': 'maquina-trator', 'icon-size': 0.27, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
+        layout={{ 'icon-image': 'desenho-trator', 'icon-size': 0.28, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
       />
+      {/* O estado mais importante do grupo, no mesmo canto que o pontinho de uma máquina só. */}
+      <Layer
+        type="circle"
+        id="maquinas-grupo-estado"
+        source="maquinas"
+        filter={EH_GRUPO}
+        paint={{
+          'circle-radius': 6,
+          'circle-color': ['case', ['>', ['to-number', ['get', 'trabalhando'], 0], 0], cores.folha, ['>', ['to-number', ['get', 'paradas'], 0], 0], cores.parada, cores.semSinalNoMapa],
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': 2,
+          'circle-translate': [15, 15],
+        }}
+      />
+      {/* A quantidade no canto de cima, à direita, presa à base (não solta embaixo). */}
       <Layer
         type="symbol"
         id="maquinas-grupo"
@@ -185,9 +214,9 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         filter={EH_GRUPO}
         layout={{
           'icon-image': ['case', ['>', ['get', 'point_count'], 9], 'grupo-mais', ['concat', 'grupo-', ['to-string', ['get', 'point_count']]]],
-          // Pequeno e pendurado na borda de baixo do círculo (o deslocamento é na medida do desenho, antes de reduzir).
+          // O deslocamento é na medida do desenho, antes de reduzir: 80 x 0,2 = 16 pt.
           'icon-size': 0.2,
-          'icon-offset': [0, 92],
+          'icon-offset': [80, -80],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         }}
