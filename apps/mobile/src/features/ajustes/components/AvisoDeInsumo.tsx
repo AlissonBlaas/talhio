@@ -7,7 +7,7 @@ import { useAjustes } from '../hooks/useAjustes';
 
 /**
  * Liga e desliga o aviso no grupo do WhatsApp quando um insumo com compra lançada vai faltar. Só o administrador muda;
- * os demais veem como está. O push do mesmo aviso é escolha de cada pessoa (filtros das notificações). Com API antiga
+ * os demais veem como está. O push do mesmo aviso é escolha de cada pessoa (aba Ajustes das notificações). Com API antiga
  * (sem o ajuste) não aparece. Sem props.
  */
 export function AvisoDeInsumo() {
@@ -25,7 +25,7 @@ export function AvisoDeInsumo() {
           <Text style={styles.apoio}>
             {ligado
               ? 'Quando o estoque de um insumo com compra lançada não cobre o que os planos ainda vão usar, ou fica abaixo do mínimo, o aviso vai para o grupo da fazenda.'
-              : 'Desligado. O aviso continua chegando no celular de quem não o desligou nos filtros das notificações.'}
+              : 'Desligado. O aviso continua chegando no celular de quem não o desligou nos ajustes das notificações.'}
           </Text>
         </View>
         <Switch

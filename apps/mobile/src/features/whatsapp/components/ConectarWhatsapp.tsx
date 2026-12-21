@@ -14,7 +14,7 @@ export function ConectarWhatsapp() {
   const { falta, resolveNaConfig } = useEnviarAoGrupo();
   if (!falta || !resolveNaConfig) return null;
   return (
-    <Pressable accessibilityRole="link" onPress={() => router.navigate('/config')} style={styles.link}>
+    <Pressable accessibilityRole="link" onPress={() => router.navigate('/config/whatsapp')} style={styles.link}>
       <Text style={styles.texto}>{falta === 'Escolha o grupo do WhatsApp' ? 'Escolher o grupo na Config' : 'Conectar o WhatsApp na Config'}</Text>
     </Pressable>
   );

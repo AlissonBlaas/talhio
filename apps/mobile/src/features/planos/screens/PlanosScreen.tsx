@@ -28,7 +28,16 @@ export function PlanosScreen() {
   const { planos, carregando, erro, atualizando, atualizar } = usePlanos();
   return (
     <View style={styles.tela}>
-      <CabecalhoTela voltar titulo="Planos" subtitulo="O que foi planejado e o envio ao monitor" />
+      <CabecalhoTela
+        voltar
+        titulo="Planos"
+        subtitulo="O que foi planejado e o envio ao monitor"
+        direita={
+          <Pressable accessibilityRole="button" onPress={() => router.navigate('/novo-plano')} style={styles.novo}>
+            <Text style={styles.novoTexto}>Novo plano</Text>
+          </Pressable>
+        }
+      />
       {carregando ? (
         <View style={styles.espera}>
           <Carregando />
@@ -39,7 +48,7 @@ export function PlanosScreen() {
         </View>
       ) : planos.length === 0 ? (
         <View style={styles.espera}>
-          <Vazio>Nenhum plano ainda. Comece por "Novo plano", no Início ou no mapa.</Vazio>
+          <Vazio>Nenhum plano ainda. Comece por "Novo plano", aqui em cima.</Vazio>
         </View>
       ) : (
         <ScrollView contentContainerStyle={[styles.conteudo, { paddingBottom: Math.max(bottom, 16) + 20 }]} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.primario} />} showsVerticalScrollIndicator={false}>
@@ -66,6 +75,8 @@ export function PlanosScreen() {
 }
 
 const styles = StyleSheet.create({
+  novo: { minHeight: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center' },
+  novoTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.sobreMilho },
   tela: { flex: 1, backgroundColor: cores.fundo },
   espera: { flex: 1, justifyContent: 'center' },
   conteudo: { paddingHorizontal: MARGEM_TELA, paddingTop: 16, gap: 12 },

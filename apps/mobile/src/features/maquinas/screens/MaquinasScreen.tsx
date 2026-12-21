@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { Surgir } from '@/shared/components/animacoes';
@@ -25,7 +25,12 @@ export function MaquinasScreen() {
   const alturaBarra = useAlturaDaBarra();
 
   // As duas abas da tela: as máquinas e o cadastro de implementos da fazenda.
-  const [aba, setAba] = useState<'maquinas' | 'implementos'>('maquinas');
+  // `?aba=implementos` (atalho da Config > Cadastros) abre direto nos implementos.
+  const { aba: abaPedida } = useLocalSearchParams<{ aba?: string }>();
+  const [aba, setAba] = useState<'maquinas' | 'implementos'>(abaPedida === 'implementos' ? 'implementos' : 'maquinas');
+  useEffect(() => {
+    if (abaPedida === 'implementos') setAba('implementos');
+  }, [abaPedida]);
 
   return (
     <View style={styles.tela}>

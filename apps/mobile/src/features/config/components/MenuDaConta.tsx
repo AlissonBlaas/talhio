@@ -22,8 +22,8 @@ const iniciaisDe = (nome: string) =>
     .join('') || '?';
 
 /**
- * Menu lateral da conta: abre pela esquerda, por cima da tela. Mostra quem está logado e leva às configurações
- * (que saíram da barra de baixo) e à saída da conta. Sem props de dados: lê a sessão sozinho.
+ * Menu lateral da conta: abre pela esquerda, por cima da tela. Mostra quem está logado, o trabalho do dia a dia
+ * (talhões, planos, gestão, registros), as configurações e a saída da conta (o único lugar de sair). Sem props de dados: lê a sessão sozinho.
  */
 export function MenuDaConta({ aberto, aoFechar }: { aberto: boolean; aoFechar: () => void }) {
   const { top, bottom } = useSafeAreaInsets();
@@ -75,13 +75,14 @@ export function MenuDaConta({ aberto, aoFechar }: { aberto: boolean; aoFechar: (
         </View>
 
         <View style={styles.itens}>
-          <Item icone="mapa" rotulo="Talhões" apoio="Lista, enviar à John Deere, arquivar" aoTocar={ir(() => router.navigate('/talhoes'))} />
+          <Text style={styles.grupo}>Trabalho</Text>
+          <Item icone="mapa" rotulo="Talhões" apoio="Lista, grupos, enviar à John Deere" aoTocar={ir(() => router.navigate('/talhoes'))} />
+          <Item icone="calendario" rotulo="Planos" apoio="Os planos feitos e um novo" aoTocar={ir(() => router.navigate('/planos'))} />
           <Item icone="grafico" rotulo="Gestão da safra" apoio="Caderno de campo, estoque e custos" aoTocar={ir(() => router.navigate('/gestao'))} />
           <Item icone="atencao" rotulo="Registros de campo" apoio="O que foi visto na lavoura, e onde" aoTocar={ir(() => router.navigate('/registros'))} />
-          {usuario?.papel === 'admin' ? <Item icone="pessoas" rotulo="Pessoas da fazenda" apoio="Convidar, mudar o acesso, remover" aoTocar={ir(() => router.navigate('/equipe'))} /> : null}
-          <Item icone="ajustes" rotulo="Configurações" apoio="Conta e conexão com a John Deere" aoTocar={ir(() => router.navigate('/config'))} />
         </View>
 
+        <Item icone="ajustes" rotulo="Configurações" apoio="Conexões, avisos, fazenda e conta" aoTocar={ir(() => router.navigate('/config'))} />
         <Pressable accessibilityRole="button" onPress={ir(confirmarSaida)} style={styles.sair}>
           <Icone nome="sair" cor={cores.textoSobreEscuro} tamanho={20} />
           <Text style={styles.sairTexto}>Sair da conta</Text>
@@ -130,6 +131,7 @@ const styles = StyleSheet.create({
   email: { fontFamily: fontes.regular, fontSize: 14, lineHeight: 18, color: cores.suaveSobreEscuro },
   papel: { fontFamily: fontes.italico, fontSize: 13, lineHeight: 17, color: cores.suaveSobreEscuro },
   itens: { flex: 1, gap: 6 },
+  grupo: { fontFamily: fontes.rotulo, fontSize: 13, letterSpacing: 0.4, color: cores.suaveSobreEscuro, paddingLeft: 10, marginBottom: 2 },
   item: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 22, paddingHorizontal: 10 },
   itemTocado: { backgroundColor: 'rgba(241,242,236,0.10)' },
   itemIcone: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(241,242,236,0.35)', alignItems: 'center', justifyContent: 'center' },

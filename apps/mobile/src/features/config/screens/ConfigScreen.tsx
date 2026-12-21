@@ -1,123 +1,200 @@
-import { useRouter } from 'expo-router';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { ConexaoDeere, EstadoWhatsapp } from "@talhio/shared";
+import { useRouter } from "expo-router";
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useSair } from '@/features/auth';
-import { AvisoDeInsumo, PrecoDoDiesel, ResumoSemanal } from '@/features/ajustes';
-import { PassoConexao, useConexaoDeere, useMudarConexao } from '@/features/conexao';
-import { LinksLegais } from '@/features/legal';
-import { PassoWhatsapp } from '@/features/whatsapp';
-import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
-import { Icone } from '@/shared/components/Icone';
-import { useSessao } from '@/shared/lib/sessao';
-import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
+import { useAjustes } from "@/features/ajustes";
+import { useConexaoDeere } from "@/features/conexao";
+import { useWhatsapp } from "@/features/whatsapp";
+import { CabecalhoTela } from "@/shared/components/CabecalhoTela";
+import { useSessao } from "@/shared/lib/sessao";
+import { cores, fontes, MARGEM_TELA } from "@/shared/theme/tokens";
 
-const PAPEL = { admin: 'Administrador', leitura: 'Só consulta' } as const;
+import { GrupoDeAjustes, LinhaDeAjuste } from "../components/ListaDeAjustes";
 
+const PAPEL = { admin: "Administrador", leitura: "Só consulta" } as const;
+
+/** Selo da John Deere na lista: pronto ou o que falta, numa palavra. */
+function seloDaDeere(c: ConexaoDeere | null) {
+  if (!c) return null;
+  if (c.modo === "demonstracao")
+    return { texto: "Demonstração", variant: "ok" as const };
+  return c.estado === "pronto"
+    ? { texto: "Conectada", variant: "ok" as const }
+    : {
+        texto: c.estado === "desconectado" ? "Desconectada" : "Falta concluir",
+        variant: "falta" as const,
+      };
+}
+
+function seloDoWhatsapp(w: EstadoWhatsapp | null) {
+  if (!w || w.estado === "indisponivel") return null;
+  if (w.estado === "conectado")
+    return w.grupo
+      ? { texto: "Conectado", variant: "ok" as const }
+      : { texto: "Sem grupo", variant: "falta" as const };
+  return {
+    texto: w.estado === "desconectado" ? "Desconectado" : "Falta concluir",
+    variant: "falta" as const,
+  };
+}
+
+/**
+ * Configurações em lista, por assunto: cada linha abre a tela daquele ajuste. Os avisos (celular e grupo do WhatsApp)
+ * ficam na aba Ajustes das notificações; daqui há um atalho para lá. "Sair da conta" fica só no menu da conta.
+ */
 export function ConfigScreen() {
   // Tela empilhada por cima das abas (aberta pelo menu da conta): sem barra de baixo para reservar espaço.
   const { bottom } = useSafeAreaInsets();
   const sessao = useSessao();
   const router = useRouter();
-  const sair = useSair();
   const { conexao, atualizar } = useConexaoDeere();
-  const { desconectar, desconectando } = useMudarConexao();
-  const usuario = sessao.status === 'logado' ? sessao.usuario : null;
-  const admin = usuario?.papel === 'admin';
-  const podeDesconectar = admin && conexao?.modo === 'deere' && conexao.estado !== 'desconectado';
-
-  const confirmarDesconexao = () =>
-    Alert.alert('Desconectar a John Deere?', 'O Talhio deixa de ler as máquinas e os talhões desta fazenda até você conectar de novo.', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Desconectar', style: 'destructive', onPress: desconectar },
-    ]);
-  const confirmarSaida = () =>
-    Alert.alert('Sair da conta?', 'Você vai precisar entrar de novo com e-mail e senha.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Sair', style: 'destructive', onPress: sair }]);
+  const { whatsapp } = useWhatsapp();
+  const { ajustes } = useAjustes();
+  const usuario = sessao.status === "logado" ? sessao.usuario : null;
+  const admin = usuario?.papel === "admin";
+  const preco = ajustes?.precoDoDiesel;
+  const grupo = whatsapp?.estado === "conectado" ? whatsapp.grupo : null;
 
   return (
     <View style={styles.tela}>
       <ScrollView
-        contentContainerStyle={[styles.conteudo, { paddingBottom: Math.max(bottom, 16) + 16 }]}
+        contentContainerStyle={[
+          styles.conteudo,
+          { paddingBottom: Math.max(bottom, 16) + 16 },
+        ]}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={false} onRefresh={atualizar} tintColor={cores.milho} />}>
-        <CabecalhoTela voltar titulo="Configurações" subtitulo="Conta e conexões da fazenda" />
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={atualizar}
+            tintColor={cores.milho}
+          />
+        }
+      >
+        <CabecalhoTela
+          voltar
+          titulo="Configurações"
+          subtitulo={
+            usuario
+              ? `${usuario.nome} · ${usuario.dono ? "Dono da fazenda" : PAPEL[usuario.papel]}`
+              : "Conta e conexões da fazenda"
+          }
+        />
         <View style={styles.corpo}>
-          <Secao titulo="Conta">
-            <Linha rotulo="Nome" valor={usuario?.nome ?? '—'} />
-            <Linha rotulo="E-mail" valor={usuario?.email ?? '—'} />
-            <Linha rotulo="Acesso" valor={usuario ? (usuario.dono ? 'Dono da fazenda' : PAPEL[usuario.papel]) : '—'} ultima />
-          </Secao>
+          <GrupoDeAjustes titulo="Conexões">
+            <LinhaDeAjuste
+              rotulo="John Deere"
+              apoio="Máquinas, talhões e envio do plano"
+              selo={seloDaDeere(conexao)}
+              aoTocar={() => router.push("/config/john-deere")}
+            />
+            <LinhaDeAjuste
+              rotulo="WhatsApp"
+              apoio={
+                grupo
+                  ? `Grupo ${grupo.nome}`
+                  : "Relatórios e escala no grupo da fazenda"
+              }
+              selo={seloDoWhatsapp(whatsapp)}
+              aoTocar={() => router.push("/config/whatsapp")}
+              ultima
+            />
+          </GrupoDeAjustes>
 
-          <Secao titulo="Relatórios">
-            <PrecoDoDiesel />
-            <ResumoSemanal />
-            <AvisoDeInsumo />
-          </Secao>
+          <GrupoDeAjustes titulo="Avisos">
+            <LinhaDeAjuste
+              rotulo="Avisos e notificações"
+              apoio="O que chega no seu celular e no grupo do WhatsApp"
+              aoTocar={() =>
+                router.push({
+                  pathname: "/notificacoes",
+                  params: { aba: "ajustes" },
+                })
+              }
+              ultima
+            />
+          </GrupoDeAjustes>
 
-          <Secao titulo="WhatsApp">
-            <PassoWhatsapp />
-          </Secao>
-
-          <Secao titulo="John Deere">
-            <PassoConexao />
-            {podeDesconectar ? (
-              <Pressable accessibilityRole="button" disabled={desconectando} onPress={confirmarDesconexao} style={styles.perigo}>
-                <Text style={styles.perigoTexto}>{desconectando ? 'Desconectando…' : 'Desconectar a John Deere'}</Text>
-              </Pressable>
+          <GrupoDeAjustes titulo="Fazenda">
+            <LinhaDeAjuste
+              rotulo="Preço do diesel"
+              apoio={
+                typeof preco === "number"
+                  ? `R$ ${preco.toFixed(2).replace(".", ",")} por litro`
+                  : "Para os relatórios mostrarem o custo"
+              }
+              selo={
+                preco === null ? { texto: "Falta", variant: "falta" } : null
+              }
+              aoTocar={() => router.push("/config/diesel")}
+              ultima={!admin}
+            />
+            {admin ? (
+              <LinhaDeAjuste
+                rotulo="Pessoas da fazenda"
+                apoio="Convidar, mudar o acesso, remover"
+                aoTocar={() => router.push("/equipe")}
+                ultima
+              />
             ) : null}
-            <Text style={styles.passosApoio}>
-              O Talhio é compatível com o John Deere Operations Center. É um produto independente, sem patrocínio nem endosso da Deere & Company.
-            </Text>
-          </Secao>
+          </GrupoDeAjustes>
 
-          {admin ? (
-            <Pressable accessibilityRole="button" onPress={() => router.push('/onboarding')} style={styles.passos}>
-              <Text style={styles.passosTexto}>Rever os primeiros passos</Text>
-              <Text style={styles.passosApoio}>John Deere, talhões, WhatsApp e largura dos implementos</Text>
-            </Pressable>
-          ) : null}
+          <GrupoDeAjustes titulo="Cadastros">
+            <LinhaDeAjuste
+              rotulo="Implementos"
+              apoio="O que cada um faz, a largura e em qual máquina está"
+              aoTocar={() =>
+                router.navigate({
+                  pathname: "/maquinas",
+                  params: { aba: "implementos" },
+                })
+              }
+            />
+            <LinhaDeAjuste
+              rotulo="Talhões arquivados"
+              apoio="Restaurar um talhão ou apagar de vez"
+              aoTocar={() => router.push("/talhoes-arquivados")}
+              ultima
+            />
+          </GrupoDeAjustes>
 
-          {__DEV__ ? (
-            // Só em desenvolvimento: ver a tela de importação sem refazer o login da John Deere.
-            <Pressable accessibilityRole="button" onPress={() => router.push('/importando?previa=1')} style={styles.passos}>
-              <Text style={styles.passosTexto}>Ver a tela de importação (dev)</Text>
-              <Text style={styles.passosApoio}>Busca tudo de novo e fecha sozinha quando os dados chegam</Text>
-            </Pressable>
-          ) : null}
+          <GrupoDeAjustes titulo="Ajuda e conta">
+            {admin ? (
+              <LinhaDeAjuste
+                rotulo="Rever os primeiros passos"
+                apoio="John Deere, talhões, WhatsApp, diesel e implementos"
+                aoTocar={() => router.push("/onboarding")}
+              />
+            ) : null}
+            {__DEV__ ? (
+              // Só em desenvolvimento: ver a tela de importação sem refazer o login da John Deere.
+              <LinhaDeAjuste
+                rotulo="Ver a tela de importação (dev)"
+                apoio="Busca tudo de novo e fecha sozinha"
+                aoTocar={() => router.push("/importando?previa=1")}
+              />
+            ) : null}
+            <LinhaDeAjuste
+              rotulo="Minha conta"
+              apoio="Nome, e-mail, privacidade e termos"
+              aoTocar={() => router.push("/config/conta")}
+              ultima
+            />
+          </GrupoDeAjustes>
 
-          <Pressable accessibilityRole="button" onPress={() => router.push('/talhoes-arquivados')} style={styles.passos}>
-            <Text style={styles.passosTexto}>Talhões arquivados</Text>
-            <Text style={styles.passosApoio}>Restaurar um talhão ou apagar de vez</Text>
-          </Pressable>
-
-          <Pressable accessibilityRole="button" onPress={confirmarSaida} style={styles.sair}>
-            <Icone nome="sair" cor={cores.mata} tamanho={20} />
-            <Text style={styles.sairTexto}>Sair da conta</Text>
-          </Pressable>
-
-          <LinksLegais aviso="Para pedir uma cópia ou a exclusão dos seus dados, escreva para suporte@talhio.com.br." />
+          <Text style={styles.nota}>
+            O Talhio é compatível com o John Deere Operations Center. É um
+            produto independente, sem patrocínio nem endosso da Deere & Company.
+          </Text>
         </View>
       </ScrollView>
-    </View>
-  );
-}
-
-function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
-  return (
-    <View style={styles.secao}>
-      <Text style={styles.secaoTitulo}>{titulo}</Text>
-      <View style={styles.cartao}>{children}</View>
-    </View>
-  );
-}
-
-function Linha({ rotulo, valor, ultima }: { rotulo: string; valor: string; ultima?: boolean }) {
-  return (
-    <View style={[styles.linha, !ultima && styles.linhaBorda]}>
-      <Text style={styles.linhaRotulo}>{rotulo}</Text>
-      <Text style={styles.linhaValor} numberOfLines={1}>
-        {valor}
-      </Text>
     </View>
   );
 }
@@ -126,18 +203,11 @@ const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   conteudo: { gap: 18, flexGrow: 1 },
   corpo: { paddingHorizontal: MARGEM_TELA, gap: 20 },
-  secao: { gap: 8 },
-  secaoTitulo: { fontFamily: fontes.titulo, fontSize: 20, lineHeight: 24, color: cores.texto },
-  cartao: { backgroundColor: cores.cartao, borderWidth: 1, borderColor: cores.borda, borderRadius: 26, padding: 18, gap: 14 },
-  linha: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingBottom: 12 },
-  linhaBorda: { borderBottomWidth: 1, borderBottomColor: cores.borda },
-  linhaRotulo: { fontFamily: fontes.regular, fontSize: 15, color: cores.textoSuave },
-  linhaValor: { flex: 1, textAlign: 'right', fontFamily: fontes.rotuloLeve, fontSize: 15, color: cores.texto },
-  perigo: { minHeight: 48, borderRadius: 24, borderWidth: 2, borderColor: cores.perigo, alignItems: 'center', justifyContent: 'center' },
-  perigoTexto: { fontFamily: fontes.rotulo, fontSize: 16, color: cores.perigoTexto },
-  passos: { minHeight: 64, borderRadius: 26, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.cartao, paddingHorizontal: 18, paddingVertical: 12, justifyContent: 'center', gap: 2 },
-  passosTexto: { fontFamily: fontes.rotulo, fontSize: 16, color: cores.texto },
-  passosApoio: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoSuave },
-  sair: { minHeight: 54, borderRadius: 27, borderWidth: 2, borderColor: cores.mata, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  sairTexto: { fontFamily: fontes.rotulo, fontSize: 17, color: cores.mata },
+  nota: {
+    fontFamily: fontes.regular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: cores.textoSuave,
+    textAlign: "center",
+  },
 });

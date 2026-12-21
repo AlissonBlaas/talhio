@@ -75,11 +75,14 @@ export default function RootLayout() {
           <Stack.Screen name="onboarding" />
           {/* Depois de conectar a John Deere: sem voltar por gesto, sai sozinha quando os dados chegam. */}
           <Stack.Screen name="importando" options={{ gestureEnabled: false, animation: 'fade' }} />
-          <Stack.Screen name="config" />
+          <Stack.Screen name="config/index" />
+          <Stack.Screen name="config/john-deere" />
+          <Stack.Screen name="config/whatsapp" />
+          <Stack.Screen name="config/diesel" />
+          <Stack.Screen name="config/conta" />
           <Stack.Screen name="equipe" />
           <Stack.Screen name="talhoes" />
           <Stack.Screen name="notificacoes" />
-          <Stack.Screen name="filtros-das-notificacoes" />
           <Stack.Screen name="registros" />
           <Stack.Screen name="registro/[id]" />
           <Stack.Screen name="novo-registro" />

@@ -34,7 +34,7 @@ export const AlertaWhatsapp = memo(function AlertaWhatsapp() {
         <Text style={styles.titulo}>{titulo}</Text>
         <Text style={styles.descricao}>{texto}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={botao} hitSlop={8} onPress={() => router.push('/config')} style={styles.botao}>
+      <Pressable accessibilityRole="button" accessibilityLabel={botao} hitSlop={8} onPress={() => router.push('/config/whatsapp')} style={styles.botao}>
         <Text style={styles.botaoTexto}>{botao}</Text>
       </Pressable>
     </View>
