@@ -22,6 +22,11 @@ type Props = {
   aoTocarGrupo?: (ids: string[]) => void;
   /** Tira do mapa as máquinas sem sinal (a selecionada continua aparecendo). */
   esconderSemSinal?: boolean;
+  /**
+   * `pequeno`: para o mapa parado do Início, mais afastado. Desenhos menores e grupos que juntam só o que se
+   * cobriria de verdade, para as máquinas separadas não virarem um grupo só.
+   */
+  tamanho?: 'normal' | 'pequeno';
 };
 
 /** Desenhos próprios do Talhio, coloridos, vistos de cima (128 px). Carregados uma vez só. */
@@ -81,7 +86,10 @@ export function CamadaMaquinas({ aoTocar, aoTocarGrupo, ...dados }: Props) {
   return <Interna {...dados} aoTocar={useEventoEstavel(aoTocar)} aoTocarGrupo={noGrupo} />;
 }
 
-const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null, esconderSemSinal = false, aoTocar, aoTocarGrupo }: { geo: Props['geo']; selecionadaId?: string | null; esconderSemSinal?: boolean; aoTocar: (id: string) => void; aoTocarGrupo: (ids: string[]) => void }) {
+const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null, esconderSemSinal = false, tamanho = 'normal', aoTocar, aoTocarGrupo }: { geo: Props['geo']; selecionadaId?: string | null; esconderSemSinal?: boolean; tamanho?: Props['tamanho']; aoTocar: (id: string) => void; aoTocarGrupo: (ids: string[]) => void }) {
+  // Tudo que tem medida na tela é multiplicado por `f` (desenhos, pontinho, raio do grupo).
+  const f = tamanho === 'pequeno' ? 0.65 : 1;
+  const canto: [number, number] = [CANTO_DO_ESTADO[0] * f, CANTO_DO_ESTADO[1] * f];
   const ativa: Igual = ['==', ['get', 'id'], selecionadaId ?? ''];
   const semSinal: Igual = ['==', STATUS, 'sem-sinal'];
   // Escondidas, as sem sinal saem dos PONTOS (não só do desenho): senão continuariam contando nos grupos.
@@ -99,7 +107,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
       id="maquinas"
       data={emMovimento}
       cluster
-      clusterRadius={RAIO_DO_GRUPO}
+      clusterRadius={tamanho === 'pequeno' ? 14 : RAIO_DO_GRUPO}
       clusterMaxZoom={ZOOM_MAXIMO_DO_GRUPO}
       clusterProperties={SOMAS_DO_GRUPO as never}
       hitbox={AREA_DE_TOQUE}
@@ -125,7 +133,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         else if (ids[0]) aoTocar(ids[0]);
       }}>
       {/* Área de toque: um círculo invisível em volta de cada máquina e grupo, já que o desenho não tem mais fundo. */}
-      <Layer type="circle" id="maquinas-toque" source="maquinas" paint={{ 'circle-radius': 20, 'circle-color': '#FFFFFF', 'circle-opacity': 0 }} />
+      <Layer type="circle" id="maquinas-toque" source="maquinas" paint={{ 'circle-radius': 20 * f, 'circle-color': '#FFFFFF', 'circle-opacity': 0 }} />
       {/* O desenho da máquina (o tipo, e o trator com plantadeira quando o implemento dela planta). */}
       <Layer
         type="symbol"
@@ -136,7 +144,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
           'symbol-sort-key': ORDEM,
           'icon-image': ['case', ['in', ['get', 'desenho'], ['literal', DESENHOS]], ['concat', 'desenho-', ['get', 'desenho']], 'desenho-trator'],
           // Trabalhando é a maior; sem sinal fica menor e apagada (cresce só se for a selecionada).
-          'icon-size': ['case', ativa, 0.38, ['match', STATUS, 'trabalhando', 0.34, 'parada', 0.3, 0.26]],
+          'icon-size': ['case', ativa, 0.38 * f, ['match', STATUS, 'trabalhando', 0.34 * f, 'parada', 0.3 * f, 0.26 * f]],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         }}
@@ -150,11 +158,11 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         filter={SOLTA}
         layout={{ 'circle-sort-key': ORDEM }}
         paint={{
-          'circle-radius': ['case', ativa, 6.5, ['match', STATUS, 'sem-sinal', 4.5, 6]],
+          'circle-radius': ['case', ativa, 6.5 * f, ['match', STATUS, 'sem-sinal', 4.5 * f, 6 * f]],
           'circle-color': COR_DO_ESTADO,
           'circle-stroke-color': '#FFFFFF',
           'circle-stroke-width': 2,
-          'circle-translate': CANTO_DO_ESTADO,
+          'circle-translate': canto,
         }}
       />
       {/* A selecionada: só um tracejado em volta do desenho (que fica um pouco maior), sem fundo. */}
@@ -163,7 +171,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         id="maquinas-selecionada"
         source="maquinas"
         filter={['all', SOLTA, ativa]}
-        layout={{ 'icon-image': 'selecao-tracejada', 'icon-size': 0.34, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
+        layout={{ 'icon-image': 'selecao-tracejada', 'icon-size': 0.34 * f, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
       />
       {/* Máquinas perto demais umas das outras: UM trator, sem fundo, com o pontinho do estado mais importante do grupo e a quantidade no canto. */}
       <Layer
@@ -171,7 +179,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         id="maquinas-grupo-tipo"
         source="maquinas"
         filter={EH_GRUPO}
-        layout={{ 'icon-image': 'desenho-trator', 'icon-size': 0.34, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
+        layout={{ 'icon-image': 'desenho-trator', 'icon-size': 0.34 * f, 'icon-allow-overlap': true, 'icon-ignore-placement': true }}
       />
       {/* O estado mais importante do grupo, no mesmo canto que o pontinho de uma máquina só. */}
       <Layer
@@ -180,11 +188,11 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         source="maquinas"
         filter={EH_GRUPO}
         paint={{
-          'circle-radius': 6,
+          'circle-radius': 6 * f,
           'circle-color': ['case', ['>', ['to-number', ['get', 'trabalhando'], 0], 0], cores.folha, ['>', ['to-number', ['get', 'paradas'], 0], 0], cores.parada, cores.semSinalNoMapa],
           'circle-stroke-color': '#FFFFFF',
           'circle-stroke-width': 2,
-          'circle-translate': CANTO_DO_ESTADO,
+          'circle-translate': canto,
         }}
       />
       {/* A quantidade no canto de cima, à direita, presa à base (não solta embaixo). */}
@@ -196,7 +204,7 @@ const Interna = memo(function CamadaMaquinasInterna({ geo, selecionadaId = null,
         layout={{
           'icon-image': ['case', ['>', ['get', 'point_count'], 9], 'grupo-mais', ['concat', 'grupo-', ['to-string', ['get', 'point_count']]]],
           // O deslocamento é na medida do desenho, antes de reduzir: 80 x 0,2 = 16 pt.
-          'icon-size': 0.2,
+          'icon-size': 0.2 * f,
           'icon-offset': [80, -80],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,

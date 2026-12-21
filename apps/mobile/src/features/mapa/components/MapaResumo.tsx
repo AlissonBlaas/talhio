@@ -18,7 +18,7 @@ export function MapaResumo({ aoTocar }: { aoTocar: () => void }) {
   return (
     <MapaBase limites={mapa.limites} margem={MARGEM} interativo={false} mostrarAtribuicao={false} aoTocar={aoTocar}>
       <CamadaTalhoes geo={mapa.talhoesGeo} aoTocar={aoTocar} />
-      <CamadaMaquinas geo={mapa.maquinasGeo} aoTocar={aoTocar} />
+      <CamadaMaquinas geo={mapa.maquinasGeo} aoTocar={aoTocar} tamanho="pequeno" />
     </MapaBase>
   );
 }
