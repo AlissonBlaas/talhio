@@ -1,0 +1,1 @@
+ALTER TABLE "ajustes_da_fazenda" ADD COLUMN "aviso_de_insumo_no_grupo" boolean DEFAULT true NOT NULL;

@@ -23,6 +23,12 @@ export const nomeDeBusca = (nome: string) => semAcento(nome).replace(/\s+/g, ' '
 export class GestaoRepository {
   constructor(@Inject(BANCO) private readonly db: Banco) {}
 
+  /** As fazendas com alguma compra lançada: só nelas o Talhio sabe o saldo e pode avisar que um insumo vai faltar. */
+  async fazendasComCompras(): Promise<string[]> {
+    const linhas = await this.db.selectDistinct({ orgId: comprasDeInsumo.orgId }).from(comprasDeInsumo);
+    return linhas.map((l) => l.orgId);
+  }
+
   insumos(orgId: string): Promise<InsumoGuardado[]> {
     return this.db.select().from(insumos).where(eq(insumos.orgId, orgId)).orderBy(insumos.nome);
   }

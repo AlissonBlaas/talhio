@@ -40,6 +40,7 @@ export function NotificacoesScreen() {
 
   const abrir = (n: Notificacao) => {
     if (n.maquinaId) router.push({ pathname: '/maquina/[id]', params: { id: n.maquinaId } });
+    else if (n.destino === 'estoque') router.push('/gestao/estoque');
   };
 
   return (
@@ -75,7 +76,7 @@ export function NotificacoesScreen() {
           ) : itens.length === 0 ? (
             <View style={styles.vazio}>
               <Text style={styles.vazioTitulo}>Nenhum alerta por enquanto</Text>
-              <Text style={styles.vazioTexto}>{filtros.desligados > 0 ? 'Você desligou alguns tipos de aviso em Filtros: eles não aparecem aqui. ' : ''}Quando uma máquina parar no meio do trabalho, ficar sem sinal, estiver com o tanque baixo ou registrar uma falha, o aviso aparece aqui e no seu celular.</Text>
+              <Text style={styles.vazioTexto}>{filtros.desligados > 0 ? 'Você desligou alguns tipos de aviso em Filtros: eles não aparecem aqui. ' : ''}Quando uma máquina parar no meio do trabalho, ficar sem sinal, estiver com o tanque baixo ou registrar uma falha, ou quando um insumo estiver acabando, o aviso aparece aqui e no seu celular.</Text>
             </View>
           ) : (
             itens.map((n, indice) => <CartaoNotificacao key={n.id} notificacao={n} nova={indice < (novasAoAbrir.current ?? 0)} aoAbrir={abrir} />)

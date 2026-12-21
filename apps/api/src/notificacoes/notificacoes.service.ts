@@ -67,7 +67,7 @@ export class NotificacoesService {
     const { invalidos } = await this.push.enviar(tokens, {
       titulo: nova.titulo,
       texto: nova.texto,
-      dados: { notificacaoId: nova.id, tipo: nova.tipo, ...(nova.maquinaId ? { maquinaId: nova.maquinaId } : {}) },
+      dados: { notificacaoId: nova.id, tipo: nova.tipo, ...(nova.maquinaId ? { maquinaId: nova.maquinaId } : {}), ...(nova.destino ? { destino: nova.destino } : {}) },
     });
     await this.dispositivos.removerInvalidos(invalidos);
     return true;

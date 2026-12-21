@@ -1154,7 +1154,7 @@ Backend (`apps/api/src`)
   período ("≈" se estimado), saldo, o que os planos ainda vão usar e quanto falta; não vai em relatório de só algumas
   máquinas; falha nela não desfaz o relatório. Web (18/12, pedido do Alisson: "faça as telas para o web"): `apps/web/app/features/gestao`, mesma API e mesmas regras do app,
   rotas `/gestao`, `/gestao/estoque`, `/gestao/compra?insumoId=`, `/gestao/talhoes/:id` e `/gestao/talhoes/:id/lancar?planoId=`,
-  item "Gestão da safra" no menu; talhões em tabela. FALTA: aviso de falta sozinho por push, IA. Não visto num aparelho.
+  item "Gestão da safra" no menu; talhões em tabela. FALTA: IA (o aviso de falta saiu em 21/12, ver abaixo). Não visto num aparelho.
 - Gestão da safra editável (18/12, revisão do PR 4; o Alisson: "tem que dar para editar tudo isso"). `PUT|DELETE
   /v1/gestao/compras/:id`, `PUT|DELETE /v1/gestao/insumos/:id`, `PUT /v1/gestao/manejos/:id` (todas `@SoAdmin`).
   Insumo: nome (o antigo vira `insumos.apelidos`, o plano escrito com ele continua achando), grupo, unidade, mínimo e
@@ -1188,6 +1188,18 @@ Backend (`apps/api/src`)
   continuam do Talhio. Chamadas a mais: uma por operação nova ou mudada; fazenda que não documenta (a Mangueira) = zero.
   NÃO conferido com conta real: formas das respostas, se a lista traz `products`/`varieties` sem `embed`, os `unitId` em
   métrico, a colheita em massa e o `productType` dos totais. Testes usam os exemplos da documentação.
+- Aviso de insumo acabando (21/12, pedido do Alisson): `AvisoDeInsumoService` (`gestao/aviso-de-insumo.service.ts`, textos
+  em `aviso-de-insumo.ts`) roda a cada 15 min, só das 7h às 20h de Brasília, com a John Deere de verdade e `PUSH_ALERTAS`
+  ligado, nas fazendas com alguma compra lançada (`GestaoRepository.fazendasComCompras`; demonstração fora). Insumo
+  `emFalta` (saldo abaixo do que os planos ainda vão usar, ou abaixo do mínimo) vira UMA notificação (aba + push) com a
+  chave `insumo:<id>` e o tipo `combustivel-baixo` (NUNCA tipo novo: app antigo recusa) e `destino: 'estoque'`
+  (`Notificacao.destino`, opcional; derivado da chave ao ler; tocar abre `/gestao/estoque` no app, "Ver estoque" na web).
+  Fecha sozinha quando o saldo volta a cobrir ou o insumo some; o mesmo insumo não avisa de novo antes de 24 h. Categoria
+  nova `insumo` em `CategoriaDeAvisoSchema` (filtros de cada pessoa; `semAsDesligadas` separa insumo de combustível pela
+  chave). Os que entraram em falta na rodada vão juntos numa mensagem ao grupo do WhatsApp, se o ajuste
+  `avisoDeInsumoNoGrupo` (coluna `ajustes_da_fazenda.aviso_de_insumo_no_grupo`, migração 0054, ligado por padrão) estiver
+  ligado e houver grupo; erro do WhatsApp não desfaz a notificação. Interruptor "Insumo acabando no WhatsApp" na Config >
+  Relatórios (app e web). NÃO testado com push nem WhatsApp reais.
 - Área do lançamento à mão sempre preenchida (18/12, o Alisson: "a área feita não deveria vir preenchida?"): vem a cobertura das máquinas no talhão e dia (`GET /v1/gestao/area-feita`); sem máquina com sinal no dia, vem a área do talhão inteiro (`areaDoTalhaoHa`), com o aviso dizendo de onde veio. No app e na web (`useFormularioDoManejo`, `AjudaDaArea`).
 - Contrato de licença de API da John Deere (14/12, reunião com a John Deere Brasil; o contrato chega na semana de 21/12).
   (1) Privacidade e termos (cláusula 3.5.1): `apps/site` ganhou `/privacidade` e `/termos` (`routes/privacidade.tsx`,

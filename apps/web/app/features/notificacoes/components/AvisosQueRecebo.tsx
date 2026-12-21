@@ -9,6 +9,7 @@ const AVISOS: { categoria: CategoriaDeAviso; nome: string; quando: string }[] = 
   { categoria: "combustivel-baixo", nome: "Combustível baixo", quando: "Quando o tanque de uma máquina está acabando." },
   { categoria: "falha-maquina", nome: "Falha da máquina", quando: "Os códigos de falha que a própria máquina registra." },
   { categoria: "manutencao", nome: "Manutenção chegando", quando: "Quando faltam poucas horas para a revisão de uma máquina." },
+  { categoria: "insumo", nome: "Insumo acabando", quando: "Quando o estoque de um insumo não cobre o que os planos ainda vão usar, ou fica abaixo do mínimo." },
 ];
 
 /**

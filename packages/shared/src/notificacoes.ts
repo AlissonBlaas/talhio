@@ -24,6 +24,11 @@ export const NotificacaoSchema = z.object({
   criadaEm: z.string(),
   /** Quando o problema acabou (a máquina voltou a andar, o tanque foi enchido...). Nulo = ainda acontece. */
   resolvidaEm: z.string().nullable(),
+  /**
+   * Para onde o aviso leva quando não é de uma máquina: `estoque` = a tela de estoque da Gestão da safra (insumo
+   * acabando). Texto livre de propósito: valor que o app não conhece é ignorado. Ausente em API antiga.
+   */
+  destino: z.string().optional(),
 });
 export type Notificacao = z.infer<typeof NotificacaoSchema>;
 
@@ -46,13 +51,15 @@ export type RemoverDispositivo = z.infer<typeof RemoverDispositivoSchema>;
 
 /**
  * Os avisos que cada pessoa pode desligar para si. É o tipo da notificação, com a manutenção separada das falhas (as
- * duas usam o tipo `falha-maquina`, mas quem quer saber da revisão pode não querer cada código de diagnóstico).
+ * duas usam o tipo `falha-maquina`, mas quem quer saber da revisão pode não querer cada código de diagnóstico) e o
+ * insumo acabando separado do combustível baixo (os dois usam o tipo `combustivel-baixo`: o app antigo recusa a lista
+ * inteira se chegar um tipo que ele não conhece).
  */
-export const CategoriaDeAvisoSchema = z.enum(['maquina-parada', 'sem-sinal', 'combustivel-baixo', 'falha-maquina', 'manutencao']);
+export const CategoriaDeAvisoSchema = z.enum(['maquina-parada', 'sem-sinal', 'combustivel-baixo', 'falha-maquina', 'manutencao', 'insumo']);
 export type CategoriaDeAviso = z.infer<typeof CategoriaDeAvisoSchema>;
 
-/** Em que categoria um aviso cai: o aviso de manutenção tem a chave `manutencao:<máquina>`. */
-export const categoriaDoAviso = (tipo: TipoDeNotificacao, chave: string): CategoriaDeAviso => (chave.startsWith('manutencao:') ? 'manutencao' : tipo);
+/** Em que categoria um aviso cai: o de manutenção tem a chave `manutencao:<máquina>`; o de insumo, `insumo:<insumo>`. */
+export const categoriaDoAviso = (tipo: TipoDeNotificacao, chave: string): CategoriaDeAviso => (chave.startsWith('manutencao:') ? 'manutencao' : chave.startsWith('insumo:') ? 'insumo' : tipo);
 
 /**
  * O que a pessoa escolheu NÃO receber. Vale só para ela: o aviso desligado não chega como push nem aparece na aba

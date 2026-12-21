@@ -648,6 +648,8 @@ export const ajustesDaFazenda = pgTable('ajustes_da_fazenda', {
   resumoSemanal: boolean('resumo_semanal').notNull().default(true),
   /** A segunda-feira (AAAA-MM-DD) do último resumo semanal tratado: é o que impede mandar duas vezes. */
   resumoSemanalEm: text('resumo_semanal_em'),
+  /** Aviso no grupo do WhatsApp quando um insumo com compra vai faltar. */
+  avisoDeInsumoNoGrupo: boolean('aviso_de_insumo_no_grupo').notNull().default(true),
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 });
 
