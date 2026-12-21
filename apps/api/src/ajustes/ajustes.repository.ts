@@ -18,9 +18,10 @@ export class AjustesRepository {
   }
 
   async ler(orgId: string): Promise<Required<Ajustes>> {
-    const [l] = await this.db.select({ precoDoDiesel: ajustesDaFazenda.precoDoDiesel, resumoSemanal: ajustesDaFazenda.resumoSemanal }).from(ajustesDaFazenda).where(eq(ajustesDaFazenda.orgId, orgId)).limit(1);
-    // Fazenda sem linha de ajustes: o resumo semanal vale ligado, como o padrão da coluna.
-    return { precoDoDiesel: l?.precoDoDiesel ?? null, resumoSemanal: l?.resumoSemanal ?? true };
+    const [l] = await this.db
+      .select({ precoDoDiesel: ajustesDaFazenda.precoDoDiesel, resumoSemanal: ajustesDaFazenda.resumoSemanal, avisoDeInsumoNoGrupo: ajustesDaFazenda.avisoDeInsumoNoGrupo }).from(ajustesDaFazenda).where(eq(ajustesDaFazenda.orgId, orgId)).limit(1);
+    // Fazenda sem linha de ajustes: o resumo semanal e o aviso de insumo valem ligados, como o padrão das colunas.
+    return { precoDoDiesel: l?.precoDoDiesel ?? null, resumoSemanal: l?.resumoSemanal ?? true, avisoDeInsumoNoGrupo: l?.avisoDeInsumoNoGrupo ?? true };
   }
 
   /** Grava só o que veio: mudar o resumo semanal não apaga o preço do diesel, e vice-versa. */
@@ -28,6 +29,7 @@ export class AjustesRepository {
     const mudancas = {
       ...(ajustes.precoDoDiesel !== undefined ? { precoDoDiesel: ajustes.precoDoDiesel } : {}),
       ...(ajustes.resumoSemanal !== undefined ? { resumoSemanal: ajustes.resumoSemanal } : {}),
+      ...(ajustes.avisoDeInsumoNoGrupo !== undefined ? { avisoDeInsumoNoGrupo: ajustes.avisoDeInsumoNoGrupo } : {}),
     };
     await this.db
       .insert(ajustesDaFazenda)

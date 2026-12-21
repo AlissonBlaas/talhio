@@ -10,7 +10,7 @@ configurarExibicao();
 
 /**
  * Liga o push enquanto há login: registra o aparelho, atualiza a aba quando chega um aviso com o app aberto e abre a
- * máquina quando a pessoa toca no aviso. Montar uma vez, na raiz, só com o usuário logado.
+ * máquina (ou o estoque, no aviso de insumo) quando a pessoa toca no aviso. Montar uma vez, na raiz, só com o usuário logado.
  */
 export function usePushDoApp(): void {
   const queryClient = useQueryClient();
@@ -24,8 +24,10 @@ export function usePushDoApp(): void {
     const recebida = Notifications.addNotificationReceivedListener(() => void queryClient.invalidateQueries({ queryKey: notificacoesKeys.todas }));
     const tocada = Notifications.addNotificationResponseReceivedListener((resposta) => {
       void queryClient.invalidateQueries({ queryKey: notificacoesKeys.todas });
-      const maquinaId = resposta.notification.request.content.data?.maquinaId;
+      const dados = resposta.notification.request.content.data;
+      const maquinaId = dados?.maquinaId;
       if (typeof maquinaId === 'string' && maquinaId) router.push({ pathname: '/maquina/[id]', params: { id: maquinaId } });
+      else if (dados?.destino === 'estoque') router.push('/gestao/estoque');
       else router.push('/notificacoes');
     });
     return () => {

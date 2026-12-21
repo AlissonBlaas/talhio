@@ -69,12 +69,12 @@ describe('resumo semanal automático', () => {
     const { fake, resumo, ajustes } = await montar();
     await ajustes.gravar('org-demo', { precoDoDiesel: 6.2 });
     await ajustes.gravar('org-demo', { resumoSemanal: false });
-    expect(await ajustes.ler('org-demo')).toEqual({ precoDoDiesel: 6.2, resumoSemanal: false });
+    expect(await ajustes.ler('org-demo')).toEqual({ precoDoDiesel: 6.2, resumoSemanal: false, avisoDeInsumoNoGrupo: true });
     expect(await resumo.rodar(SEGUNDA_9H)).toEqual([]);
     expect(fake.enviadasNoGrupo).toEqual([]);
     // O app antigo manda só o preço: o resumo continua como estava.
     await ajustes.gravar('org-demo', { precoDoDiesel: 6.5 });
-    expect(await ajustes.ler('org-demo')).toEqual({ precoDoDiesel: 6.5, resumoSemanal: false });
+    expect(await ajustes.ler('org-demo')).toEqual({ precoDoDiesel: 6.5, resumoSemanal: false, avisoDeInsumoNoGrupo: true });
     await ajustes.gravar('org-demo', { resumoSemanal: true });
     expect(await resumo.rodar(SEGUNDA_9H)).toEqual(['org-demo']);
   });

@@ -3,7 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSair } from '@/features/auth';
-import { PrecoDoDiesel, ResumoSemanal } from '@/features/ajustes';
+import { AvisoDeInsumo, PrecoDoDiesel, ResumoSemanal } from '@/features/ajustes';
 import { PassoConexao, useConexaoDeere, useMudarConexao } from '@/features/conexao';
 import { LinksLegais } from '@/features/legal';
 import { PassoWhatsapp } from '@/features/whatsapp';
@@ -51,6 +51,7 @@ export function ConfigScreen() {
           <Secao titulo="Relatórios">
             <PrecoDoDiesel />
             <ResumoSemanal />
+            <AvisoDeInsumo />
           </Secao>
 
           <Secao titulo="WhatsApp">

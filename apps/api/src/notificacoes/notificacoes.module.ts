@@ -14,6 +14,6 @@ import { TradutorDeFalhas } from './tradutor-de-falhas.service.js';
   imports: [MaquinasModule, IaModule],
   controllers: [NotificacoesController],
   providers: [DispositivosRepository, NotificacoesRepository, ExpoPushService, NotificacoesService, TradutorDeFalhas, MotorDeAlertasService, { provide: HTTP_EXPO, useValue: fetch }],
-  exports: [NotificacoesService],
+  exports: [NotificacoesService, NotificacoesRepository],
 })
 export class NotificacoesModule {}

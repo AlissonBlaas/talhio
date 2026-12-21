@@ -17,18 +17,23 @@ const paraContrato = (l: typeof notificacoes.$inferSelect): Notificacao => ({
   texto: l.texto,
   criadaEm: l.criadaEm.toISOString(),
   resolvidaEm: l.resolvidaEm?.toISOString() ?? null,
+  ...(l.chave.startsWith('insumo:') ? { destino: 'estoque' } : {}),
 });
 
 /**
- * A condição que tira da consulta os avisos das categorias desligadas. Manutenção e falha usam o mesmo `tipo`: quem as
- * separa é a chave (`manutencao:<máquina>`). Sem nada desligado, não há condição.
+ * A condição que tira da consulta os avisos das categorias desligadas. Manutenção e falha usam o mesmo `tipo`, e insumo
+ * e combustível também: quem as separa é a chave (`manutencao:<máquina>`, `insumo:<insumo>`). Sem nada desligado, não
+ * há condição.
  */
 function semAsDesligadas(desligadas: CategoriaDeAviso[]): SQL | undefined {
   const partes: SQL[] = [];
   const ehManutencao = sql`${notificacoes.chave} like 'manutencao:%'`;
+  const ehInsumo = sql`${notificacoes.chave} like 'insumo:%'`;
   for (const categoria of new Set(desligadas)) {
     if (categoria === 'manutencao') partes.push(sql`not (${ehManutencao})`);
+    else if (categoria === 'insumo') partes.push(sql`not (${ehInsumo})`);
     else if (categoria === 'falha-maquina') partes.push(sql`not (${notificacoes.tipo} = 'falha-maquina' and not (${ehManutencao}))`);
+    else if (categoria === 'combustivel-baixo') partes.push(sql`not (${notificacoes.tipo} = 'combustivel-baixo' and not (${ehInsumo}))`);
     else partes.push(sql`${notificacoes.tipo} <> ${categoria}`);
   }
   return partes.length ? and(...partes) : undefined;

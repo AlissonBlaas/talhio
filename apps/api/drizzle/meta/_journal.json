@@ -379,6 +379,13 @@
       "when": 1797630872977,
       "tag": "0053_manejos_da_deere",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797849758028,
+      "tag": "0054_aviso_de_insumo",
+      "breakpoints": true
     }
   ]
 }

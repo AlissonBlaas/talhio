@@ -37,7 +37,7 @@ export function NotificacoesScreen() {
       ) : erro ? (
         <ErroComTentarDeNovo mensagem={erro.message} aoTentar={atualizar} />
       ) : avisos.length === 0 ? (
-        <Vazio>Nenhum aviso. Quando uma máquina parar, perder o sinal, ficar com pouco combustível ou acusar falha, aparece aqui.</Vazio>
+        <Vazio>Nenhum aviso. Quando uma máquina parar, perder o sinal, ficar com pouco combustível ou acusar falha, ou quando um insumo estiver acabando, aparece aqui.</Vazio>
       ) : (
         <ul className="lista-de-avisos">
           {avisos.map((aviso) => (
@@ -55,6 +55,11 @@ export function NotificacoesScreen() {
                     <>
                       {" · "}
                       <Link to={`/maquinas/${encodeURIComponent(aviso.maquinaId)}`}>Ver máquina</Link>
+                    </>
+                  ) : aviso.destino === "estoque" ? (
+                    <>
+                      {" · "}
+                      <Link to="/gestao/estoque">Ver estoque</Link>
                     </>
                   ) : null}
                 </span>
