@@ -54,10 +54,24 @@ preparar() {
   if quer android; then
     local senha apelido senha_chave
     guardar_arquivo "Conta de serviço .json do Google Play" google-play.json
-    guardar_arquivo "Keystore do Android" android.keystore
-    read -r -s -p "Senha do keystore (não aparece): " senha; echo
-    read -r -p "Apelido da chave (key alias): " apelido
-    read -r -s -p "Senha da chave (vazio = a mesma): " senha_chave; echo
+    local exportado="$RAIZ/apps/mobile/credentials.json"
+    if [[ -f "$exportado" ]]; then
+      # Baixado do Expo (eas credentials > Download credentials): já traz o arquivo e as senhas. Muda de lugar, para as
+      # chaves não ficarem dentro do repositório.
+      campo() { node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).android.keystore[process.argv[2]]' "$exportado" "$1"; }
+      senha="$(campo keystorePassword)"; apelido="$(campo keyAlias)"; senha_chave="$(campo keyPassword)"
+      cp "$RAIZ/apps/mobile/$(campo keystorePath)" "$CHAVES/android.keystore"
+      cp "$exportado" "$CHAVES/credentials-do-expo.json"
+      cmp -s "$RAIZ/apps/mobile/$(campo keystorePath)" "$CHAVES/android.keystore" || erro "a cópia do keystore falhou"
+      rm "$RAIZ/apps/mobile/$(campo keystorePath)"
+      rm "$exportado"
+      echo "Keystore baixado do Expo: guardado."
+    else
+      guardar_arquivo "Keystore do Android" android.keystore
+      read -r -s -p "Senha do keystore (não aparece): " senha; echo
+      read -r -p "Apelido da chave (key alias): " apelido
+      read -r -s -p "Senha da chave (vazio = a mesma): " senha_chave; echo
+    fi
     printf 'ANDROID_SENHA=%q\nANDROID_APELIDO=%q\nANDROID_SENHA_DA_CHAVE=%q\n' "$senha" "$apelido" "${senha_chave:-$senha}" > "$CHAVES/android.env"
   fi
   chmod 600 "$CHAVES"/*
