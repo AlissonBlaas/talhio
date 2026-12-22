@@ -39,9 +39,24 @@ function perguntarPeloCanal(pergunta: Pergunta, aoTrecho: (texto: string) => voi
   return promessa;
 }
 
+/** Quanto esperar o canal ao vivo abrir antes de usar a rota normal. */
+const ESPERA_DO_CANAL_MS = 5_000;
+
+/**
+ * O app acabou de abrir ou de voltar para a tela: o canal ainda está conectando. Vale esperar um pouco, porque a rota
+ * normal só devolve a resposta inteira no fim e o iPhone desiste de um pedido que fica 60 s sem receber nada.
+ */
+async function canalPronto(): Promise<void> {
+  const limite = Date.now() + ESPERA_DO_CANAL_MS;
+  while (canalAoVivo.estado() !== 'aberto' && Date.now() < limite) await new Promise((r) => setTimeout(r, 200));
+}
+
 export const assistenteApi = {
   /** Resposta aos poucos quando o canal ao vivo está aberto; senão, pela rota normal (de uma vez). */
-  perguntarEmFluxo: (pergunta: Pergunta, aoTrecho: (texto: string) => void): Promise<Resposta> => perguntarPeloCanal(pergunta, aoTrecho) ?? assistenteApi.perguntar(pergunta),
+  perguntarEmFluxo: async (pergunta: Pergunta, aoTrecho: (texto: string) => void): Promise<Resposta> => {
+    await canalPronto();
+    return perguntarPeloCanal(pergunta, aoTrecho) ?? assistenteApi.perguntar(pergunta);
+  },
   perguntar: async (pergunta: Pergunta): Promise<Resposta> => RespostaSchema.parse(await apiClient.post('/assistente/mensagens', pergunta)),
   listarConversas: async (pular: number): Promise<PaginaDeConversas> => PaginaDeConversasSchema.parse(await apiClient.get(`/assistente/conversas?pular=${pular}`)),
   /** O fim da conversa; com `antes`, o trecho imediatamente anterior à mensagem desse número. */

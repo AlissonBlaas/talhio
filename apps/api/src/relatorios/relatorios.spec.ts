@@ -44,6 +44,15 @@ describe('RelatoriosService', () => {
     expect(relatorio.porMaquina.filter((m) => m.destaque).map((m) => m.maquinaId)).toEqual(['m-6m195']);
   });
 
+  it('só os totais (histórico da IA): os mesmos números do relatório do mês, sem ler o período anterior', async () => {
+    const inteiro = await service.montar('org-demo', 'mes', '2026-09-15', AGORA);
+    const totais = await service.montar('org-demo', 'mes', '2026-09-15', AGORA, undefined, undefined, 'totais');
+    expect(totais.porMaquina).toEqual(inteiro.porMaquina);
+    for (const campo of ['areaHa', 'horas', 'litros', 'consumoLPorHa', 'consumoLPorHora', 'paradoMin'] as const) expect(totais.indicadores[campo].valor).toBe(inteiro.indicadores[campo].valor);
+    expect(totais.indicadores.areaForaDosTalhoesHa).toBe(inteiro.indicadores.areaForaDosTalhoesHa);
+    expect(totais.indicadores.horas.anterior).toBe(0);
+  });
+
   it('divide os hectares pela operação do plano que valia para cada máquina; sem plano algum, não divide', async () => {
     const semPlanos = await service.montar('org-demo', 'mes', '2026-10-15', AGORA); // outro período: o do dia fica guardado por 10 s
     expect(semPlanos.porOperacao).toEqual([]);

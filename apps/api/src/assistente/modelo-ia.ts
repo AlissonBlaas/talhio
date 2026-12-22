@@ -185,6 +185,22 @@ function ferramentasOferecidas(ferramentas: Ferramentas) {
 
 /** Quantas vezes o modelo pode pedir dados antes de responder. */
 const RODADAS_DE_CONSULTA = 8;
+/** Depois deste tempo consultando, o modelo responde com o que já tem, em vez de pedir mais dados. */
+const TEMPO_DE_CONSULTA_MS = 60_000;
+/** Vai junto do último resultado quando não há mais consultas. */
+const RESPONDA_AGORA = '[Sistema] Acabaram as consultas desta resposta. Responda agora à pergunta com os números que já vieram; o que faltar, diga em uma frase que não tem.';
+/** O prazo do cliente só vale até a resposta começar; este é o teto de um pedido inteiro, para conexão que parou no meio. */
+const TETO_DO_PEDIDO_MS = 150_000;
+
+/**
+ * A resposta começou e caiu no meio (conexão perdida, fornecedor sobrecarregado). O cliente da Anthropic só tenta de
+ * novo sozinho ANTES de a resposta começar; daí em diante o erro subia e a pessoa tinha que refazer a pergunta.
+ */
+export function caiuNoMeio(erro: unknown): boolean {
+  if (erro instanceof Anthropic.APIUserAbortError || erro instanceof Anthropic.APIConnectionTimeoutError) return false;
+  if (erro instanceof Anthropic.APIError) return erro.status === undefined;
+  return erro instanceof Anthropic.AnthropicError;
+}
 
 /** Sem chave configurada: toda pergunta falha com um erro claro. */
 export class IaDesligada implements ModeloIa {
@@ -197,7 +213,7 @@ export class IaDesligada implements ModeloIa {
   }
 }
 
-const LIMITE_DE_SAIDA = 6000;
+const LIMITE_DE_SAIDA = 16_000;
 
 /**
  * As instruções em dois blocos para o cache do modelo: o FIXO (regras e guia do aplicativo, iguais para toda fazenda)
@@ -243,7 +259,22 @@ export class IaAnthropic implements ModeloIa {
       let texto = '';
       const oferecidas = ferramentas ? ferramentasOferecidas(ferramentas) : [];
       const system = blocosDasInstrucoes(instrucoes);
-      const pedir = async (): Promise<Anthropic.Message> => {
+      // Uma resposta que já apareceu na tela e caiu no meio é refeita calada: o texto final substitui o da tela.
+      let calado = false;
+      const pedir = async (encerrar = false): Promise<Anthropic.Message> => {
+        for (let tentativa = 1; ; tentativa++) {
+          const antes = texto;
+          try {
+            return await pedirUmaVez(encerrar);
+          } catch (e) {
+            if (tentativa > 1 || !caiuNoMeio(e)) throw e;
+            etapas.push(`a resposta caiu no meio (${e instanceof Error ? e.message.slice(0, 120) : String(e)}), pedida de novo`);
+            if (texto !== antes) calado = true;
+            texto = antes;
+          }
+        }
+      };
+      const pedirUmaVez = async (encerrar: boolean): Promise<Anthropic.Message> => {
         const comeco = Date.now();
         // SEMPRE em fluxo, mesmo quando ninguém acompanha o texto: num pedido sem fluxo o prazo do cliente valia para a
         // resposta inteira, e uma resposta comprida (um mês, com tabela) estourava.
@@ -253,13 +284,14 @@ export class IaAnthropic implements ModeloIa {
           max_tokens: LIMITE_DE_SAIDA,
           system,
           messages: mensagens,
-          ...(oferecidas.length ? { tools: oferecidas.map((f) => f.definicao) } : {}),
+          ...(oferecidas.length ? { tools: oferecidas.map((f) => f.definicao), ...(encerrar ? { tool_choice: { type: 'none' as const } } : {}) } : {}),
         });
         fluxo.on('text', (trecho) => {
           texto += trecho;
-          aoTrecho?.(trecho);
+          if (!calado) aoTrecho?.(trecho);
         });
-        const resposta = await fluxo.finalMessage();
+        const teto = setTimeout(() => fluxo.abort(), TETO_DO_PEDIDO_MS);
+        const resposta = await fluxo.finalMessage().finally(() => clearTimeout(teto));
         const uso = resposta.usage;
         etapas.push(`modelo ${Date.now() - comeco} ms (entrada ${uso.input_tokens} + cache lido ${uso.cache_read_input_tokens ?? 0} + cache gravado ${uso.cache_creation_input_tokens ?? 0}, saída ${uso.output_tokens})`);
         return resposta;
@@ -297,9 +329,13 @@ export class IaAnthropic implements ModeloIa {
         for (const m of mensagens) if (Array.isArray(m.content)) for (const bloco of m.content) if (bloco.type === 'tool_result') delete bloco.cache_control;
         const ultimo = resultados[resultados.length - 1];
         if (ultimo) ultimo.cache_control = { type: 'ephemeral' };
-        mensagens.push({ role: 'assistant', content: resposta.content }, { role: 'user', content: resultados });
+        // Última consulta permitida (por quantidade ou por tempo): o próximo pedido tem que ser a resposta. Antes o modelo
+        // podia gastar a última rodada pedindo mais uma conta, e a pergunta terminava em erro, sem texto nenhum.
+        const encerrar = rodada + 1 >= RODADAS_DE_CONSULTA || Date.now() - inicio > TEMPO_DE_CONSULTA_MS;
+        if (encerrar) etapas.push('sem mais consultas');
+        mensagens.push({ role: 'assistant', content: resposta.content }, { role: 'user', content: encerrar ? [...resultados, { type: 'text', text: RESPONDA_AGORA }] : resultados });
         aoNovaRodada?.();
-        resposta = await pedir();
+        resposta = await pedir(encerrar);
       }
       // Vale só o texto da ÚLTIMA rodada. O que o modelo escreveu antes de pedir uma consulta ou uma conta é rascunho
       // (muitas vezes com conta de cabeça): somado à resposta, fazia a conferência recusar números e pedir outra resposta

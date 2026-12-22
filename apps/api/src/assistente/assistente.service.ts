@@ -9,7 +9,7 @@ import { RelatoriosEnvioService } from '../relatorios/relatorios-envio.service.j
 import { RegistrosService } from '../registros/registros.service.js';
 import { RelatoriosService } from '../relatorios/relatorios.service.js';
 import { diaLocal } from '../shared/dia.js';
-import { consultaPrevia } from './consulta-previa.js';
+import { consultasPrevias } from './consulta-previa.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { ConversasRepository, type Dono } from './conversas.repository.js';
 import { calcular, ContaInvalida, ehConstante } from './calculo.js';
@@ -277,16 +277,21 @@ export class AssistenteService {
       // pedir (uma volta inteira ao modelo a menos). O resultado entra nas consultas (conferência) e vai ao modelo depois
       // dos DADOS. Na dúvida (`consultaPrevia` null), o modelo escolhe a consulta, como sempre.
       let previa = '';
-      const provavel = consultaPrevia(texto, diaLocal(agora));
-      if (provavel && ferramentas.consultarRelatorio) {
-        try {
-          const pedidoPrevio = { periodo: provavel.periodo, ...(provavel.data ? { data: provavel.data } : {}) };
-          const relatorio = await ferramentas.consultarRelatorio(pedidoPrevio);
-          previa = `\n\nCONSULTA JÁ FEITA NESTA RESPOSTA, consultar_relatorio ${JSON.stringify(pedidoPrevio)} (${provavel.rotulo}). Se a pergunta é sobre esse período, use estes números direto, sem consultar de novo:\n${JSON.stringify(relatorio)}`;
-          etapa(`consulta prévia (${provavel.rotulo})`);
-        } catch {
-          // Sem a consulta prévia, o modelo pede sozinho, como sempre.
-        }
+      // Pergunta sobre o ano, ou "o que ajustar/economizar", pede também o histórico mensal: os dois são lidos juntos.
+      const provaveis = consultasPrevias(texto, diaLocal(agora));
+      if (provaveis.length > 0) {
+        const lidas = await Promise.all(
+          provaveis.map(async (c) => {
+            try {
+              const resultado = c.ferramenta === 'consultar_relatorio' ? await ferramentas.consultarRelatorio(c.pedido) : await ferramentas.consultarHistoricoMensal?.(c.pedido);
+              return resultado ? `\n\nCONSULTA JÁ FEITA NESTA RESPOSTA, ${c.ferramenta} ${JSON.stringify(c.pedido)} (${c.rotulo}). Se a pergunta é sobre esse período, use estes números direto, sem consultar de novo:\n${JSON.stringify(resultado)}` : '';
+            } catch {
+              return ''; // Sem a consulta prévia, o modelo pede sozinho, como sempre.
+            }
+          }),
+        );
+        previa = lidas.join('');
+        etapa(`consulta prévia (${provaveis.map((c) => c.rotulo).join(' + ')})`);
       }
       const instrucoesDaResposta = instrucoes + previa;
       // As regras (sem os DADOS) e o que a pessoa escreveu: ali basta o número existir. Nos dados, ele tem que estar no lugar certo.
@@ -508,7 +513,7 @@ export class AssistenteService {
 
     // Três meses de cada vez: cada relatório de mês lê centenas de dias de máquina.
     const relatorios: Awaited<ReturnType<RelatoriosService['montar']>>[] = [];
-    for (let i = 0; i < lista.length; i += 3) relatorios.push(...(await Promise.all(lista.slice(i, i + 3).map((m) => this.relatorios.montar(orgId, 'mes', m.ultimoDia, agora, undefined, undefined, true)))));
+    for (let i = 0; i < lista.length; i += 3) relatorios.push(...(await Promise.all(lista.slice(i, i + 3).map((m) => this.totaisDoMes(orgId, m.ultimoDia, agora)))));
     const doMotor = new Map<string, ConsumoDoMes[]>();
     for (const linha of await this.consumo.porMes(orgId, desde).catch(() => [] as ConsumoDoMes[])) doMotor.set(linha.mes, [...(doMotor.get(linha.mes) ?? []), linha]);
     const somaDoMotor = (linhas: ConsumoDoMes[], campo: 'litrosTrabalhando' | 'litrosOcioso' | 'litrosTransporte' | 'horasTrabalhando' | 'horasOcioso' | 'horasTransporte') => casas(linhas.reduce((soma, l) => soma + l[campo], 0));
@@ -566,6 +571,27 @@ export class AssistenteService {
     };
   }
 
+  /**
+   * Os totais de um mês. Mês já fechado quase não muda: fica guardado 10 min, para a pergunta seguinte sobre o ano (ou o
+   * "tentar de novo") não reler doze meses. O mês atual e o que terminou há poucos dias são lidos sempre.
+   */
+  private totaisDoMes(orgId: string, ultimoDia: string, agora: Date): ReturnType<RelatoriosService['montar']> {
+    const ler = () => this.relatorios.montar(orgId, 'mes', ultimoDia, agora, undefined, undefined, 'totais');
+    if (agora.getTime() - Date.parse(`${ultimoDia}T12:00:00Z`) < 7 * 86_400_000) return ler();
+    for (const [k, v] of this.mesesFechados) if (v.ate <= Date.now()) this.mesesFechados.delete(k);
+    const chave = `${orgId}|${ultimoDia}`;
+    const guardado = this.mesesFechados.get(chave);
+    if (guardado) return guardado.totais;
+    const totais = ler().catch((e) => {
+      this.mesesFechados.delete(chave);
+      throw e;
+    });
+    this.mesesFechados.set(chave, { ate: Date.now() + 10 * 60_000, totais });
+    return totais;
+  }
+
+  private readonly mesesFechados = new Map<string, { ate: number; totais: ReturnType<RelatoriosService['montar']> }>();
+
   listarConversas(dono: Dono, pular = 0): Promise<PaginaDeConversas> {
     return this.conversas.listar(dono, pular);
   }
@@ -604,8 +630,9 @@ export class AssistenteService {
       this.painel.montar(orgId),
       this.maquinas.listar(orgId, agora),
       this.talhoes.listar(orgId),
-      this.relatorios.montar(orgId, 'dia', undefined, agora),
-      this.relatorios.montar(orgId, 'semana', undefined, agora),
+      // Sem os desenhos dos talhões: `semDesenhos` os jogaria fora logo abaixo.
+      this.relatorios.montar(orgId, 'dia', undefined, agora, undefined, undefined, true),
+      this.relatorios.montar(orgId, 'semana', undefined, agora, undefined, undefined, true),
       // A escala não pode derrubar a resposta: sem ela, a IA só fica sem saber quem está em cada turno.
       this.escala.deHoje(orgId, agora).catch(() => null),
     ]);

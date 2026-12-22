@@ -87,8 +87,11 @@ export class RelatoriosService {
   /**
    * `leve`: sem os desenhos dos talhões (contorno e miniatura), que só a tela e o PDF usam. Todo número sai igual; é o
    * que a IA pede, para o período longo não esperar uma conta que ela joga fora.
+   * `leve: 'totais'`: só os totais do período e de cada máquina (área, horas, litros, parado). Não lê o período anterior,
+   * a cobertura, os turnos nem os talhões, que voltam vazios. É o que o histórico de vários meses usa: ele aproveita só
+   * esses números, e ler o resto de doze meses era o que mais demorava.
    */
-  montar(orgId: string, periodo: Periodo, data?: string, agora = new Date(), maquinaIds?: string[], de?: string, leve = false): Promise<Relatorio> {
+  montar(orgId: string, periodo: Periodo, data?: string, agora = new Date(), maquinaIds?: string[], de?: string, leve: boolean | 'totais' = false): Promise<Relatorio> {
     if (periodo === 'intervalo') {
       const fim = data ?? diaLocal(agora);
       if (!de) throw new BadRequestException({ codigo: 'PERIODO_SEM_INICIO', mensagem: 'Informe o primeiro dia do período.' });
@@ -96,7 +99,7 @@ export class RelatoriosService {
       if (diasEntre(de, fim).length > DIAS_MAXIMOS_DO_INTERVALO) throw new BadRequestException({ codigo: 'PERIODO_LONGO_DEMAIS', mensagem: `O período pode ter até ${DIAS_MAXIMOS_DO_INTERVALO} dias.` });
     }
     // A versão dos ajustes entra na chave: mudar o preço do diesel refaz o relatório na hora, sem esperar os 10 s.
-    const chave = `${orgId}|${periodo}|${de ?? ''}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}|${this.ajustes?.versao(orgId) ?? 0}|${leve ? 'leve' : ''}`;
+    const chave = `${orgId}|${periodo}|${de ?? ''}|${data ?? diaLocal(agora)}|${maquinaIds ? [...maquinaIds].sort().join(',') : ''}|${this.ajustes?.versao(orgId) ?? 0}|${leve === 'totais' ? 'totais' : leve ? 'leve' : ''}`;
     const guardado = this.recentes.get(chave);
     if (guardado && guardado.ate > Date.now()) return guardado.relatorio;
     for (const [k, v] of this.recentes) if (v.ate <= Date.now()) this.recentes.delete(k);
@@ -108,9 +111,10 @@ export class RelatoriosService {
     return relatorio;
   }
 
-  private async calcular(orgId: string, periodo: Periodo, data: string | undefined, agora: Date, maquinaIds?: string[], de?: string, leve = false): Promise<Relatorio> {
+  private async calcular(orgId: string, periodo: Periodo, data: string | undefined, agora: Date, maquinaIds?: string[], de?: string, leve: boolean | 'totais' = false): Promise<Relatorio> {
     const hoje = diaLocal(agora);
     const { atuais, anteriores, emAndamento } = intervalosDo(periodo, data ?? hoje, hoje, de);
+    const soTotais = leve === 'totais';
     // Quanto cada parte demora, para o log dizer onde o relatório gasta o tempo (o Alisson: "tem que ser rápido").
     const partes: string[] = [];
     let marca = Date.now();
@@ -132,12 +136,12 @@ export class RelatoriosService {
       Promise.all(
         maquinas.map(async (maquina) => {
           const dias = await diasDe(maquina.id, atuais);
-          return { maquina, dias, atual: dias.reduce(somar, ZERO), anterior: (await diasDe(maquina.id, anteriores)).reduce(somar, ZERO) };
+          return { maquina, dias, atual: dias.reduce(somar, ZERO), anterior: soTotais ? ZERO : (await diasDe(maquina.id, anteriores)).reduce(somar, ZERO) };
         }),
       ),
       this.planos.operacoes(orgId),
       this.consumo ? this.consumo.marchaLenta(orgId, atuais[0]!, atuais.at(-1)!) : semLeitura,
-      this.consumo ? this.consumo.marchaLenta(orgId, anteriores[0]!, anteriores.at(-1)!) : semLeitura,
+      this.consumo && !soTotais ? this.consumo.marchaLenta(orgId, anteriores[0]!, anteriores.at(-1)!) : semLeitura,
       this.ajustes ? this.ajustes.ler(orgId) : { precoDoDiesel: null },
       this.escala ? this.escala.noPeriodo(orgId, atuais[0]!, atuais.at(-1)!) : [],
       this.consumo ? this.consumo.marchaLentaPorDia(orgId, atuais[0]!, atuais.at(-1)!) : [],
@@ -242,7 +246,7 @@ export class RelatoriosService {
     let talhoesDoProvedor: TalhaoExterno[] | null = null;
     // Começa já, sem esperar os turnos: as duas leituras não dependem uma da outra.
     const lendoCobertura = (async () => {
-      if (this.provedor.coberturaNoPeriodo && atuais.length > 0) {
+      if (!soTotais && this.provedor.coberturaNoPeriodo && atuais.length > 0) {
         const inicio = atuais[0]!;
         const fim = atuais[atuais.length - 1]!;
         const doRelatorio = new Set(maquinas.map((m) => m.id));
@@ -318,7 +322,7 @@ export class RelatoriosService {
 
     // Por turno: soma, de todas as máquinas, os dias que têm o caminho separado por turno.
     const turnos = new Map<'manha' | 'tarde' | 'noite', { dias: number; trabalhandoH: number; ociosoH: number; transporteH: number; areaHa: number }>();
-    if (this.provedor.usoPorTurnoNoDia) {
+    if (!soTotais && this.provedor.usoPorTurnoNoDia) {
       const lerTurnos = this.provedor.usoPorTurnoNoDia.bind(this.provedor);
       await Promise.all(
         porMaquina.flatMap(({ maquina, dias }) =>
@@ -335,7 +339,7 @@ export class RelatoriosService {
     }
     // Talhões trabalhados: o tempo de cada máquina dentro de cada talhão, dia a dia, e o desenho do que foi coberto.
     let talhoesTrabalhados: Relatorio['talhoesTrabalhados'] = [];
-    if (this.provedor.tempoPorTalhaoNoDia) {
+    if (!soTotais && this.provedor.tempoPorTalhaoNoDia) {
       const lerTempo = this.provedor.tempoPorTalhaoNoDia.bind(this.provedor);
       const tempos = new Map<string, { nome: string; andandoH: number; paradoH: number; maquinas: Set<string> }>();
       await Promise.all(
