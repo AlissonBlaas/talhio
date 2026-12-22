@@ -55,6 +55,13 @@ export type RegistroDeCampo = z.infer<typeof RegistroDeCampoSchema>;
 export const ListaDeRegistrosSchema = z.array(RegistroDeCampoSchema);
 
 export const NovoRegistroSchema = z.object({
+  /**
+   * Criado pelo aplicativo, que guarda o registro no celular e envia quando há sinal: mandar o MESMO id de novo não
+   * duplica o registro. Ausente = aplicativo antigo (o servidor cria).
+   */
+  id: z.uuid().optional(),
+  /** Quando a pessoa registrou no campo (o envio pode acontecer horas depois). Ausente = agora. */
+  criadoEm: z.iso.datetime().optional(),
   categoria: CategoriaDoRegistroSchema,
   texto: z.string().trim().min(3, 'Escreva o que você viu.').max(1000, 'A observação pode ter até 1000 letras.'),
   lat: z.number().min(-90).max(90),

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { erroSemDados } from '@/shared/lib/consulta';
+
 import { equipeApi } from '../api/equipeApi';
 import { equipeKeys } from '../equipe.keys';
 
@@ -16,7 +18,7 @@ export function useEquipe() {
   return {
     equipe: lista.data,
     carregando: lista.isPending,
-    erro: lista.error,
+    erro: erroSemDados(lista),
     atualizando: lista.isRefetching,
     atualizar: () => void lista.refetch(),
     convidar: convite.mutate,

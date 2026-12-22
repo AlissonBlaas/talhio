@@ -9,6 +9,7 @@ import { useSessao } from '@/shared/lib/sessao';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { useTalhoesArquivados } from '../hooks/useTalhoesArquivados';
+import { talhoesKeys } from '../talhoes.keys';
 
 const ORIGEM: Record<TalhaoArquivado['origem'], string> = { app: 'Desenhado no app', arquivo: 'Importado de arquivo', deere: 'Da conta John Deere' };
 
@@ -56,7 +57,7 @@ export function TalhoesArquivadosScreen() {
 
   return (
     <View style={styles.tela}>
-      <CabecalhoTela voltar titulo="Talhões arquivados" subtitulo="Restaurar ou apagar de vez" />
+      <CabecalhoTela consultas={[talhoesKeys.arquivados()]} voltar titulo="Talhões arquivados" subtitulo="Restaurar ou apagar de vez" />
       {carregando ? (
         <View style={styles.espera}>
           <Carregando />

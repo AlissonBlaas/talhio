@@ -106,6 +106,11 @@ export default function Privacidade() {
           servidores deles, conforme a configuração do celular. O áudio não é enviado ao Talhio nem guardado por nós: só
           o texto da pergunta é enviado.
         </li>
+        <li>
+          <strong>Cópia no celular:</strong> o aplicativo guarda no aparelho os últimos dados da fazenda, para abrir sem
+          internet, e os registros de campo que ainda não foram enviados. Sair da conta apaga os dados da fazenda; os
+          registros não enviados ficam no aparelho até você entrar de novo ou descartá-los.
+        </li>
       </ul>
 
       <h2>4. Com quem compartilhamos</h2>

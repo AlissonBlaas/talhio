@@ -11,6 +11,7 @@ import { BarraDeCustos } from '../components/BarraDeCustos';
 import { ItemDoManejo } from '../components/ItemDoManejo';
 import { useApagarManejo, useCadernoDoTalhao, useSouAdmin } from '../hooks/useGestao';
 import { reais, reaisComCentavos } from '../textos';
+import { gestaoKeys } from '../gestao.keys';
 
 /** Caderno de campo do talhão: o custo da safra e a linha do tempo de tudo que foi (e vai ser) feito nele. */
 export function CadernoDoTalhaoScreen() {
@@ -34,7 +35,7 @@ export function CadernoDoTalhaoScreen() {
   return (
     <View style={styles.tela}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
-        <CabecalhoTela voltar titulo={talhao ? `Caderno do ${talhao.nome}` : 'Caderno de campo'} subtitulo={subtitulo} />
+        <CabecalhoTela consultas={[gestaoKeys.caderno(id)]} voltar titulo={talhao ? `Caderno do ${talhao.nome}` : 'Caderno de campo'} subtitulo={subtitulo} />
         <View style={styles.corpo}>
           {carregando ? (
             <Carregando />

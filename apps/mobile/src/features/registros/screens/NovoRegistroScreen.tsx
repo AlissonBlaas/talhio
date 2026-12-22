@@ -8,12 +8,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CamadaPonto, MapaBase, useOndeEstou, type Posicao } from '@/mapa-motor';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando } from '@/shared/components/estado-tela';
-import { ApiErro } from '@/shared/lib/apiClient';
 import { Opcoes } from '@/shared/components/Opcoes';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
+import { filaDeRegistros } from '../fila';
 import { AVISO_DA_FOTO, useEscolherFoto, useFotosDisponiveis, type FotoEscolhida } from '../hooks/useFoto';
-import { useCriarRegistro } from '../hooks/useRegistros';
 import { CATEGORIAS } from '../textos';
 
 type Leitura = { estado: 'lendo' } | { estado: 'ok'; posicao: Posicao } | { estado: 'sem-permissao' | 'sem-posicao' };
@@ -32,7 +31,7 @@ export function NovoRegistroScreen() {
   const [fotos, setFotos] = useState<FotoEscolhida[]>([]);
   const comFoto = useFotosDisponiveis();
   const { escolher, abrindo } = useEscolherFoto();
-  const { criar, salvando, erro } = useCriarRegistro();
+  const [erro, setErro] = useState(false);
 
   const pegarFoto = async (origem: 'camera' | 'galeria') => {
     const escolhida = await escolher(origem);
@@ -57,7 +56,13 @@ export function NovoRegistroScreen() {
   const salvar = () => {
     if (leitura.estado !== 'ok' || !pronto) return;
     const { ponto, precisaoM } = leitura.posicao;
-    criar({ categoria, texto: texto.trim(), lng: ponto[0], lat: ponto[1], precisaoM, ...(fotos.length > 0 ? { fotos: fotos.map((f) => f.base64) } : {}) }, { onSuccess: () => router.back() });
+    // Vai para o celular primeiro e é enviado por trás: sem sinal, nada se perde e a pessoa segue andando.
+    try {
+      filaDeRegistros.guardar({ categoria, texto: texto.trim(), lng: ponto[0], lat: ponto[1], precisaoM }, fotos.map((f) => f.uri));
+      router.back();
+    } catch {
+      setErro(true);
+    }
   };
 
   return (
@@ -144,11 +149,11 @@ export function NovoRegistroScreen() {
               )}
             </View>
           ) : null}
-          {erro ? <Text style={styles.erro}>{erro instanceof ApiErro && erro.codigo !== 'SEM_CONEXAO' ? erro.message : 'Não deu para salvar agora (pode ser falta de sinal). O que você escreveu continua aqui: tente de novo quando o sinal voltar.'}</Text> : null}
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !pronto || salvando, busy: salvando }} disabled={!pronto || salvando} onPress={salvar} style={[styles.principal, (!pronto || salvando) && styles.desligado]}>
-            <Text style={styles.principalTexto}>{salvando ? 'Salvando…' : 'Salvar registro'}</Text>
+          {erro ? <Text style={styles.erro}>Não consegui guardar no celular. Veja se há espaço livre e toque em salvar de novo: o que você escreveu continua aqui.</Text> : null}
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !pronto }} disabled={!pronto} onPress={salvar} style={[styles.principal, !pronto && styles.desligado]}>
+            <Text style={styles.principalTexto}>Salvar registro</Text>
           </Pressable>
-          <Text style={styles.apoio}>Todos da fazenda veem o registro no mapa, com o seu nome e a hora.</Text>
+          <Text style={styles.apoio}>Todos da fazenda veem o registro no mapa, com o seu nome e a hora. Sem sinal, ele fica guardado neste celular e vai sozinho depois.</Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

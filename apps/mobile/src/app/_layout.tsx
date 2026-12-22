@@ -9,6 +9,8 @@ import { useEffect } from 'react';
 
 import { useMaquinasAoVivo } from '@/features/maquinas';
 import { usePushDoApp } from '@/features/notificacoes';
+import { ligarFilaDeRegistros } from '@/features/registros';
+import { ligarCacheGuardado } from '@/shared/lib/cacheGuardado';
 import { canalAoVivo } from '@/shared/lib/canalAoVivo';
 import { ligarRefetchAutomatico, queryClient } from '@/shared/lib/queryClient';
 import { sessao, useSessao } from '@/shared/lib/sessao';
@@ -38,6 +40,9 @@ export default function RootLayout() {
   const logado = status === 'logado';
 
   useEffect(() => ligarRefetchAutomatico(), []);
+  // Antes de ler a sessão: ao entrar, os dados guardados voltam antes de a primeira tela desenhar.
+  useEffect(() => ligarCacheGuardado(), []);
+  useEffect(() => ligarFilaDeRegistros(), []);
   useEffect(() => void sessao.carregar(), []);
   // Saiu (ou a sessão venceu): nenhum dado da fazenda fica na memória do app.
   useEffect(() => {

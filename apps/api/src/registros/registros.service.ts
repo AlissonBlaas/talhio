@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { FOTO_BYTES_MAXIMOS, FOTOS_MAXIMAS_POR_REGISTRO, NOME_DA_CATEGORIA, type NovoRegistro, type RegistroDeCampo } from '@talhio/shared';
 import { diaLocal } from '../shared/dia.js';
 import { pontoNoPoligono } from '../shared/geo.js';
@@ -10,6 +10,16 @@ import { RegistrosRepository, type RegistroGuardado } from './registros.reposito
 const LIMITE_DA_LISTA = 300;
 /** Quantos a IA recebe por consulta: o bastante para um período, sem despejar o histórico inteiro no modelo. */
 const LIMITE_DA_IA = 60;
+/** Até quando para trás vale a hora que o celular mandou (registro que esperou sinal). */
+const ESPERA_MAXIMA_MS = 60 * 24 * 60 * 60_000;
+/** Folga para o relógio do celular adiantado. */
+const RELOGIO_ADIANTADO_MS = 5 * 60_000;
+
+/** A hora em que a pessoa registrou, se faz sentido; relógio do celular no futuro ou muito errado vale agora. */
+function quandoFoi(criadoEm: string | undefined, agora = Date.now()): Date {
+  const t = criadoEm ? Date.parse(criadoEm) : NaN;
+  return Number.isFinite(t) && t <= agora + RELOGIO_ADIANTADO_MS && t >= agora - ESPERA_MAXIMA_MS ? new Date(Math.min(t, agora)) : new Date(agora);
+}
 
 /**
  * Registros de campo: o que alguém viu na lavoura, com o lugar. O talhão é descoberto AQUI, pelo ponto (o aplicativo
@@ -18,6 +28,8 @@ const LIMITE_DA_IA = 60;
 @Injectable()
 export class RegistrosService {
   private readonly log = new Logger('Registros');
+  /** Registros sendo gravados agora: o reenvio do mesmo id espera o primeiro em vez de correr junto com ele. */
+  private readonly gravando = new Map<string, Promise<RegistroDeCampo>>();
 
   constructor(
     @Inject(RegistrosRepository) private readonly registros: RegistrosRepository,
@@ -53,16 +65,33 @@ export class RegistrosService {
     return (await this.registros.listar(orgId, { limite: LIMITE_DA_LISTA })).map(this.paraQuem(usuarioId));
   }
 
-  /** Qualquer pessoa da fazenda registra (quem está no campo costuma ter acesso só de leitura). */
-  async criar(orgId: string, usuarioId: string, dados: NovoRegistro): Promise<RegistroDeCampo> {
+  /**
+   * Qualquer pessoa da fazenda registra (quem está no campo costuma ter acesso só de leitura). O aplicativo reenvia
+   * quando a resposta não chegou (sinal ruim): o mesmo `id` devolve o registro que já existe, sem duplicar.
+   */
+  criar(orgId: string, usuarioId: string, dados: NovoRegistro): Promise<RegistroDeCampo> {
+    if (!dados.id) return this.gravar(orgId, usuarioId, dados);
+    const chave = `${orgId}/${usuarioId}/${dados.id}`;
+    const emAndamento = this.gravando.get(chave);
+    if (emAndamento) return emAndamento;
+    const gravacao = this.gravar(orgId, usuarioId, dados).finally(() => this.gravando.delete(chave));
+    this.gravando.set(chave, gravacao);
+    return gravacao;
+  }
+
+  private async gravar(orgId: string, usuarioId: string, dados: NovoRegistro): Promise<RegistroDeCampo> {
     // Foto ruim é recusada ANTES de gravar: a pessoa tira de novo e não fica um registro pela metade.
     const recebidas = [...(dados.fotos ?? (dados.foto ? [dados.foto] : []))].slice(0, FOTOS_MAXIMAS_POR_REGISTRO);
     const fotos = recebidas.map((f) => this.lerFoto(f));
     const posicao = { lat: dados.lat, lng: dados.lng };
     // Se a lista de talhões não abrir agora, o registro não se perde: fica sem talhão, com o lugar.
     const talhao = (await this.talhoes.listar(orgId).catch(() => [])).find((t) => pontoNoPoligono(posicao, t.contorno)) ?? null;
-    const criado = await this.registros.criar(orgId, { usuarioId, categoria: dados.categoria, texto: dados.texto, lat: dados.lat, lng: dados.lng, precisaoM: dados.precisaoM ?? null, talhaoId: talhao?.id ?? null, talhaoNome: talhao?.nome ?? null });
-    if (fotos.length === 0) return this.paraQuem(usuarioId)(criado);
+    const novo = await this.registros.criar(orgId, { id: dados.id, usuarioId, categoria: dados.categoria, texto: dados.texto, lat: dados.lat, lng: dados.lng, precisaoM: dados.precisaoM ?? null, talhaoId: talhao?.id ?? null, talhaoNome: talhao?.nome ?? null }, quandoFoi(dados.criadoEm));
+    const criado = novo ?? (dados.id ? await this.registros.buscar(orgId, dados.id) : null);
+    // O id já é de outra pessoa ou de outra fazenda: não devolve nada do registro dela.
+    if (!criado || criado.usuarioId !== usuarioId) throw new ConflictException({ codigo: 'REGISTRO_JA_EXISTE', mensagem: 'Já existe um registro com esta identificação.' });
+    // Sem foto para guardar, ou reenvio de um registro que já ficou completo.
+    if (fotos.length === 0 || criado.fotosQtd > 0) return this.paraQuem(usuarioId)(criado);
     // O armazém falhou (bucket fora do ar, permissão): o registro NÃO pode ficar sem a foto que a pessoa mandou sem ela
     // saber. Desfaz e devolve o erro; o aplicativo mantém o texto e a foto na tela para tentar de novo.
     const chaves = fotos.map((_, n) => this.chaveDaFoto(orgId, criado.id, n));
@@ -71,7 +100,7 @@ export class RegistrosService {
       await this.registros.guardarFotos(orgId, criado.id, chaves[0]!, fotos.length);
     } catch (erro) {
       this.log.error(`não guardou as fotos do registro ${criado.id}: ${erro instanceof Error ? erro.message : String(erro)}`);
-      await this.registros.apagar(orgId, criado.id).catch(() => undefined);
+      if (novo) await this.registros.apagar(orgId, criado.id).catch(() => undefined);
       await Promise.all(chaves.map((c) => this.fotos.apagar(c).catch(() => undefined)));
       throw new ServiceUnavailableException({ codigo: 'FOTO_NAO_GUARDADA', mensagem: 'Não consegui guardar a foto agora. Tente de novo, ou salve sem a foto.' });
     }

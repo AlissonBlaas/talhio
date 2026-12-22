@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { erroSemDados } from '@/shared/lib/consulta';
+
 import { maquinasApi } from '../api/maquinasApi';
 import { maquinasKeys } from '../maquinas.keys';
 
@@ -42,5 +44,5 @@ export function useAnaliseDaMaquina(id: string, periodo: PeriodoDaAnalise, habil
     staleTime: periodo === 'hoje' ? 60_000 : 10 * 60_000,
     retry: 1,
   });
-  return { analise: query.data ?? null, carregando: query.isPending && habilitado, erro: query.error, atualizar: () => void query.refetch(), de, ate };
+  return { analise: query.data ?? null, carregando: query.isPending && habilitado, erro: erroSemDados(query), atualizar: () => void query.refetch(), de, ate };
 }

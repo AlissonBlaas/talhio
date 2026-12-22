@@ -9,6 +9,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { CartaoDoRegistro } from '../components/CartaoDoRegistro';
 import { useApagarRegistro, useRegistros } from '../hooks/useRegistros';
+import { registrosKeys } from '../registros.keys';
 
 /** Os detalhes de um registro: o texto inteiro, todas as fotos, quem registrou, quando e onde. Dali vai ao mapa ou apaga. */
 export function RegistroScreen() {
@@ -30,7 +31,7 @@ export function RegistroScreen() {
   return (
     <View style={styles.tela}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false}>
-        <CabecalhoTela voltar titulo="Registro de campo" subtitulo="O que foi visto na lavoura, e onde" />
+        <CabecalhoTela consultas={[registrosKeys.lista()]} voltar titulo="Registro de campo" subtitulo="O que foi visto na lavoura, e onde" />
         <View style={styles.corpo}>
           {carregando ? (
             <Carregando />

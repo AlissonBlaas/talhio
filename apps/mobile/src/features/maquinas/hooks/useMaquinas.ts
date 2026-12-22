@@ -2,6 +2,7 @@ import type { Maquina, StatusMaquina } from '@talhio/shared';
 import { useQuery } from '@tanstack/react-query';
 
 import { intervaloDeAtualizacao } from '@/shared/lib/canalAoVivo';
+import { erroSemDados } from '@/shared/lib/consulta';
 import { useState } from 'react';
 
 import { maquinasApi } from '../api/maquinasApi';
@@ -29,7 +30,7 @@ export function useMaquinas() {
     filtro,
     setFiltro,
     carregando: query.isPending,
-    erro: query.error,
+    erro: erroSemDados(query),
     atualizando: query.isRefetching,
     atualizar: () => void query.refetch(),
   };

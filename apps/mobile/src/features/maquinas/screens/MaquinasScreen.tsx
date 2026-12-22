@@ -12,6 +12,7 @@ import { FiltroStatus } from '../components/FiltroStatus';
 import { ListaDeImplementos } from '../components/ListaDeImplementos';
 import { MaquinaCard } from '../components/MaquinaCard';
 import { useMaquinas } from '../hooks/useMaquinas';
+import { maquinasKeys } from '../maquinas.keys';
 
 const ABAS = [
   { valor: 'maquinas', rotulo: 'Máquinas' },
@@ -34,7 +35,7 @@ export function MaquinasScreen() {
 
   return (
     <View style={styles.tela}>
-      <CabecalhoTela titulo="Máquinas" subtitulo={aba === 'maquinas' ? 'Toque numa máquina para ver o detalhe' : 'O que cada implemento faz e em qual máquina está'}>
+      <CabecalhoTela consultas={[aba === 'maquinas' ? maquinasKeys.lista() : maquinasKeys.implementos()]} titulo="Máquinas" subtitulo={aba === 'maquinas' ? 'Toque numa máquina para ver o detalhe' : 'O que cada implemento faz e em qual máquina está'}>
         <View style={styles.abas} accessibilityRole="tablist">
           {ABAS.map((opcao) => {
             const ativa = opcao.valor === aba;

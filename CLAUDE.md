@@ -1351,3 +1351,18 @@ EAS/lojas). (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; 
   (`imagens/selecao-tracejada.png`, branco com borda escura). Como o desenho não tem fundo, um círculo INVISÍVEL
   (`maquinas-toque`, raio 20) segura a área de toque de cada máquina e grupo.
 - Organização das configurações (21/12, o Alisson: "temos que ter configurações dentro da notificação" e "as configurações têm coisas separadas"). (1) NOTIFICAÇÕES em duas abas, "Avisos" (a lista, com "Limpar") e "Ajustes" (`AjustesDosAvisos`, feature `notificacoes`): "No meu celular" (`AvisosQueRecebo`, por pessoa) e, só para administrador, "No grupo do WhatsApp" (grupo atual com atalho para a Config, `ResumoSemanal` e `AvisoDeInsumo` de `features/ajustes`). `/notificacoes?aba=ajustes` abre direto nos ajustes. A tela e a rota `filtros-das-notificacoes` saíram. (2) CONFIG virou uma lista por assunto (`GrupoDeAjustes`/`LinhaDeAjuste` em `features/config/components/ListaDeAjustes.tsx`), cada linha abre uma tela: Conexões (`/config/john-deere`, `/config/whatsapp`, com selo de pronto/falta), Avisos (abre a aba Ajustes das notificações), Fazenda (`/config/diesel`, Pessoas da fazenda), Cadastros (Implementos = `/maquinas?aba=implementos`, Talhões arquivados), Ajuda e conta (Rever os primeiros passos, `/config/conta`). As telas de cada item estão em `features/config/screens/SecoesDaConfig.tsx`; rotas em `src/app/config/`. Atalhos "Conectar o WhatsApp na Config" vão para `/config/whatsapp`. (3) MENU DA CONTA: grupo "Trabalho" (Talhões, Planos, Gestão da safra, Registros de campo), depois Configurações e "Sair da conta" (único lugar de sair; saiu da Config). Pessoas da fazenda foi para a Config. A tela Planos ganhou o botão "Novo plano". O guia da IA (`instrucoes.ts`) acompanha. Proposta aprovada em https://claude.ai/artifact/K5psJ3nJxGtFszCTTS4Gma. Passa no typecheck; NÃO visto num aparelho.
+- App sem sinal (22/12, o Alisson: "vamos fazer", item 1 do levantamento de melhorias). (1) DADO FICA NA TELA: hook de
+  leitura devolve `erro: erroSemDados(query)` (`shared/lib/consulta.ts`), que só é erro quando não há dado nenhum; a
+  tela com dados passa `consultas={[chave]}` ao `CabecalhoTela` (ou usa `AvisoDadosGuardados`) e aparece "Sem sinal.
+  Dados de 14:32". Hook novo segue isso: NUNCA `erro: query.error` numa tela que troca o conteúdo pelo erro. Conexões
+  (John Deere, WhatsApp) e histórico da IA seguem como antes. `queryClient` usa `networkMode: 'always'`: sem internet
+  falha na hora em vez de ficar em espera; `apiClient` desiste de leitura com mais de 45 s. (2) ABRIR SEM INTERNET:
+  `shared/lib/cacheGuardado.ts` grava as consultas da lista `GUARDAR` num arquivo por usuário (pasta de cache; no
+  máximo a cada 60 s e ao sair da tela) e as devolve ao entrar; vale 7 dias e só para a mesma versão do app; Início,
+  escala e relatórios só voltam no MESMO dia (a tela diz "hoje"); sair da conta apaga. Linhas AB, coberturas, caminhos
+  e conversa da IA não são guardados. (3) FILA DE REGISTROS (`features/registros/fila.ts`): todo registro é gravado no
+  celular primeiro e enviado por trás (ao salvar, quando a rede volta, ao abrir o app e a cada 60 s); recusa do
+  servidor para as tentativas e a pessoa decide; `RegistrosNaFila` (Início e mapa) e `CartaoNaFila` (lista). Sair da
+  conta NÃO apaga a fila. `NovoRegistro.id` (UUID do app; o mesmo id não duplica) e `criadoEm` (a hora do campo; fora
+  de 60 dias ou no futuro vale agora): sem a API nova publicada, o registro vai com a hora do envio e um reenvio pode
+  duplicar. Sem biblioteca nova. A lógica foi conferida com simulação e a API com testes; NADA visto num aparelho.

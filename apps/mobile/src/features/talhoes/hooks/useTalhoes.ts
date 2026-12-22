@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { intervaloDeAtualizacao } from '@/shared/lib/canalAoVivo';
+import { erroSemDados } from '@/shared/lib/consulta';
 
 import { talhoesApi } from '../api/talhoesApi';
 import { talhoesKeys } from '../talhoes.keys';
@@ -20,7 +21,7 @@ export function useTalhoes({ aoVivo = false }: { aoVivo?: boolean } = {}) {
     talhoes,
     areaTotalHa: talhoes.reduce((soma, t) => soma + t.areaHa, 0),
     carregando: query.isPending,
-    erro: query.error,
+    erro: erroSemDados(query),
     atualizando: query.isRefetching,
     atualizar: () => void query.refetch(),
   };

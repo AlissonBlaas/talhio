@@ -12,6 +12,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 import { CartaoDoInsumo } from '../components/CartaoDoInsumo';
 import { useEstoque, useSouAdmin } from '../hooks/useGestao';
 import { emFalta } from '../textos';
+import { gestaoKeys } from '../gestao.keys';
 
 type Filtro = GrupoDeInsumo | 'falta' | 'todos';
 const FILTROS: { valor: Filtro; rotulo: string }[] = [
@@ -32,7 +33,7 @@ export function EstoqueScreen() {
   return (
     <View style={styles.tela}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
-        <CabecalhoTela voltar titulo="Estoque de insumos" subtitulo="Os planos e os lançamentos dão baixa sozinhos" />
+        <CabecalhoTela consultas={[gestaoKeys.estoque()]} voltar titulo="Estoque de insumos" subtitulo="Os planos e os lançamentos dão baixa sozinhos" />
         <View style={styles.corpo}>
           <Opcoes opcoes={FILTROS} valor={filtro} aoEscolher={setFiltro} />
           {admin ? (

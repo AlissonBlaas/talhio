@@ -32,6 +32,7 @@ import { useBaixarPdf } from '../hooks/useBaixarPdf';
 import { useRelatorio } from '../hooks/useRelatorio';
 import { hojeIso, intervalo, intervaloPadrao, mover } from '../datas';
 import { indicadoresDe, rotuloDoPeriodo, textoParaCompartilhar } from '../textos';
+import { relatoriosKeys } from '../relatorios.keys';
 
 export function RelatoriosScreen() {
   const router = useRouter();
@@ -64,7 +65,7 @@ export function RelatoriosScreen() {
         contentContainerStyle={[styles.conteudo, { paddingBottom: alturaBarra + 16 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
-        <CabecalhoTela titulo="Relatório">
+        <CabecalhoTela consultas={[relatoriosKeys.periodo(periodo, data, maquinaIds)]} titulo="Relatório">
           <SeletorPeriodo valor={periodo} aoMudar={trocarPeriodo} />
           <SeletorData
             rotulo={relatorio && !trocando ? rotuloDoPeriodo(relatorio) : ' '}

@@ -1,9 +1,11 @@
+import type { QueryKey } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { useCallback, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AvisoDadosGuardados } from './AvisoDadosGuardados';
 import { Icone } from './Icone';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
@@ -16,10 +18,12 @@ type Props = {
   voltar?: boolean;
   /** Passos de um fluxo: cheio = feito, tracejado = falta (as passadas da marca). */
   progresso?: boolean[];
+  /** As consultas que a tela mostra: se não puderem ser atualizadas (sem sinal), o topo diz de quando são os dados. */
+  consultas?: readonly QueryKey[];
 };
 
 /** Topo verde-lavoura das telas das abas: título, apoio e, embaixo, o que a tela quiser (filtro, seletor). */
-export function CabecalhoTela({ titulo, subtitulo, direita, children, voltar, progresso }: Props) {
+export function CabecalhoTela({ titulo, subtitulo, direita, children, voltar, progresso, consultas }: Props) {
   const { top } = useSafeAreaInsets();
   const router = useRouter();
   // Fundo verde: barra de status clara enquanto a tela está em foco.
@@ -57,6 +61,7 @@ export function CabecalhoTela({ titulo, subtitulo, direita, children, voltar, pr
         </View>
       ) : null}
       {children}
+      {consultas ? <AvisoDadosGuardados consultas={consultas} /> : null}
     </View>
   );
 }

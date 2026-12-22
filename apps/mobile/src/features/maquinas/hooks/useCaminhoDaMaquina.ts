@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
+
+import { erroSemDados } from '@/shared/lib/consulta';
 import { useMemo } from 'react';
 
 import { maquinasApi } from '../api/maquinasApi';
@@ -27,5 +29,5 @@ export function useCaminhoDaMaquina(id: string, de: string, ate: string) {
   // O mesmo objeto enquanto o dado não muda: a camada do mapa só é refeita quando chega caminho novo.
   const geo = useMemo(() => (dias ? geoDoCaminho(dias) : SEM_CAMINHO), [dias]);
   const limites = useMemo(() => (dias ? limitesDoCaminho(dias) : null), [dias]);
-  return { dias: dias ?? null, geo, limites, carregando: query.isPending, buscando: query.isFetching, erro: query.error, tentarDeNovo: () => void query.refetch() };
+  return { dias: dias ?? null, geo, limites, carregando: query.isPending, buscando: query.isFetching, erro: erroSemDados(query), tentarDeNovo: () => void query.refetch() };
 }

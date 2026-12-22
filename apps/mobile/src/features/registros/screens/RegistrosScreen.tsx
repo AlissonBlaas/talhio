@@ -8,8 +8,11 @@ import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela
 import { useSessao } from '@/shared/lib/sessao';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
+import { CartaoNaFila } from '../components/CartaoNaFila';
 import { CartaoDoRegistro } from '../components/CartaoDoRegistro';
+import { useFilaDeRegistros } from '../fila';
 import { useApagarRegistro, useRegistros } from '../hooks/useRegistros';
+import { registrosKeys } from '../registros.keys';
 
 /** Os registros de campo da fazenda, do mais novo para o mais antigo. Cada um leva ao lugar dele no mapa. */
 export function RegistrosScreen() {
@@ -18,6 +21,7 @@ export function RegistrosScreen() {
   const sessao = useSessao();
   const admin = sessao.status === 'logado' && sessao.usuario.papel === 'admin';
   const { registros, carregando, erro, atualizando, atualizar } = useRegistros();
+  const { itens: naFila } = useFilaDeRegistros();
   const { apagar, apagando } = useApagarRegistro();
 
   const confirmarApagar = (r: RegistroDeCampo) =>
@@ -29,16 +33,19 @@ export function RegistrosScreen() {
   return (
     <View style={styles.tela}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
-        <CabecalhoTela voltar titulo="Registros de campo" subtitulo="O que foi visto na lavoura, e onde" />
+        <CabecalhoTela consultas={[registrosKeys.lista()]} voltar titulo="Registros de campo" subtitulo="O que foi visto na lavoura, e onde" />
         <View style={styles.corpo}>
           <Pressable accessibilityRole="button" onPress={() => router.push('/novo-registro')} style={styles.principal}>
             <Text style={styles.principalTexto}>Registrar onde estou</Text>
           </Pressable>
+          {naFila.map((r) => (
+            <CartaoNaFila key={r.id} registro={r} />
+          ))}
           {carregando ? (
             <Carregando />
           ) : erro ? (
             <ErroComTentarDeNovo mensagem="Não consegui ver os registros agora." aoTentar={atualizar} />
-          ) : registros.length === 0 ? (
+          ) : registros.length === 0 && naFila.length > 0 ? null : registros.length === 0 ? (
             <View style={styles.vazio}>
               <Text style={styles.vazioTitulo}>Nenhum registro ainda</Text>
               <Text style={styles.vazioTexto}>Quando alguém vir planta daninha, inseto, doença ou outro problema na lavoura, registra aqui com o lugar. O ponto aparece no mapa para todos e a IA lembra depois.</Text>

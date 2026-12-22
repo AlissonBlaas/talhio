@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { intervaloDeAtualizacao } from '@/shared/lib/canalAoVivo';
+import { erroSemDados } from '@/shared/lib/consulta';
 
 import { painelApi } from '../api/painelApi';
 import { inicioKeys } from '../inicio.keys';
@@ -13,7 +14,7 @@ export function usePainelEstado() {
     refetchInterval: intervaloDeAtualizacao,
     refetchIntervalInBackground: false,
     select: () => true,
-    notifyOnChangeProps: ['isPending', 'error'],
+    notifyOnChangeProps: ['isPending', 'error', 'isLoadingError'],
   });
-  return { carregando: query.isPending, erro: query.error, atualizar: () => void query.refetch() };
+  return { carregando: query.isPending, erro: erroSemDados(query), atualizar: () => void query.refetch() };
 }
