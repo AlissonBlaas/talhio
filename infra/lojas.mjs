@@ -246,11 +246,14 @@ async function testeNoPlay(arquivo, notas) {
   const aab = readFileSync(arquivo);
   const enviar = (status) => numaEdicao(async (e) => {
     const { versionCode } = await play(`${e}/bundles?uploadType=media`, 'POST', aab, 'application/octet-stream');
-    await play(`${e}/tracks/${FAIXA_DE_TESTE}`, 'PUT', versaoNaFaixa(FAIXA_DE_TESTE, [versionCode], notas, status));
+    // O mesmo build vai também ao teste interno: quem está nele não recebe o que sai só no fechado.
+    for (const faixa of new Set([FAIXA_DE_TESTE, 'internal'])) {
+      await play(`${e}/tracks/${faixa}`, 'PUT', versaoNaFaixa(faixa, [versionCode], notas, status));
+    }
     return versionCode;
   });
   try {
-    console.log(`Google Play: ${await enviar('completed')} no teste fechado (${FAIXA_DE_TESTE}).`);
+    console.log(`Google Play: ${await enviar('completed')} no teste fechado (${FAIXA_DE_TESTE}) e no teste interno.`);
   } catch (e) {
     if (!/draft app/i.test(e.message)) throw e;
     // App que ainda não terminou a ficha da loja só aceita rascunho.

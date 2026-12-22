@@ -1397,7 +1397,8 @@ RDS cobrados por hora e não atualiza `api.talhio.com.br`. (3) O app do celular 
 `./infra/publicar-app.sh`, no Mac dele (Xcode e Android Studio; nada de EAS):
 
 - `teste [ios|android]`: compila a `main` do GitHub numa cópia à parte (git worktree), com o próximo número de build que a
-  loja aceita, e envia ao TestFlight (todos os grupos) e ao teste fechado do Google Play (faixa `alpha`).
+  loja aceita, e envia ao TestFlight (todos os grupos) e ao teste fechado do Google Play (faixa `alpha`) e ao interno, onde
+  estavam os testadores até 22/12.
 - `producao [ios|android]`: NÃO compila; promove o último build de teste para a App Store (revisão da Apple, entra no ar
   sozinho) e para a produção do Google Play. Só com o pedido explícito do Alisson.
 - `estado`: o que está em cada loja. `compilar`: só confere se compila. `preparar`: guarda as chaves, uma vez.
