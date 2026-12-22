@@ -90,11 +90,12 @@ export const canalAoVivo = {
     querLigado = true;
     abrir();
     const app = AppState.addEventListener('change', (e) => {
-      // Em segundo plano o sistema derruba o socket de qualquer jeito: fecha limpo e reabre ao voltar.
+      // Em segundo plano o sistema derruba o socket de qualquer jeito: fecha limpo e reabre ao voltar. `inactive` (central
+      // de controle, aviso do sistema por cima) não conta: o app continua ali, e fechar cortava a resposta da IA no meio.
       if (e === 'active') {
         tentativas = 0;
         abrir();
-      } else fechar();
+      } else if (e === 'background') fechar();
     });
     const sessaoAssinada = sessao.assinar(() => {
       if (sessao.atual().status === 'logado') abrir();

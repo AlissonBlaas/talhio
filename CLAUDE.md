@@ -1065,6 +1065,14 @@ Backend (`apps/api/src`)
   normal (o iPhone desiste de um pedido que passa 60 s calado). Ganho em segundos NÃO medido: olhar no log `[Assistente]
   pergunta respondida em` e `[IA] resposta em`; `[IA] falhou` diz o motivo quando falha.
 
+- Resposta da IA que se perdia (22/12, causa CONFIRMADA no log de produção: "NÃO entregue: quem perguntou não está
+  conectado", três perguntas seguidas de 21 a 29 s): o app fechava o canal ao sair da tela, a resposta ficava pronta com a
+  pessoa fora e ninguém a reenviava; o app esperava até 45 s e mostrava erro. Agora o `AoVivoGateway.terminar` guarda o
+  último quadro (`chat.fim`/`chat.erro`) por 10 min, até 3 por pessoa (fazenda + usuário, na memória desta cópia da API), e
+  o manda logo depois do `pronto` a cada login no canal; o app só usa se ainda espera por aquele `id`, então vale também
+  para o app já instalado. No app: `inactive` não fecha mais o canal (só `background`), e a espera de 45 s ganha mais 15 s
+  se o canal está fechado naquela hora. Fechar o app de vez: a resposta continua só no histórico. NÃO visto num aparelho.
+
 - Site mais direto (04/12 à noite, o Alisson: "deixar explícito que fazemos a leitura da telemetria e criamos os
   talhões e, com esses dados, geramos hectares, relatórios, escala, podendo enviar ao trator, e entregar pronto no
   WhatsApp, no grupo da empresa"). A frase da abertura do produto virou "Suas máquinas trabalham. O Talhio lê, calcula

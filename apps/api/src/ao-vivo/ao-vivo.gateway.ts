@@ -58,6 +58,9 @@ const PERGUNTAS_POR_MINUTO = 15;
 /** Silêncio máximo numa resposta antes do sinal de vida (o app desiste com 45 s): já com texto na tela, e antes dele. */
 const SILENCIO_COM_TEXTO_MS = 20_000;
 const SILENCIO_SEM_TEXTO_MS = 30_000;
+/** Por quanto tempo o fim de uma resposta fica guardado para quem reconecta, e quantos por pessoa. */
+const GUARDAR_FIM_MS = 10 * 60_000;
+const FINS_POR_PESSOA = 3;
 
 interface Cliente {
   socket: WebSocket;
@@ -86,6 +89,8 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
   private readonly clientes = new Set<Cliente>();
   /** O último que cada fazenda recebeu: só reenvia se mudou. */
   private readonly ultimo = new Map<string, string>();
+  /** O fim das últimas respostas de cada pessoa (fazenda + usuário), para quem saiu do app no meio e voltou. */
+  private readonly fins = new Map<string, { em: number; quadro: QuadroDoServidor }[]>();
   private relogio: NodeJS.Timeout | null = null;
   private batida: NodeJS.Timeout | null = null;
   private relogioDoResumo: NodeJS.Timeout | null = null;
@@ -193,6 +198,8 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
       cliente.dados = dados;
       this.log.log(`Canal: login aceito (fazenda ${dados.orgId})`);
       this.enviar(cliente, { tipo: 'pronto' });
+      // A resposta que ficou pronta enquanto a pessoa estava fora do app. O app só usa se ainda espera por ela (pelo `id`).
+      for (const f of this.finsDe(dados)) this.enviar(cliente, f.quadro);
       // Entrega o estado atual na hora, sem esperar a próxima rodada.
       this.ultimo.delete(dados.orgId);
       void this.rodada();
@@ -235,12 +242,12 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
         if (texto) mandouTexto = true;
         this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.trecho', id, texto });
       });
-      const entregue = this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.fim', id, resposta });
-      this.log.log(`Chat: respondido em ${Date.now() - inicioDaPergunta} ms${entregue === 'mesma' ? '' : entregue === 'outra' ? ' (entregue na conexão nova: a da pergunta caiu)' : ' (NÃO entregue: quem perguntou não está conectado; a resposta ficou gravada na conversa)'}`);
+      const entregue = this.terminar(cliente, dados, { tipo: 'chat.fim', id, resposta });
+      this.log.log(`Chat: respondido em ${Date.now() - inicioDaPergunta} ms${entregue === 'mesma' ? '' : entregue === 'outra' ? ' (entregue na conexão nova: a da pergunta caiu)' : ' (quem perguntou não está conectado: a resposta vai quando a pessoa voltar, e está gravada na conversa)'}`);
     } catch (erro) {
       this.log.warn(`Chat: falhou em ${Date.now() - inicioDaPergunta} ms: ${erro instanceof Error ? erro.message : String(erro)}`);
       const corpo = (erro as { getResponse?: () => unknown }).getResponse?.() as { codigo?: string; mensagem?: string } | undefined;
-      this.enviarAQuemPerguntou(cliente, dados, { tipo: 'chat.erro', id, codigo: corpo?.codigo ?? 'ERRO', mensagem: corpo?.mensagem ?? 'O assistente não respondeu agora. Tente de novo em instantes.' });
+      this.terminar(cliente, dados, { tipo: 'chat.erro', id, codigo: corpo?.codigo ?? 'ERRO', mensagem: corpo?.mensagem ?? 'O assistente não respondeu agora. Tente de novo em instantes.' });
     } finally {
       clearInterval(sinalDeVida);
       cliente.pergunta = false;
@@ -303,6 +310,7 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
 
   /** Quem não responde à batida é derrubado (celular que saiu da rede sem avisar). */
   private conferirVivos(): void {
+    for (const [quem, fins] of this.fins) if (fins.every((f) => Date.now() - f.em >= GUARDAR_FIM_MS)) this.fins.delete(quem);
     for (const c of this.clientes) {
       if (!c.vivo) {
         c.socket.terminate();
@@ -311,6 +319,22 @@ export class AoVivoGateway implements OnApplicationBootstrap, BeforeApplicationS
       c.vivo = false;
       c.socket.ping();
     }
+  }
+
+  private finsDe(dados: DadosDoToken) {
+    return (this.fins.get(`${dados.orgId}|${dados.usuarioId}`) ?? []).filter((f) => Date.now() - f.em < GUARDAR_FIM_MS);
+  }
+
+  /**
+   * O último quadro de uma resposta. Fica guardado SEMPRE, mesmo quando a conexão parece aberta: celular que perdeu a
+   * rede continua "aberto" aqui por até 50 s, e o que é mandado para ele se perde sem aviso.
+   */
+  private terminar(cliente: Cliente, dados: DadosDoToken, quadro: QuadroDoServidor): 'mesma' | 'outra' | 'ninguem' {
+    this.fins.set(`${dados.orgId}|${dados.usuarioId}`, [...this.finsDe(dados), { em: Date.now(), quadro }].slice(-FINS_POR_PESSOA));
+    const entregue = this.enviarAQuemPerguntou(cliente, dados, quadro);
+    // A pessoa pode já ter reconectado enquanto a conexão antiga ainda parece aberta: as outras dela recebem também.
+    if (entregue === 'mesma') for (const c of this.clientes) if (c !== cliente && c.dados?.usuarioId === dados.usuarioId && c.dados.orgId === dados.orgId) this.enviar(c, quadro);
+    return entregue;
   }
 
   /**
