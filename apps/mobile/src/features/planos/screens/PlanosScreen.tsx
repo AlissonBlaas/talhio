@@ -9,6 +9,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { usePlanos } from '../hooks/usePlanos';
 import { quandoComeca, tarefaDoPlano } from '../textos';
+import { planosKeys } from '../planos.keys';
 
 /** Em uma frase, em que pé está o envio do plano à John Deere. */
 function envioDe(plano: Plano): { texto: string; bom: boolean } {
@@ -28,7 +29,7 @@ export function PlanosScreen() {
   const { planos, carregando, erro, atualizando, atualizar } = usePlanos();
   return (
     <View style={styles.tela}>
-      <CabecalhoTela
+      <CabecalhoTela consultas={[planosKeys.lista()]}
         voltar
         titulo="Planos"
         subtitulo="O que foi planejado e o envio ao monitor"

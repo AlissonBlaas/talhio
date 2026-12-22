@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { erroSemDados } from '@/shared/lib/consulta';
+
 import { talhoesApi } from '../api/talhoesApi';
 import { talhoesKeys } from '../talhoes.keys';
 
@@ -23,7 +25,7 @@ export function useTalhoesArquivados() {
   return {
     arquivados: lista.data ?? [],
     carregando: lista.isPending,
-    erro: lista.error,
+    erro: erroSemDados(lista),
     atualizando: lista.isRefetching,
     atualizar: () => void lista.refetch(),
     restaurar: restauracao.mutate,

@@ -11,6 +11,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { CalendarioDePeriodo } from '../components/CalendarioDePeriodo';
 import { periodoInicialDoDiesel, useBaixarPlanilhaDeDiesel, useFechamentoDeDiesel } from '../hooks/useFechamentoDeDiesel';
+import { relatoriosKeys } from '../relatorios.keys';
 
 const TEXTOS_DO_CALENDARIO = { titulo: 'Período do diesel', botao: 'Ver diesel', maximoDeDias: DIAS_MAXIMOS_DO_FECHAMENTO };
 const SEM = '—';
@@ -43,7 +44,7 @@ export function FechamentoDeDieselScreen() {
 
   return (
     <View style={styles.tela}>
-      <CabecalhoTela voltar titulo="Diesel por máquina" subtitulo="Dia a dia, com o que o motor informou">
+      <CabecalhoTela consultas={[relatoriosKeys.diesel(periodo.de, periodo.ate)]} voltar titulo="Diesel por máquina" subtitulo="Dia a dia, com o que o motor informou">
         <Pressable accessibilityRole="button" accessibilityLabel={`Período: ${diaLongo(periodo.de)} a ${diaLongo(periodo.ate)}. Trocar`} onPress={() => setCalendarioAberto(true)} style={styles.periodo}>
           <Icone nome="calendario" cor={cores.texto} tamanho={18} espessura={2.2} />
           <Text style={styles.periodoTexto}>

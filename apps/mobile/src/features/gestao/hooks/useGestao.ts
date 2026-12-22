@@ -2,6 +2,7 @@ import type { EditarCompra, EditarInsumo, NovaEntrada, NovoManejo, TipoDeManejo 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSessao } from '@/shared/lib/sessao';
+import { erroSemDados } from '@/shared/lib/consulta';
 
 import { gestaoApi } from '../api/gestaoApi';
 import { gestaoKeys } from '../gestao.keys';
@@ -9,13 +10,13 @@ import { gestaoKeys } from '../gestao.keys';
 /** Resumo da safra: custos, área, produtividade e cada talhão. */
 export function useResumoDaSafra() {
   const consulta = useQuery({ queryKey: gestaoKeys.resumo(), queryFn: gestaoApi.resumo });
-  return { resumo: consulta.data, carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
+  return { resumo: consulta.data, carregando: consulta.isPending, erro: erroSemDados(consulta), atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
 }
 
 /** O caderno de campo de um talhão: a linha do tempo dos manejos da safra. */
 export function useCadernoDoTalhao(talhaoId: string) {
   const consulta = useQuery({ queryKey: gestaoKeys.caderno(talhaoId), queryFn: () => gestaoApi.caderno(talhaoId), enabled: !!talhaoId });
-  return { caderno: consulta.data, carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
+  return { caderno: consulta.data, carregando: consulta.isPending, erro: erroSemDados(consulta), atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
 }
 
 /** Área que o Talhio mediu no talhão naquele dia, pelo caminho das máquinas. */
@@ -26,7 +27,7 @@ export function useAreaFeita(talhaoId: string, tipo: TipoDeManejo, dia: string) 
 
 export function useEstoque() {
   const consulta = useQuery({ queryKey: gestaoKeys.estoque(), queryFn: gestaoApi.estoque });
-  return { insumos: consulta.data ?? [], carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
+  return { insumos: consulta.data ?? [], carregando: consulta.isPending, erro: erroSemDados(consulta), atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
 }
 
 /** Lançar um manejo muda o caderno, o estoque (baixa) e o custo: invalida tudo da gestão. */

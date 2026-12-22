@@ -3,9 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PainelDoRegistro, useRegistros } from '@/features/registros';
-import { limitesDosTalhoes } from '@/features/talhoes';
+import { maquinasKeys } from '@/features/maquinas';
+import { PainelDoRegistro, RegistrosNaFila, useRegistros } from '@/features/registros';
+import { limitesDosTalhoes, talhoesKeys } from '@/features/talhoes';
 import { BotaoDeRumo, BotaoOndeEstou, BotoesDeZoom, CamadaOndeEstou, CamadaRegistros, useOndeEstou, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
+import { AvisoDadosGuardados } from '@/shared/components/AvisoDadosGuardados';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
@@ -21,6 +23,9 @@ import { useRotulosQueCabem } from '../hooks/useRotulosQueCabem';
 /** Caminho de hoje desligado no filtro: sempre o mesmo objeto vazio, para a camada não ser refeita. */
 const SEM_RASTROS = { type: 'FeatureCollection' as const, features: [] };
 const SEM_PARADAS = { type: 'FeatureCollection' as const, features: [] };
+
+/** O que o mapa mostra: sem sinal, a faixa diz de quando são os dados. */
+const CONSULTAS = [maquinasKeys.lista(), talhoesKeys.lista()];
 
 /** Zoom ao tocar numa máquina: perto o bastante para ver as passadas ao redor dela. */
 const ZOOM_NA_MAQUINA = 16;
@@ -172,6 +177,12 @@ export function MapaScreen() {
         </Pressable>
       </View>
 
+      {/* Avisos à esquerda, abaixo do topo: não cobrem os botões da direita. */}
+      <View pointerEvents="box-none" style={[styles.avisos, { top: top + 57 }]}>
+        <AvisoDadosGuardados consultas={CONSULTAS} />
+        <RegistrosNaFila />
+      </View>
+
       <MaquinasForaDaTela indicadores={foraDaTela.indicadores} aoTocar={irParaMaquina} />
 
       <View style={[styles.lateral, { top: top + 57 }]}>
@@ -217,6 +228,7 @@ const styles = StyleSheet.create({
   espera: { flex: 1, backgroundColor: cores.fundo },
   topo: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
   espaco: { flex: 1 },
+  avisos: { position: 'absolute', left: 16, right: 150, alignItems: 'flex-start', gap: 8 },
   trabalhando: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, borderRadius: 22, backgroundColor: cores.cartao },
   trabalhandoTexto: { fontFamily: fontes.semi, fontSize: 14, color: cores.texto },
   bolinha: { width: 14, height: 14, borderRadius: 7, backgroundColor: cores.folha, borderWidth: 2, borderColor: '#FFFFFF' },

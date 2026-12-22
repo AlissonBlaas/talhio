@@ -31,17 +31,29 @@ type Metodo = 'GET' | 'POST' | 'PUT' | 'DELETE';
 type Opcoes = {
   /** Rotas de login: não mandam token nem tentam renovar a sessão. */
   semLogin?: boolean;
+  /** Desiste depois deste tempo (sinal fraco deixa a conexão pendurada). Sem ele, vale o prazo do aparelho. */
+  prazoMs?: number;
 };
 
-async function chamar(metodo: Metodo, caminho: string, corpo: unknown, token: string | null): Promise<{ resposta: Response; dados: unknown }> {
+/** Leitura que passa disto não vai chegar: a tela segue com o que tem e tenta de novo depois. */
+const PRAZO_DE_LEITURA_MS = 45_000;
+
+async function chamar(metodo: Metodo, caminho: string, corpo: unknown, token: string | null, prazoMs?: number): Promise<{ resposta: Response; dados: unknown }> {
   const headers: Record<string, string> = {};
   if (corpo !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
+  const controle = new AbortController();
+  const relogio = prazoMs ? setTimeout(() => controle.abort(), prazoMs) : null;
   try {
-    const resposta = await fetch(`${BASE_URL}${caminho}`, { method: metodo, headers, body: corpo !== undefined ? JSON.stringify(corpo) : undefined });
-    return { resposta, dados: await resposta.json().catch(() => null) };
+    const resposta = await fetch(`${BASE_URL}${caminho}`, { method: metodo, headers, body: corpo !== undefined ? JSON.stringify(corpo) : undefined, signal: controle.signal });
+    const dados: unknown = await resposta.json().catch(() => null);
+    // O prazo acabou no meio da resposta: ela veio pela metade.
+    if (controle.signal.aborted) throw new Error('prazo');
+    return { resposta, dados };
   } catch {
     throw new ApiErro(0, 'SEM_CONEXAO', 'Não foi possível falar com o servidor. Confira a internet.');
+  } finally {
+    if (relogio) clearTimeout(relogio);
   }
 }
 
@@ -71,11 +83,12 @@ function renovarSessao(): Promise<boolean> {
 }
 
 async function requisitar(metodo: Metodo, caminho: string, corpo?: unknown, opcoes: Opcoes = {}): Promise<unknown> {
-  let { resposta, dados } = await chamar(metodo, caminho, corpo, opcoes.semLogin ? null : sessao.tokenAcesso());
+  const prazoMs = opcoes.prazoMs ?? (metodo === 'GET' ? PRAZO_DE_LEITURA_MS : undefined);
+  let { resposta, dados } = await chamar(metodo, caminho, corpo, opcoes.semLogin ? null : sessao.tokenAcesso(), prazoMs);
 
   // Token de acesso vencido: renova uma vez e repete a chamada.
   if (resposta.status === 401 && !opcoes.semLogin && (await renovarSessao())) {
-    ({ resposta, dados } = await chamar(metodo, caminho, corpo, sessao.tokenAcesso()));
+    ({ resposta, dados } = await chamar(metodo, caminho, corpo, sessao.tokenAcesso(), prazoMs));
   }
 
   if (!resposta.ok) {

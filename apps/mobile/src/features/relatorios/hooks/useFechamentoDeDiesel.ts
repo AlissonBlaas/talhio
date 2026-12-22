@@ -1,5 +1,7 @@
 import { File, Paths } from 'expo-file-system';
 import { useMutation, useQuery } from '@tanstack/react-query';
+
+import { erroSemDados } from '@/shared/lib/consulta';
 import { Share } from 'react-native';
 
 import { relatoriosApi } from '../api/relatoriosApi';
@@ -16,7 +18,7 @@ export function periodoInicialDoDiesel(agora: Date = new Date()): { de: string; 
 /** Diesel de cada máquina, dia a dia, no período. */
 export function useFechamentoDeDiesel(de: string, ate: string) {
   const query = useQuery({ queryKey: relatoriosKeys.diesel(de, ate), queryFn: () => relatoriosApi.diesel(de, ate), staleTime: 60_000, retry: 1 });
-  return { fechamento: query.data ?? null, carregando: query.isPending, atualizando: query.isRefetching, erro: query.error, atualizar: () => void query.refetch() };
+  return { fechamento: query.data ?? null, carregando: query.isPending, atualizando: query.isRefetching, erro: erroSemDados(query), atualizar: () => void query.refetch() };
 }
 
 /**
@@ -30,7 +32,7 @@ export function useBaixarPlanilhaDeDiesel() {
       const arquivo = new File(Paths.cache, `diesel-talhio-${de}-a-${ate}.csv`);
       if (arquivo.exists) arquivo.delete();
       arquivo.create();
-      arquivo.write(bytes);
+      await arquivo.write(bytes);
       try {
         const { isAvailableAsync, shareAsync } = await import('expo-sharing');
         if (await isAvailableAsync()) {

@@ -16,6 +16,7 @@ import { MaquinaNaEscala } from '../components/MaquinaNaEscala';
 import { useEscala } from '../hooks/useEscala';
 import { useMudarEscala } from '../hooks/useMudarEscala';
 import { diaPorExtenso, itensComOperador, porMaquina, textoDaEscala, textoDaTroca, turnoLivre } from '../textos';
+import { escalaKeys } from '../escala.keys';
 
 export function EscalaScreen() {
   const alturaBarra = useAlturaDaBarra();
@@ -73,7 +74,7 @@ export function EscalaScreen() {
         contentContainerStyle={[styles.conteudo, { paddingBottom: alturaBarra + 16 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
-        <CabecalhoTela titulo="Escala de hoje" subtitulo={escala ? `${diaPorExtenso(escala.dia)} · quem vai em qual máquina, por turno` : 'Quem vai em qual máquina, por turno'} />
+        <CabecalhoTela consultas={[escalaKeys.doDia()]} titulo="Escala de hoje" subtitulo={escala ? `${diaPorExtenso(escala.dia)} · quem vai em qual máquina, por turno` : 'Quem vai em qual máquina, por turno'} />
 
         {carregando ? (
           <View style={styles.espera}>

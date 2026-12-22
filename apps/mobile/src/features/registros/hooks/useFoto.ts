@@ -129,7 +129,7 @@ export function useFotoDoRegistro(id: string, n = 0) {
       const bytes = await registrosApi.foto(id, n);
       if (arquivo.exists) arquivo.delete();
       arquivo.create();
-      arquivo.write(bytes);
+      await arquivo.write(bytes);
       return arquivo.uri;
     },
     staleTime: Infinity,

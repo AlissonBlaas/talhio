@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { erroSemDados } from '@/shared/lib/consulta';
+
 import { escalaApi } from '../api/escalaApi';
 import { escalaKeys } from '../escala.keys';
 
@@ -14,7 +16,7 @@ export function useEscala(dia?: string) {
   return {
     escala: query.data ?? null,
     carregando: query.isPending,
-    erro: query.error,
+    erro: erroSemDados(query),
     atualizando: query.isRefetching,
     atualizar: () => void query.refetch(),
   };

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { erroSemDados } from '@/shared/lib/consulta';
+
 import { notificacoesApi } from '../api/notificacoesApi';
 import { notificacoesKeys } from '../notificacoes.keys';
 
@@ -15,7 +17,7 @@ export function useNotificacoes() {
     itens: query.data?.itens ?? [],
     naoLidas: query.data?.naoLidas ?? 0,
     carregando: query.isPending,
-    erro: query.error,
+    erro: erroSemDados(query),
     atualizando: query.isRefetching,
     atualizar: () => void query.refetch(),
   };

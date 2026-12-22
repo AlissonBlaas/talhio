@@ -27,6 +27,7 @@ import {
   useNotificacoes,
 } from "../hooks/useNotificacoes";
 import { usePreferenciasDeAviso } from "../hooks/usePreferenciasDeAviso";
+import { notificacoesKeys } from '../notificacoes.keys';
 
 type Aba = "avisos" | "ajustes";
 
@@ -90,7 +91,7 @@ export function NotificacoesScreen() {
           />
         }
       >
-        <CabecalhoTela
+        <CabecalhoTela consultas={[notificacoesKeys.lista()]}
           voltar
           titulo="Notificações"
           subtitulo="Alertas das máquinas e do estoque"

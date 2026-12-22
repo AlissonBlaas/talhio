@@ -12,6 +12,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { useTalhoes } from '../hooks/useTalhoes';
 import { useTalhoesEmLote, type AcaoEmLote, type AndamentoDoLote } from '../hooks/useTalhoesEmLote';
+import { talhoesKeys } from '../talhoes.keys';
 
 const semAcento = (texto: string) => texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const hectares = (ha: number) => `${ha.toLocaleString('pt-BR', { maximumFractionDigits: ha < 10 ? 2 : 1 })} ha`;
@@ -137,7 +138,7 @@ export function TalhoesScreen() {
 
   return (
     <View style={styles.tela}>
-      <CabecalhoTela voltar titulo="Talhões" subtitulo={talhoes ? quantos(talhoes.length) : 'Todos os talhões da fazenda'} />
+      <CabecalhoTela consultas={[talhoesKeys.lista()]} voltar titulo="Talhões" subtitulo={talhoes ? quantos(talhoes.length) : 'Todos os talhões da fazenda'} />
       {carregando ? (
         <View style={styles.espera}>
           <Carregando />

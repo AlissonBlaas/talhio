@@ -1,6 +1,8 @@
 import type { Periodo } from '@talhio/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { erroSemDados } from '@/shared/lib/consulta';
+
 import { relatoriosApi } from '../api/relatoriosApi';
 import { relatoriosKeys } from '../relatorios.keys';
 
@@ -23,7 +25,7 @@ export function useRelatorio(periodo: Periodo, data: string | null, maquinaIds: 
     trocando: query.isPlaceholderData,
     /** true enquanto um pedido está no ar (primeira busca, troca ou atualização): o que está na tela pode estar para mudar. */
     buscando: query.isFetching,
-    erro: query.error,
+    erro: erroSemDados(query),
     atualizando: query.isRefetching && !query.isPlaceholderData,
     atualizar: () => void query.refetch(),
     /**

@@ -32,6 +32,37 @@ describe('Registros de campo', () => {
     expect(await servico.listar('org-b', 'u2')).toEqual([]);
   });
 
+  describe('registro que esperou sinal no celular', () => {
+    const id = '0b9f4a52-6c1e-4d7a-9a57-3f2f6f6f1a01';
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]).toString('base64');
+
+    it('o reenvio do mesmo id não duplica, junto ou depois, e fica com a hora do campo', async () => {
+      const servico = await montar();
+      const criadoEm = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
+      const dados = novo({ id, criadoEm, fotos: [jpeg] });
+      const [a, b] = await Promise.all([servico.criar(ORG, 'u1', dados), servico.criar(ORG, 'u1', dados)]);
+      const c = await servico.criar(ORG, 'u1', dados);
+      for (const r of [a, b, c]) expect(r).toMatchObject({ id, criadoEm, qtdFotos: 1 });
+      expect(await servico.listar(ORG, 'u1')).toHaveLength(1);
+    });
+
+    it('id que já é de outra pessoa é recusado sem mostrar o registro dela', async () => {
+      const servico = await montar();
+      await servico.criar(ORG, 'u1', novo({ id }));
+      await expect(servico.criar(ORG, 'u2', novo({ id }))).rejects.toMatchObject({ response: { codigo: 'REGISTRO_JA_EXISTE' } });
+      await expect(servico.criar('org-b', 'u3', novo({ id }))).rejects.toMatchObject({ response: { codigo: 'REGISTRO_JA_EXISTE' } });
+      expect(await servico.listar(ORG, 'u1')).toHaveLength(1);
+    });
+
+    it('relógio do celular no futuro ou muito errado vale a hora do servidor', async () => {
+      const servico = await montar();
+      const antes = Date.now();
+      for (const criadoEm of ['2099-01-01T00:00:00.000Z', '2001-01-01T00:00:00.000Z']) {
+        expect(Date.parse((await servico.criar(ORG, 'u1', novo({ criadoEm }))).criadoEm)).toBeGreaterThanOrEqual(antes);
+      }
+    });
+  });
+
   it('observação curta demais é recusada no contrato', () => {
     expect(NovoRegistroSchema.safeParse({ categoria: 'praga', texto: ' a ', lat: 0, lng: 0 }).success).toBe(false);
   });

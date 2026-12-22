@@ -19,7 +19,7 @@ export function useBaixarPdf() {
       const arquivo = new File(Paths.cache, nomeDoArquivo(relatorio));
       if (arquivo.exists) arquivo.delete();
       arquivo.create();
-      arquivo.write(bytes);
+      await arquivo.write(bytes);
       try {
         const { isAvailableAsync, shareAsync } = await import('expo-sharing');
         if (await isAvailableAsync()) {

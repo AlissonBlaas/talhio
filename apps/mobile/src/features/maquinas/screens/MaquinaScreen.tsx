@@ -17,6 +17,7 @@ import { ManutencaoDaMaquina } from '../components/ManutencaoDaMaquina';
 import { BarraNivel, LinhaDado, SecaoDados } from '../components/SecaoDados';
 import { StatusPill } from '../components/StatusPill';
 import { useMaquina } from '../hooks/useMaquina';
+import { maquinasKeys } from '../maquinas.keys';
 
 const TIPO: Record<Maquina['tipo'], string> = { trator: 'Trator', pulverizador: 'Pulverizador', colheitadeira: 'Colheitadeira' };
 /** Abaixo disso o combustível aparece em cor de alerta. */
@@ -40,7 +41,7 @@ export function MaquinaScreen() {
 
   return (
     <View style={styles.tela}>
-      <CabecalhoTela titulo="Máquina" voltar />
+      <CabecalhoTela consultas={[maquinasKeys.detalhe(id), maquinasKeys.lista()]} titulo="Máquina" voltar />
 
       {carregando ? (
         <Carregando />

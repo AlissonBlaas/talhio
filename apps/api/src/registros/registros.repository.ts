@@ -8,7 +8,7 @@ import { registrosDeCampo, usuarios } from '../banco/schema.js';
 
 /** `tipo` é a categoria de verdade; `categoria` é a mesma, rebaixada para o que o aplicativo antigo conhece. */
 export type RegistroGuardado = Omit<RegistroDeCampo, 'meu' | 'tipo' | 'temFoto' | 'qtdFotos'> & { usuarioId: string | null; tipo: CategoriaDoRegistro; fotoChave: string | null; fotosQtd: number };
-type Novo = { usuarioId: string; categoria: CategoriaDoRegistro; texto: string; lat: number; lng: number; precisaoM: number | null; talhaoId: string | null; talhaoNome: string | null };
+type Novo = { id?: string; usuarioId: string; categoria: CategoriaDoRegistro; texto: string; lat: number; lng: number; precisaoM: number | null; talhaoId: string | null; talhaoNome: string | null };
 
 const paraRegistro = (l: typeof registrosDeCampo.$inferSelect): RegistroGuardado => ({
   id: l.id,
@@ -31,14 +31,18 @@ const paraRegistro = (l: typeof registrosDeCampo.$inferSelect): RegistroGuardado
 export class RegistrosRepository {
   constructor(@Inject(BANCO) private readonly db: Banco) {}
 
-  /** Grava com o nome de quem registrou (lido do cadastro: o token não traz o nome). */
-  async criar(orgId: string, novo: Novo, quando: Date = new Date()): Promise<RegistroGuardado> {
+  /**
+   * Grava com o nome de quem registrou (lido do cadastro: o token não traz o nome). Nulo = já existe um registro com o
+   * `id` que o aplicativo mandou.
+   */
+  async criar(orgId: string, novo: Novo, quando: Date = new Date()): Promise<RegistroGuardado | null> {
     const [autor] = await this.db.select({ nome: usuarios.nome }).from(usuarios).where(and(eq(usuarios.orgId, orgId), eq(usuarios.id, novo.usuarioId))).limit(1);
     const [linha] = await this.db
       .insert(registrosDeCampo)
-      .values({ id: randomUUID(), orgId, usuarioId: novo.usuarioId, autorNome: autor?.nome ?? 'Alguém da fazenda', categoria: novo.categoria, texto: novo.texto, lat: novo.lat, lng: novo.lng, precisaoM: novo.precisaoM, talhaoId: novo.talhaoId, talhaoNome: novo.talhaoNome, criadoEm: quando })
+      .values({ id: novo.id ?? randomUUID(), orgId, usuarioId: novo.usuarioId, autorNome: autor?.nome ?? 'Alguém da fazenda', categoria: novo.categoria, texto: novo.texto, lat: novo.lat, lng: novo.lng, precisaoM: novo.precisaoM, talhaoId: novo.talhaoId, talhaoNome: novo.talhaoNome, criadoEm: quando })
+      .onConflictDoNothing({ target: registrosDeCampo.id })
       .returning();
-    return paraRegistro(linha!);
+    return linha ? paraRegistro(linha) : null;
   }
 
   /** Os mais recentes primeiro. `de`/`ate` são instantes; `limite` protege a lista (e a IA) de uma fazenda com anos de registros. */

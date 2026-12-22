@@ -8,6 +8,7 @@ import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 import { CartaoDaPessoa } from '../components/CartaoDaPessoa';
 import { ACESSO, NovoConvite } from '../components/NovoConvite';
 import { useEquipe } from '../hooks/useEquipe';
+import { equipeKeys } from '../equipe.keys';
 
 const dia = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' });
 
@@ -22,7 +23,7 @@ export function EquipeScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.tela} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <CabecalhoTela voltar titulo="Pessoas da fazenda" subtitulo={equipe?.fazenda || 'Cada pessoa com o seu login'} />
+      <CabecalhoTela consultas={[equipeKeys.lista()]} voltar titulo="Pessoas da fazenda" subtitulo={equipe?.fazenda || 'Cada pessoa com o seu login'} />
       {e.carregando ? (
         <View style={styles.espera}>
           <Carregando />

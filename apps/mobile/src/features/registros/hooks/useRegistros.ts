@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { erroSemDados } from '@/shared/lib/consulta';
 import { useMemo } from 'react';
 
 import { registrosApi } from '../api/registrosApi';
@@ -18,14 +20,7 @@ export function useRegistros() {
     () => (registros?.length ? { type: 'FeatureCollection' as const, features: registros.map((r) => ({ type: 'Feature' as const, properties: { id: r.id }, geometry: { type: 'Point' as const, coordinates: [r.posicao.lng, r.posicao.lat] } })) } : SEM_PONTOS),
     [registros],
   );
-  return { registros: registros ?? [], pontos, disponivel: registros !== undefined, carregando: consulta.isPending, erro: consulta.error, atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
-}
-
-/** Grava um registro novo e o põe na lista na hora. */
-export function useCriarRegistro() {
-  const queryClient = useQueryClient();
-  const criacao = useMutation({ mutationFn: registrosApi.criar, onSuccess: () => queryClient.invalidateQueries({ queryKey: registrosKeys.todas }) });
-  return { criar: criacao.mutate, salvando: criacao.isPending, erro: criacao.error };
+  return { registros: registros ?? [], pontos, disponivel: registros !== undefined, carregando: consulta.isPending, erro: erroSemDados(consulta), atualizando: consulta.isRefetching, atualizar: () => void consulta.refetch() };
 }
 
 export function useApagarRegistro() {

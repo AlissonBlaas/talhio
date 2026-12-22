@@ -12,6 +12,7 @@ import { CartaoDoTalhaoDaSafra } from '../components/CartaoDoTalhaoDaSafra';
 import { useResumoDaSafra } from '../hooks/useGestao';
 import { useTalhoesDaSafra } from '../hooks/useTalhoesDaSafra';
 import { reais } from '../textos';
+import { gestaoKeys } from '../gestao.keys';
 
 /** Gestão da safra: quanto custou até agora, em que pé está cada talhão e se o estoque dá para o que falta. */
 export function GestaoScreen() {
@@ -23,7 +24,7 @@ export function GestaoScreen() {
   return (
     <View style={styles.tela}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
-        <CabecalhoTela voltar titulo="Gestão da safra" subtitulo={resumo ? `Safra ${resumo.safra} · ${resumo.areaHa.toLocaleString('pt-BR')} ha` : 'Caderno de campo, estoque e custos'} />
+        <CabecalhoTela consultas={[gestaoKeys.resumo()]} voltar titulo="Gestão da safra" subtitulo={resumo ? `Safra ${resumo.safra} · ${resumo.areaHa.toLocaleString('pt-BR')} ha` : 'Caderno de campo, estoque e custos'} />
         <View style={styles.corpo}>
           {carregando ? (
             <Carregando />

@@ -1,6 +1,8 @@
 import type { Implemento, Maquina, NovoImplemento } from '@talhio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { erroSemDados } from '@/shared/lib/consulta';
+
 import { implementosApi } from '../api/implementosApi';
 import { maquinasKeys } from '../maquinas.keys';
 
@@ -9,7 +11,7 @@ const SEM_IMPLEMENTOS: Implemento[] = [];
 /** Os implementos do cadastro da fazenda. Mudam pouco: valem 5 min sem reler. */
 export function useImplementos() {
   const query = useQuery({ queryKey: maquinasKeys.implementos(), queryFn: implementosApi.listar, staleTime: 5 * 60_000 });
-  return { implementos: query.data ?? SEM_IMPLEMENTOS, carregando: query.isPending, erro: query.error, atualizando: query.isRefetching, atualizar: () => void query.refetch() };
+  return { implementos: query.data ?? SEM_IMPLEMENTOS, carregando: query.isPending, erro: erroSemDados(query), atualizando: query.isRefetching, atualizar: () => void query.refetch() };
 }
 
 /**

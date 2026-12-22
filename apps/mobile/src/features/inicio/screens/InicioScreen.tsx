@@ -6,9 +6,12 @@ import { RefreshControl, ScrollView, StyleSheet, View, type RefreshControlProps 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { escalaKeys } from '@/features/escala';
+import { maquinasKeys } from '@/features/maquinas';
+import { RegistrosNaFila } from '@/features/registros';
 import { relatoriosKeys } from '@/features/relatorios';
 import { AlertaWhatsapp } from '@/features/whatsapp';
 import { Surgir } from '@/shared/components/animacoes';
+import { AvisoDadosGuardados } from '@/shared/components/AvisoDadosGuardados';
 import { useAlturaDaBarra } from '@/shared/components/BarraDeAbas';
 import { ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { cores, MARGEM_TELA } from '@/shared/theme/tokens';
@@ -22,6 +25,9 @@ import { ProgressoOperacao } from '../components/ProgressoOperacao';
 import { RelatorioDeHoje } from '../components/RelatorioDeHoje';
 import { usePainelEstado } from '../hooks/usePainel';
 import { inicioKeys } from '../inicio.keys';
+
+/** O que o Início mostra: sem sinal, a faixa diz de quando são os dados. */
+const CONSULTAS = [inicioKeys.painel(), maquinasKeys.lista(), relatoriosKeys.periodo('dia', null), escalaKeys.doDia()];
 
 /**
  * Só monta a tela: cada bloco busca e decide o que mostra por conta própria, sem receber props.
@@ -47,6 +53,8 @@ export function InicioScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: alturaBarra + 16 }} refreshControl={<Atualizador />}>
         <CabecalhoInicio />
         <View style={styles.corpo}>
+          <AvisoDadosGuardados consultas={CONSULTAS} />
+          <RegistrosNaFila />
           <AlertaWhatsapp />
           <Surgir ordem={1} modo="leve">
             <MiniMapa />
