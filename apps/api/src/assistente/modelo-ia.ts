@@ -168,8 +168,8 @@ const FERRAMENTA_ENVIAR = {
   },
 };
 
-/** As ferramentas que o servidor oferece nesta resposta e quem atende cada uma. */
-function ferramentasOferecidas(ferramentas: Ferramentas) {
+/** As ferramentas que o servidor oferece nesta resposta e quem atende cada uma. Servem a qualquer fornecedor. */
+export function ferramentasOferecidas(ferramentas: Ferramentas) {
   const lista: { definicao: typeof FERRAMENTA_RELATORIO | typeof FERRAMENTA_HISTORICO | typeof FERRAMENTA_ANALISE | typeof FERRAMENTA_PASSAGENS | typeof FERRAMENTA_REGISTROS | typeof FERRAMENTA_TALHOES | typeof FERRAMENTA_CALCULAR | typeof FERRAMENTA_ENVIAR; atender: (pedido: unknown) => Promise<unknown> }[] = [
     { definicao: FERRAMENTA_RELATORIO, atender: (p) => ferramentas.consultarRelatorio(p) },
   ];
@@ -183,14 +183,31 @@ function ferramentasOferecidas(ferramentas: Ferramentas) {
   return lista;
 }
 
+/** Atende uma consulta do modelo. Erro vira resposta para ele ("não consegui esse dado"), não derruba a conversa. */
+export async function atenderConsulta(oferecidas: ReturnType<typeof ferramentasOferecidas>, nome: string, pedido: unknown): Promise<{ escrito: string; etapa: string }> {
+  const comeco = Date.now();
+  const ferramenta = oferecidas.find((f) => f.definicao.name === nome);
+  let resultado: unknown;
+  if (!ferramenta) resultado = { erro: 'Ferramenta desconhecida.' };
+  else {
+    try {
+      resultado = await ferramenta.atender(pedido);
+    } catch (e) {
+      resultado = { erro: `Não foi possível buscar esse dado agora${e instanceof Error && e.message ? `: ${e.message.slice(0, 200)}` : '.'}` };
+    }
+  }
+  const escrito = JSON.stringify(resultado);
+  return { escrito, etapa: `${nome} ${Date.now() - comeco} ms (${Math.round(escrito.length / 1000)} mil caracteres)` };
+}
+
 /** Quantas vezes o modelo pode pedir dados antes de responder. */
-const RODADAS_DE_CONSULTA = 8;
+export const RODADAS_DE_CONSULTA = 8;
 /** Depois deste tempo consultando, o modelo responde com o que já tem, em vez de pedir mais dados. */
-const TEMPO_DE_CONSULTA_MS = 60_000;
+export const TEMPO_DE_CONSULTA_MS = 60_000;
 /** Vai junto do último resultado quando não há mais consultas. */
-const RESPONDA_AGORA = '[Sistema] Acabaram as consultas desta resposta. Responda agora à pergunta com os números que já vieram; o que faltar, diga em uma frase que não tem.';
+export const RESPONDA_AGORA = '[Sistema] Acabaram as consultas desta resposta. Responda agora à pergunta com os números que já vieram; o que faltar, diga em uma frase que não tem.';
 /** O prazo do cliente só vale até a resposta começar; este é o teto de um pedido inteiro, para conexão que parou no meio. */
-const TETO_DO_PEDIDO_MS = 150_000;
+export const TETO_DO_PEDIDO_MS = 150_000;
 
 /**
  * A resposta começou e caiu no meio (conexão perdida, fornecedor sobrecarregado). O cliente da Anthropic só tenta de
@@ -213,7 +230,7 @@ export class IaDesligada implements ModeloIa {
   }
 }
 
-const LIMITE_DE_SAIDA = 16_000;
+export const LIMITE_DE_SAIDA = 16_000;
 
 /**
  * As instruções em dois blocos para o cache do modelo: o FIXO (regras e guia do aplicativo, iguais para toda fazenda)
@@ -296,21 +313,9 @@ export class IaAnthropic implements ModeloIa {
         etapas.push(`modelo ${Date.now() - comeco} ms (entrada ${uso.input_tokens} + cache lido ${uso.cache_read_input_tokens ?? 0} + cache gravado ${uso.cache_creation_input_tokens ?? 0}, saída ${uso.output_tokens})`);
         return resposta;
       };
-      // Erro numa consulta vira resposta para o modelo ("não consegui esse dado"), não derruba a conversa.
       const atender = async (pedido: Anthropic.ToolUseBlock): Promise<string> => {
-        const comeco = Date.now();
-        const ferramenta = oferecidas.find((f) => f.definicao.name === pedido.name);
-        let resultado: unknown;
-        if (!ferramenta) resultado = { erro: 'Ferramenta desconhecida.' };
-        else {
-          try {
-            resultado = await ferramenta.atender(pedido.input);
-          } catch (e) {
-            resultado = { erro: `Não foi possível buscar esse dado agora${e instanceof Error && e.message ? `: ${e.message.slice(0, 200)}` : '.'}` };
-          }
-        }
-        const escrito = JSON.stringify(resultado);
-        etapas.push(`${pedido.name} ${Date.now() - comeco} ms (${Math.round(escrito.length / 1000)} mil caracteres)`);
+        const { escrito, etapa } = await atenderConsulta(oferecidas, pedido.name, pedido.input);
+        etapas.push(etapa);
         return escrito;
       };
       let resposta = await pedir();

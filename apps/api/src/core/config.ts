@@ -78,6 +78,12 @@ const EnvSchema = z.object({
   /** Chave da API da Anthropic. Sem ela, o assistente responde que não foi ligado. */
   ANTHROPIC_API_KEY: z.string().min(20).optional(),
   ANTHROPIC_MODELO: z.string().min(3).default('claude-haiku-5-5'),
+  /** Quem responde no assistente. "openai" exige OPENAI_API_KEY; para voltar, basta "anthropic". */
+  IA_FORNECEDOR: z.enum(['anthropic', 'openai']).default('anthropic'),
+  OPENAI_API_KEY: z.string().min(20).optional(),
+  OPENAI_MODELO: z.string().min(3).default('gpt-6.1-terra'),
+  /** Quanto o modelo da OpenAI raciocina antes de escrever: menos = mais rápido. */
+  OPENAI_RACIOCINIO: z.enum(['none', 'low', 'medium', 'high']).default('low'),
   /** "1" quando a API fica atrás de um proxy que informa o IP real (produção). */
   ATRAS_DE_PROXY: z.enum(['0', '1']).default('0'),
   /**
@@ -155,8 +161,11 @@ export interface Config {
   demoEmail?: string | null;
   corsOrigens: string[];
   /** Chave da IA (só no servidor) e o modelo usado pelo assistente. */
+  iaFornecedor: 'anthropic' | 'openai';
+  /** Chave e modelo do fornecedor escolhido. Sem a chave dele, a IA fica desligada (nunca troca de fornecedor sozinha). */
   iaChave: string | null;
   iaModelo: string;
+  iaRaciocinio: 'none' | 'low' | 'medium' | 'high';
   atrasDeProxy: boolean;
   logDeere: boolean;
   logDeereDetalhe: boolean;
@@ -238,8 +247,10 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
     adminNome: r.data.ADMIN_NOME,
     demoEmail: r.data.DEMO_EMAIL ?? null,
     corsOrigens: r.data.CORS_ORIGENS.split(',').map((o) => o.trim()).filter(Boolean),
-    iaChave: r.data.ANTHROPIC_API_KEY ?? null,
-    iaModelo: r.data.ANTHROPIC_MODELO,
+    iaFornecedor: d.IA_FORNECEDOR,
+    iaChave: (d.IA_FORNECEDOR === 'openai' ? d.OPENAI_API_KEY : d.ANTHROPIC_API_KEY) ?? null,
+    iaModelo: d.IA_FORNECEDOR === 'openai' ? d.OPENAI_MODELO : d.ANTHROPIC_MODELO,
+    iaRaciocinio: d.OPENAI_RACIOCINIO,
     atrasDeProxy: r.data.ATRAS_DE_PROXY === '1',
     logDeere: r.data.LOG_DEERE === '1',
     logDeereDetalhe: r.data.LOG_DEERE_DETALHE === '1',

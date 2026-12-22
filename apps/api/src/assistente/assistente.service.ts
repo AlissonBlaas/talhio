@@ -24,9 +24,9 @@ const MEMORIA_DA_CONVERSA = 20;
 
 /** O que mostrar no app para cada falha. Quem usa é o administrador, então dizemos o que conferir. */
 const MENSAGEM_DA_FALHA: Record<MotivoDaFalha, string> = {
-  chave: 'A chave da IA foi recusada. Confira ANTHROPIC_API_KEY no servidor.',
-  credito: 'A conta da IA está sem crédito. Adicione crédito no console da Anthropic.',
-  modelo: 'O modelo de IA configurado não existe ou não está liberado para esta conta. Confira ANTHROPIC_MODELO no servidor.',
+  chave: 'A chave da IA foi recusada. Confira a chave do fornecedor de IA no servidor.',
+  credito: 'A conta da IA está sem crédito. Adicione crédito no console do fornecedor de IA.',
+  modelo: 'O modelo de IA configurado não existe ou não está liberado para esta conta. Confira o nome do modelo no servidor.',
   limite: 'A IA está recebendo perguntas demais agora. Tente de novo em um minuto.',
   outro: 'O assistente não respondeu agora. Tente de novo em instantes.',
 };

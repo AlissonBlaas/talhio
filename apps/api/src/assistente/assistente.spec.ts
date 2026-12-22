@@ -279,7 +279,7 @@ describe('AssistenteService', () => {
     expect((await quebrada.listarConversas(ANA)).conversas).toEqual([]);
   });
 
-  it.each([['chave', 'ANTHROPIC_API_KEY'], ['credito', 'sem crédito'], ['modelo', 'ANTHROPIC_MODELO']] as const)('falha por %s diz o que conferir', async (motivo, trecho) => {
+  it.each([['chave', 'chave do fornecedor'], ['credito', 'sem crédito'], ['modelo', 'nome do modelo']] as const)('falha por %s diz o que conferir', async (motivo, trecho) => {
     const service = await montar({ responder: () => Promise.reject(new IaIndisponivel('x', motivo)) });
     const falha = await service.responder(ANA, null, 'Oi', AGORA).catch((e) => e);
     expect(falha.getResponse()).toMatchObject({ codigo: `IA_${motivo.toUpperCase()}` });

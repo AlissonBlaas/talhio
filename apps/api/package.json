@@ -22,7 +22,8 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "dev": "nest start --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "banco:gerar": "drizzle-kit generate"
+    "banco:gerar": "drizzle-kit generate",
+    "comparar-ia": "nest build && node --env-file=.env scripts/comparar-ia.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.7.0",
@@ -43,6 +44,7 @@
     "helmet": "^8.3.0",
     "ioredis": "^6.0.0",
     "jose": "^6.2.17",
+    "openai": "^7.80.0",
     "pdfkit": "^0.20.2",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",

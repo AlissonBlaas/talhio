@@ -29,7 +29,8 @@ const endereco = config.credenciaisDeDesenvolvimento ? '127.0.0.1' : '0.0.0.0';
 await app.listen(config.porta, endereco);
 
 console.log(`API em http://localhost:${config.porta}/v1 (provedor: ${config.deereProvedor}${config.pastaGen4 ? `, fazenda de ${config.pastaGen4}` : ', fazenda de demonstração'})`);
-if (!config.iaChave) console.warn('AVISO: assistente de IA desligado (defina ANTHROPIC_API_KEY em apps/api/.env para ligar).');
+if (!config.iaChave) console.warn(`AVISO: assistente de IA desligado (defina ${config.iaFornecedor === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'} em apps/api/.env para ligar).`);
+else console.log(`Assistente de IA: ${config.iaFornecedor}, modelo ${config.iaModelo}`);
 if (config.credenciaisDeDesenvolvimento) {
   console.warn(`AVISO: usando login e segredo de desenvolvimento (${config.adminEmail} / ${config.adminSenha}). Por isso a API só atende este computador. Para usar de outro aparelho, defina ADMIN_EMAIL, ADMIN_SENHA e JWT_SECRET em apps/api/.env.`);
 }
