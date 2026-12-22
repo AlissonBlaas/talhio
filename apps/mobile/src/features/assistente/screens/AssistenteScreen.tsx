@@ -12,14 +12,22 @@ import { Balao, Pensando } from '../components/Balao';
 import { Historico } from '../components/Historico';
 import { CampoDePergunta } from '../components/CampoDePergunta';
 import { Inicio } from '../components/Inicio';
+import { PedirPermissao } from '../components/PedirPermissao';
 import { useConversa } from '../hooks/useConversa';
 import { useGravacaoDeVoz } from '../hooks/useGravacaoDeVoz';
 import { useTecladoAberto } from '../hooks/useTecladoAberto';
 import { useHistorico } from '../hooks/useHistorico';
+import { usePermissaoDaIa } from '../permissao';
 
 type Fala = { chave: string; mensagem: Mensagem };
 
+/** Sem a permissão da pessoa, a conversa nem é montada: nada sai para o fornecedor de IA. */
 export function AssistenteScreen() {
+  const { permitida } = usePermissaoDaIa();
+  return permitida ? <Conversa /> : <PedirPermissao />;
+}
+
+function Conversa() {
   const alturaBarra = useAlturaDaBarra();
   // Com o teclado aberto, a barra de abas fica atrás dele: o campo encosta no teclado, sem o espaço da barra.
   const tecladoAberto = useTecladoAberto();

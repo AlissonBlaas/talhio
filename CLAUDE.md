@@ -1264,6 +1264,17 @@ Backend (`apps/api/src`)
   que volta ao caminho guardado em `sessionStorage` ao iniciar (`volta.ts`; padrão `/config`). `?previa=1` busca tudo
   de novo. O link "liberar acesso" da organização continua voltando para `talhio://` (no navegador a pessoa fecha a aba
   e clica em "Já liberei"). Conferido só com a API local de demonstração (que não tem John Deere para conectar).
+- Excluir a conta e permissão da IA (22/12, exigências da App Store e do Google Play para ir à produção). (1) `POST
+  /v1/conta/excluir { senha, apagarFazenda? }` (`apps/api/src/conta`, qualquer papel, 5/min): convidado apaga só o próprio
+  login; o DONO precisa mandar `apagarFazenda: true` e apaga a fazenda inteira (WhatsApp, fotos e, por último, o banco).
+  Códigos: `SENHA_INCORRETA`, `DONO_LEVA_A_FAZENDA`, `DEMONSTRACAO_NAO_SAI` (o dono da demonstração; os convidados dela
+  podem), `CONTA_DO_SERVIDOR`, `EXCLUSAO_INCOMPLETA` (nada saiu do banco). Tabela nova com `org_id` SEM `onDelete:
+  'cascade'` entra na lista de `ContaRepository.apagarFazenda` (há teste que cobra). Nada é apagado na John Deere. App:
+  `features/conta` (`ExcluirConta`, em Config > Minha conta; tira também a fila de registros deste celular). Página
+  `/excluir-conta` no site (o endereço vai na ficha do Google Play). (2) `AssistenteScreen` só monta a conversa depois
+  da permissão (`features/assistente/permissao.ts`, por usuário, no aparelho; `PedirPermissao`; interruptor `PermissaoDaIa`
+  em Minha conta). Mudou o fornecedor de IA ou o que é enviado: subir `VERSAO` ali e atualizar o texto e a política. NÃO
+  visto num aparelho.
 
 Visual: o app usa a mesma marca do site (desde 10/11): verde lavoura (`cores.mata`), milho, folha,
 algodão e papel nos tokens; fontes Outfit (`fontes.titulo/rotulo/rotuloLeve`) e Nunito Sans

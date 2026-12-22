@@ -167,6 +167,18 @@ export const filaDeRegistros = {
   },
 };
 
+/** A conta de quem está logado foi excluída: o que esperava envio neste celular sai, com as fotos. */
+export function apagarFilaDeRegistros() {
+  if (!usuarioId) return;
+  try {
+    const pasta = pastaDe(usuarioId);
+    if (pasta.exists) pasta.delete();
+  } catch {
+    // Segue: sem a conta, nada disto é enviado.
+  }
+  mudar({ itens: [] });
+}
+
 /** Chamado uma vez, no layout raiz: lê a fila de quem entrou e a envia sempre que houver chance. */
 export function ligarFilaDeRegistros(): () => void {
   const aoMudarSessao = () => {

@@ -128,6 +128,13 @@ export class RegistrosService {
     }
   }
 
+  /** Para excluir a fazenda: apaga todas as fotos dela. Falha do armazém sobe, para dar para tentar de novo. */
+  async apagarFotosDaFazenda(orgId: string): Promise<void> {
+    for (const r of await this.registros.listar(orgId, { limite: 1_000_000 })) {
+      for (let n = 0; n < r.fotosQtd; n++) await this.fotos.apagar(this.chaveDaFoto(orgId, r.id, n));
+    }
+  }
+
   /**
    * Os registros de um período, do jeito que a IA lê: texto como foi escrito, quem, quando (dia e hora de Brasília) e
    * o talhão. Sem coordenadas (a IA não precisa delas e o retrato da fazenda também não as leva).

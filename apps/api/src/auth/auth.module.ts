@@ -25,7 +25,7 @@ import { UsuariosRepository } from './usuarios.repository.js';
       errorMessage: 'Muitas requisições. Aguarde um minuto e tente de novo.',
     }),
   ],
-  exports: [TokenService],
+  exports: [TokenService, EquipeRepository],
   controllers: [AuthController, EquipeController],
   providers: [
     AuthService,

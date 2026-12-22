@@ -49,6 +49,7 @@ export function PaginaLegal({ titulo, children }: { titulo: string; children: Re
           <nav aria-label="Páginas legais">
             <a href="/privacidade">Privacidade</a>
             <a href="/termos">Termos de uso</a>
+            <a href="/excluir-conta">Excluir conta</a>
             <a href={`mailto:${site.email}`}>{site.email}</a>
           </nav>
         </div>

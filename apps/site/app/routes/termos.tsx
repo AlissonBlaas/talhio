@@ -65,7 +65,8 @@ export default function Termos() {
       <p>
         Os dados que a fazenda traz ou que o Talhio lê da conta dela continuam sendo da fazenda. O Talhio usa esses
         dados só para prestar o serviço a ela, como explica a <a href="/privacidade">política de privacidade</a>. A
-        fazenda pode pedir uma cópia ou a exclusão a qualquer momento, pelo e-mail {email}.
+        fazenda pode pedir uma cópia pelo e-mail {email} e <a href="/excluir-conta">excluir a conta</a> a qualquer
+        momento.
       </p>
       <p>
         A fazenda é responsável pelos dados de pessoas que coloca no Talhio (por exemplo, o nome dos operadores na

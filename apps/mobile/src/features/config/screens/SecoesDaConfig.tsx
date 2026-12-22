@@ -11,11 +11,13 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PrecoDoDiesel } from "@/features/ajustes";
+import { PermissaoDaIa } from "@/features/assistente";
 import {
   PassoConexao,
   useConexaoDeere,
   useMudarConexao,
 } from "@/features/conexao";
+import { ExcluirConta } from "@/features/conta";
 import { LinksLegais } from "@/features/legal";
 import { PassoWhatsapp } from "@/features/whatsapp";
 import { CabecalhoTela } from "@/shared/components/CabecalhoTela";
@@ -48,6 +50,7 @@ function TelaDeAjuste({
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         refreshControl={
           aoAtualizar ? (
             <RefreshControl
@@ -149,7 +152,10 @@ export function ConfigContaScreen() {
       titulo="Minha conta"
       subtitulo="Quem está usando o Talhio neste celular"
       depois={
-        <LinksLegais aviso="Para pedir uma cópia ou a exclusão dos seus dados, escreva para suporte@talhio.com.br." />
+        <>
+          <ExcluirConta />
+          <LinksLegais aviso="Para pedir uma cópia dos seus dados, escreva para suporte@talhio.com.br." />
+        </>
       }
     >
       <Linha rotulo="Nome" valor={usuario?.nome ?? "—"} />
@@ -163,8 +169,8 @@ export function ConfigContaScreen() {
               : PAPEL[usuario.papel]
             : "—"
         }
-        ultima
       />
+      <PermissaoDaIa />
     </TelaDeAjuste>
   );
 }

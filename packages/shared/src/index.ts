@@ -6,6 +6,7 @@ export * from './linhas';
 export * from './importacao';
 export * from './auth';
 export * from './equipe';
+export * from './conta';
 export * from './relatorio';
 export * from './assistente';
 export * from './escala';

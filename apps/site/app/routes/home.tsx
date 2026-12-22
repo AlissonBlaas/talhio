@@ -397,6 +397,7 @@ export default function Home() {
             <a href={`mailto:${site.email}`}>{site.email}</a>
             <a href="/privacidade">Privacidade</a>
             <a href="/termos">Termos de uso</a>
+            <a href="/excluir-conta">Excluir conta</a>
           </p>
           <p>
             © {new Date().getFullYear()} Talhio. O Talhio é compatível com o John Deere Operations Center. É um produto independente: não é feito, patrocinado nem endossado pela Deere &amp; Company. John Deere e Operations Center são marcas da Deere &amp; Company.

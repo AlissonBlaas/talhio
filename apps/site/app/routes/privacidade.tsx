@@ -124,7 +124,8 @@ export default function Privacidade() {
           <strong>Anthropic (Estados Unidos):</strong> o modelo de IA que escreve as respostas do assistente e traduz os
           textos de falha das máquinas. Enviamos a pergunta, a conversa e os números da fazenda já calculados pelo
           servidor (máquinas, talhões, relatórios, escala e registros de campo, com os nomes que aparecem neles), sem
-          coordenadas, contornos nem números de série. Pelos termos comerciais da Anthropic, esses dados não são usados
+          coordenadas, contornos nem números de série. O aplicativo pede a sua permissão antes da primeira pergunta, e você
+          pode retirá-la em Configurações, Minha conta. Pelos termos comerciais da Anthropic, esses dados não são usados
           para treinar os modelos dela.
         </li>
         <li>
@@ -171,7 +172,7 @@ export default function Privacidade() {
         <li>Os dados da fazenda ficam guardados enquanto a fazenda usar o Talhio.</li>
         <li>Sessões de login vencem em até 30 dias. Convites não aceitos vencem em 7 dias.</li>
         <li>
-          Quando uma pessoa é removida da fazenda, a conta dela, as sessões e as conversas com a IA são apagadas na hora.
+          Quando uma pessoa é removida da fazenda ou exclui a própria conta, a conta dela, as sessões e as conversas com a IA são apagadas na hora.
         </li>
         <li>
           Fazemos uma cópia de segurança do banco por dia, guardada na AWS em São Paulo. As cópias são apagadas
@@ -190,10 +191,14 @@ export default function Privacidade() {
         sua conta. Respondemos em até 15 dias.
       </p>
       <ul>
-        <li>Para apagar a conta de uma pessoa, o dono da fazenda pode removê-la em Pessoas da fazenda, no aplicativo.</li>
         <li>
-          Para apagar a fazenda inteira e todos os dados dela, o dono da fazenda escreve para {email}. Também
-          desconectamos a John Deere e o WhatsApp.
+          Cada pessoa exclui a própria conta no aplicativo, em Configurações, Minha conta. O dono da fazenda também pode
+          remover uma pessoa em Pessoas da fazenda.
+        </li>
+        <li>
+          Quando o dono da fazenda exclui a conta dele, a fazenda inteira e todos os dados dela são apagados na hora, e a
+          John Deere e o WhatsApp são desconectados. Quem não consegue entrar pede por e-mail. Os passos estão em{" "}
+          <a href="/excluir-conta">excluir a conta</a>.
         </li>
         <li>
           O que já está na conta John Deere ou no grupo do WhatsApp fica lá: é apagado pela própria fazenda, no
