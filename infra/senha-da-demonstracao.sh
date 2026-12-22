@@ -15,8 +15,20 @@ SERVIDOR=ec2-user@54.94.234.238
 CHAVE="$HOME/.ssh/talhio-key.pem"
 
 echo "Conta de demonstração: $EMAIL"
-read -r -s -p "Senha nova: " SENHA; echo
-read -r -s -p "Repita a senha: " OUTRA; echo
+# Num terminal, pergunta ali; sem terminal (rodado pelo Claude no Mac), abre uma janela para a pessoa digitar.
+perguntar() {
+  if [ -t 0 ] || ! command -v osascript >/dev/null; then
+    local resposta
+    read -r -s -p "$1: " resposta; echo >&2
+    printf '%s' "$resposta"
+  else
+    osascript -e 'on run argv' -e 'activate' \
+      -e 'set r to display dialog (item 1 of argv) default answer "" with hidden answer with title "Talhio" buttons {"Cancelar", "OK"} default button "OK" cancel button "Cancelar" giving up after 270' \
+      -e 'if gave up of r then error "tempo esgotado"' -e 'return text returned of r' -e 'end run' "$1"
+  fi
+}
+SENHA="$(perguntar "Senha nova da conta $EMAIL (8 ou mais caracteres)")" || { echo "Ninguém digitou a senha. Nada mudou." >&2; exit 1; }
+OUTRA="$(perguntar "Repita a mesma senha")" || { echo "Ninguém repetiu a senha. Nada mudou." >&2; exit 1; }
 [ "$SENHA" = "$OUTRA" ] || { echo "As duas senhas são diferentes. Nada mudou." >&2; exit 1; }
 [ "${#SENHA}" -ge 8 ] || { echo "Use pelo menos 8 caracteres. Nada mudou." >&2; exit 1; }
 
