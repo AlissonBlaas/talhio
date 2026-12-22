@@ -126,7 +126,7 @@ function daParaSoTirar(texto: string, ruins: { linha: string }[]): boolean {
 /** A continuação sem as linhas que o modelo copiou do começo que já está na tela. */
 function semRepetir(texto: string, abertura: string): string {
   const jaEscritas = new Set(abertura.split('\n').map((l) => l.trim()).filter(Boolean));
-  return texto.split('\n').filter((l) => !jaEscritas.has(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return texto.split('\n').filter((l) => /^\|[\s:|-]+\|$/.test(l.trim()) || !jaEscritas.has(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /** Tem conteúdo de verdade, e não só moldura ou sobra de pontuação? */

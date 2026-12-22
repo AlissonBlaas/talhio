@@ -280,7 +280,9 @@ function padraoDoNome(nome: string): RegExp | null {
   const partes = nome.split(' ').filter(Boolean);
   if (partes.length === 0) return null;
   const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\d])${partes.map(escapar).join('[\\s\\-–—]*')}(?![\\p{L}\\d])`, 'iu');
+  // "6 M 195" é o mesmo que "6M 195".
+  const solto = (s: string) => escapar(s).replace(/(\d)(?=\p{L})/gu, '$1\\s?');
+  return new RegExp(`(?<![\\p{L}\\d])${partes.map(solto).join('[\\s\\-–—]*')}(?![\\p{L}\\d])`, 'iu');
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -414,7 +416,20 @@ export function conferirResposta(resposta: string, fontes: FontesDaResposta): st
   for (const [fim, nomes] of porNumero) {
     if (nomes.length !== 1) continue;
     const proprio = padroes.get(nomes[0]!)!;
-    padroes.set(nomes[0]!, new RegExp(`${proprio.source}|(?<![\\p{L}\\d])(?:trator|m[aá]quina|colheitadeira|pulverizador)\\s+(?:n[º°o.]?\\s*)?${fim}(?![\\p{L}\\d,.])`, 'iu'));
+    const formas = [proprio.source, `(?<![\\p{L}\\d])(?:trator(?:es)?|m[aá]quinas?|colheitadeiras?|pulverizador(?:es)?)\\s+(?:n[º°o.]?\\s*)?${fim}(?![\\p{L}\\d]|[.,]\\d)`];
+    // "o 8R 370, o 7R 330 e o 410": o resto de uma lista. Só número grande e sem unidade depois, para não engolir medição.
+    if (Number(fim) >= 100) formas.push(`(?<=(?:,|\\/|(?<![\\p{L}\\d])(?:e|ou))\\s+(?:[oa]\\s+)?)${fim}(?!\\d|[.,]\\d|\\s*(?:%|°|(?:l|ha|h|hectares?|litros?|horas?|min|minutos?|km|m|kg|t|rpm|dias?|reais)(?![\\p{L}\\d])))`);
+    padroes.set(nomes[0]!, new RegExp(formas.join('|'), 'iu'));
+  }
+  // "o 8R 370" no lugar de "Trator 8R 370": o nome sem o tipo, se começa por um código e só uma máquina termina assim.
+  const curtos = new Map<string, string[]>();
+  for (const nome of padroes.keys()) {
+    const partes = nome.split(' ');
+    const curto = partes.slice(1).join(' ');
+    if (partes.length >= 3 && /\p{L}/u.test(partes[1]!) && /\d/.test(partes[1]!)) curtos.set(curto, [...(curtos.get(curto) ?? []), nome]);
+  }
+  for (const [curto, nomes] of curtos) {
+    if (nomes.length === 1 && !padroes.has(curto)) padroes.set(nomes[0]!, new RegExp(`${padroes.get(nomes[0]!)!.source}|${padraoDoNome(curto)!.source}`, 'iu'));
   }
 
   const problemas: string[] = [];
@@ -498,13 +513,14 @@ export function conferirResposta(resposta: string, fontes: FontesDaResposta): st
         // Ano ("2025") e contagem de tempo ("45 dias") também não são medição.
         if ((valor >= 2000 && valor <= 2100) || (valor <= 366 && TEMPO_CONTADO.test(depois))) continue;
       }
-      const redondo = (f: Folha) => igual(arredondar(f.valor, casas), valor);
+      // "Caiu 28,6 ha" é a diferença -28,6: o sinal está na palavra.
+      const redondo = (f: Folha) => igual(arredondar(Math.abs(f.valor), casas), valor);
       const bate = (f: Folha) => {
         if (classe !== 'tempo') return redondo(f);
         // "45 min" de 0,75 h; "2,5 h" de 150 min; coluna "Horas" sem unidade na célula.
-        if (tempo === 'min') return f.tempo === 'h' ? Math.abs(f.valor * 60 - valor) <= 3 : redondo(f);
-        if (tempo === 'h') return f.tempo === 'min' ? igual(arredondar(f.valor / 60, casas), valor) : redondo(f);
-        return redondo(f) || (f.tempo === 'min' && igual(arredondar(f.valor / 60, casas), valor));
+        if (tempo === 'min') return f.tempo === 'h' ? Math.abs(Math.abs(f.valor) * 60 - valor) <= 3 : redondo(f);
+        if (tempo === 'h') return f.tempo === 'min' ? igual(arredondar(Math.abs(f.valor) / 60, casas), valor) : redondo(f);
+        return redondo(f) || (f.tempo === 'min' && igual(arredondar(Math.abs(f.valor) / 60, casas), valor));
       };
       conferir(escrito, classe, bate, (numerosLivres.has(valor) && !achada) || ditos.has(valor));
     }

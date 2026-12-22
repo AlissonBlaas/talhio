@@ -182,3 +182,25 @@ describe('passagens nos talhões, dia a dia', () => {
     expect(conferirPassagens('O 8270R - 29 ficou 4,25 h no Talhão 3 em 10/11.', 'E o trator 29?')).not.toEqual([]);
   });
 });
+
+describe('nome de máquina escrito pela metade e diferença para menos', () => {
+  const maquina = (nome: string, consumoLPorHa: number) => ({ nome, consumoLPorHa });
+  const dados = [comVariacoes({ inicio: '2026-11-01', fim: '2026-11-30', anteriorInicio: '2026-10-01', anteriorFim: '2026-10-30', indicadores: { areaHa: { valor: 1000, anterior: 1028.6 }, paradoMin: { valor: 300, anterior: 406 } }, porMaquina: [maquina('Trator 6M 195', 9.5), maquina('Trator 8R 370', 7), maquina('Trator 8R 410', 7.4), maquina('Trator 7R 330', 7.3)] })];
+  const conferir = (resposta: string) => conferirResposta(resposta, { dados, textos: [], pergunta: 'Como foi novembro?', hoje: '2026-12-22' });
+
+  it('nome sem o tipo, com espaço no meio ou em lista cita a máquina e não é lido como medição', () => {
+    expect(conferir('O Trator 6M 195 gastou 9,5 L/ha, contra 7,4 L/ha do 8R 410.')).toEqual([]);
+    expect(conferir('O Trator 6M 195 gastou 9,5 L/ha; os outros (7R 330, 8R 370 e 410) ficaram entre 7 L/ha e 7,4 L/ha.')).toEqual([]);
+    expect(conferir('Os tratores 330, 370 e 410 gastaram menos que o 6 M 195.')).toEqual([]);
+  });
+
+  it('número de outra máquina, ou medição igual ao fim de um nome, continua barrado', () => {
+    expect(conferir('O 8R 410 gastou 9,5 L/ha.')).not.toEqual([]);
+    expect(conferir('O 8R 370 gastou 300 L e 410 L em novembro.').join()).toContain('410 L');
+  });
+
+  it('queda dita sem o sinal confere com a diferença pronta', () => {
+    expect(conferir('A fazenda fez 28,6 ha a menos em novembro e ficou 106 min menos parada (queda de 26%).')).toEqual([]);
+    expect(conferir('A fazenda fez 38,6 ha a menos em novembro.')).not.toEqual([]);
+  });
+});

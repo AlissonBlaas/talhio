@@ -12,7 +12,8 @@ describe('pedidoDeAbertura', () => {
     expect(pedido('Qual máquina mais gastou diesel nos últimos 7 dias e quanto?')).toEqual({ tipo: 'ranking', medida: 'litros', fonte: 'semana' });
     expect(pedido('Quem ficou mais tempo parado hoje?')).toEqual({ tipo: 'ranking', medida: 'paradoMin', fonte: 'hoje' });
     expect(pedido('Compare as máquinas este mês em uma tabela: área, horas e consumo por hora.')).toMatchObject({ tipo: 'tabela', terceira: 'consumoLPorHora', fonte: [{ pedido: { periodo: 'mes' } }] });
-    expect(pedido('O que podemos ajustar além do combustível para o próximo ano?')).toMatchObject({ tipo: 'melhorar' });
+    expect(pedido('O que podemos ajustar além do combustível para o próximo ano?')).toMatchObject({ tipo: 'melhorar', semDiesel: true });
+    expect(pedido('O que podemos ajustar para o próximo ano?')).toMatchObject({ tipo: 'melhorar', semDiesel: false });
   });
 
   it('na dúvida, deixa tudo com o modelo', () => {

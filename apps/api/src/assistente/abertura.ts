@@ -13,7 +13,7 @@ export type TipoDaAbertura =
   | { tipo: 'visao' }
   | { tipo: 'ranking'; medida: Medida }
   | { tipo: 'tabela'; terceira: 'litros' | 'consumoLPorHora' | 'consumoLPorHa' }
-  | { tipo: 'melhorar' };
+  | { tipo: 'melhorar'; semDiesel: boolean };
 type Medida = 'litros' | 'horas' | 'areaHa' | 'paradoMin';
 
 export type PedidoDeAbertura = TipoDaAbertura & {
@@ -72,7 +72,7 @@ export function pedidoDeAbertura(pergunta: string, hoje: string): PedidoDeAbertu
   }
   // "O que podemos ajustar para o próximo ano?": o mês atual e o histórico do ano já são lidos antes do modelo.
   const consultas = consultasPrevias(pergunta, hoje);
-  return consultas.length === 2 ? { tipo: 'melhorar', fonte: consultas } : null;
+  return consultas.length === 2 ? { tipo: 'melhorar', semDiesel: /\b(alem|fora|sem contar|tirando) d?[oe]? ?(combustivel|diesel)\b/.test(texto), fonte: consultas } : null;
 }
 
 const numero = (valor: number, casas = 1) => valor.toLocaleString('pt-BR', { maximumFractionDigits: casas });
@@ -151,10 +151,10 @@ function ranking(r: DoRelatorio, medida: Medida, hoje: string): string | null {
 
 type DoHistorico = { total: { areaHa: number; horas: number; paradoMin: number; litros: number | null; mesesSemLeituraDeCombustivel: string[] } };
 
-function doAno(h: DoHistorico): string | null {
+function doAno(h: DoHistorico, semDiesel: boolean): string | null {
   const { areaHa, horas: ligadas, paradoMin, litros, mesesSemLeituraDeCombustivel: sem } = h.total;
   if (ligadas <= 0) return null;
-  const diesel = litros === null ? '' : ` e ${numero(litros, 0)} L de diesel${sem.length > 0 ? ` (sem leitura em ${sem.length} ${sem.length === 1 ? 'mês' : 'meses'})` : ''}`;
+  const diesel = litros === null || semDiesel ? '' : ` e ${numero(litros, 0)} L de diesel${sem.length > 0 ? ` (sem leitura em ${sem.length} ${sem.length === 1 ? 'mês' : 'meses'})` : ''}`;
   return `De janeiro até hoje a fazenda fez **${numero(areaHa)} ha**, com ${horas(ligadas)} de motor ligado${diesel}.${paradoMin > 0 ? ` As máquinas ficaram ${horas(paradoMin / 60)} paradas com o motor ligado.` : ''}`;
 }
 
@@ -162,7 +162,7 @@ function doAno(h: DoHistorico): string | null {
 export function escreverAbertura(pedido: PedidoDeAbertura, dados: { hoje: unknown; semana: unknown; consultas: unknown[] }, hoje: string): string | null {
   if (pedido.tipo === 'melhorar') {
     const historico = dados.consultas.find((c): c is DoHistorico => typeof (c as DoHistorico | null)?.total?.horas === 'number');
-    return historico ? doAno(historico) : null;
+    return historico ? doAno(historico, pedido.semDiesel) : null;
   }
   const r = (pedido.fonte === 'hoje' ? dados.hoje : pedido.fonte === 'semana' ? dados.semana : dados.consultas[0]) as DoRelatorio | undefined;
   if (!r?.indicadores || !r.porMaquina) return null;
@@ -183,5 +183,5 @@ export function continuacaoDa(abertura: string, tipo: TipoDaAbertura['tipo']): s
       : tipo === 'ranking'
         ? 'uma ou duas frases com o que ajuda a entender esse resultado (por exemplo, as horas ou a área dessa máquina)'
         : 'de 2 a 4 tópicos com "- ", uma linha cada, com o que chama atenção e ainda não está escrito ali (uma máquina que merece ser olhada, o tempo parado de uma máquina, uma mudança)';
-  return `\n\nA RESPOSTA JÁ COMEÇOU. O servidor já escreveu este começo, com os números certos, e a pessoa já o está vendo na tela:\n<<<\n${abertura}\n>>>\nEscreva SÓ a continuação, que aparece logo abaixo desse começo: ${oQueFalta}. Aqui não vale a regra de começar pela frase com o número principal: ela já está escrita. Não repita a frase nem a tabela do começo, não cumprimente, não anuncie o que vai dizer e não cite nomes de campos dos DADOS. Os números de que você precisa já estão nos DADOS ou na consulta acima: só chame ferramenta se faltar algum. Em cada linha com número, escreva o nome da máquina (ou "a fazenda") e o período.`;
+  return `\n\nA RESPOSTA JÁ COMEÇOU. O servidor já escreveu este começo, com os números certos, e a pessoa já o está vendo na tela:\n<<<\n${abertura}\n>>>\nEscreva SÓ a continuação, que aparece logo abaixo desse começo: ${oQueFalta}. Aqui não vale a regra de começar pela frase com o número principal: ela já está escrita. Não repita a frase nem a tabela do começo${tipo === 'melhorar' ? '' : ' e não faça outra tabela'}, não cumprimente, não anuncie o que vai dizer e não cite nomes de campos dos DADOS. Os números de que você precisa já estão nos DADOS ou na consulta acima: só chame ferramenta se faltar algum. Em cada linha com número, escreva o nome da máquina (ou "a fazenda") e o período.`;
 }
