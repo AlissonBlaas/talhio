@@ -1406,4 +1406,6 @@ RDS cobrados por hora e não atualiza `api.talhio.com.br`. (3) O app do celular 
 As chaves ficam em `~/.talhio-lojas`, fora do repositório (que é PÚBLICO); nunca imprimir nem commitar. Número de build e
 versão não são mexidos na mão: se a versão do `app.json` já saiu na App Store, o roteiro usa a seguinte. A conversa com as
 lojas está em `infra/lojas.mjs` (sem dependências). A chave do Android tem de ser a MESMA dos builds antigos do EAS, senão
-o Google Play recusa. Conferido só com lojas simuladas; ainda NÃO rodado de verdade.
+o Google Play recusa. Rodado de verdade em 22/12: Android 1.0.0 (14) no teste
+interno e iOS 1.0.0 (38) no TestFlight. O comando `producao` ainda NÃO foi usado de verdade. A API do Google Play usa a
+conta de serviço `talhio-publicar`, convidada no Play Console.

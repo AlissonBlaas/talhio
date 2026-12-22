@@ -112,6 +112,18 @@ numerar() {
   diga "$1: versão ${saida% *}, build $NUMERO"
 }
 
+# O Xcode deixa uma cópia do envio (uns 138 MB) na pasta temporária dele. Só sai a deste envio: mais nova que o
+# envio.plist e com este aplicativo dentro (outro projeto pode estar enviando ao mesmo tempo).
+limpar_sobras_do_xcode() {
+  local pasta sobra
+  pasta="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)" || return 0
+  [[ -d "$pasta" ]] || return 0
+  while IFS= read -r sobra; do
+    if [[ -n "$(find "$sobra" -name "$1.*" -print -quit 2>/dev/null)" ]]; then rm -rf "$sobra"; fi
+  done < <(find "$pasta" -maxdepth 1 -type d -name 'XcodeDistPipeline.*' -newer "$TEMP/envio.plist" 2>/dev/null)
+  return 0
+}
+
 # $1 = enviar | conferir
 ios() {
   [[ "$1" == enviar ]] && numerar ios
@@ -144,6 +156,7 @@ ios() {
 PLIST
   diga "Enviando à Apple"
   xcodebuild -exportArchive -archivePath "$TEMP/Talhio.xcarchive" -exportOptionsPlist "$TEMP/envio.plist" -exportPath "$TEMP/ios" "${conta[@]}"
+  limpar_sobras_do_xcode "$esquema"
   node "$LOJAS" teste-ios "$NUMERO" "$NOTAS"
 }
 
