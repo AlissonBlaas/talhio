@@ -29,7 +29,7 @@ export type Intervalos = {
  * - dia: o dia de referência, comparado com o dia antes.
  * - semana: os 7 dias que terminam na referência, comparados com os 7 antes.
  * - mes: o mês de calendário da referência (do dia 1 até a referência, se for o mês de hoje),
- *   comparado com o mês anterior, nos mesmos primeiros dias.
+ *   comparado com o mês anterior: inteiro, se o mês já fechou; só os mesmos primeiros dias, se ainda está no meio.
  * - intervalo: de `de` até a referência (os dois inclusive), comparado com a mesma quantidade de dias logo antes.
  *   Sem `de`, ou com `de` depois da referência, vale só o dia da referência.
  * `referencia` nunca passa de `hoje`.
@@ -58,5 +58,9 @@ export function intervalosDo(periodo: Periodo, referencia: string, hoje: string,
     d.setUTCMonth(d.getUTCMonth() - 1, 1);
     return paraDia(d);
   })();
-  return { atuais, anteriores: diasEntre(mesAntes, somarDias(mesAntes, atuais.length - 1)).filter((d) => d.slice(0, 7) === mesAntes.slice(0, 7)), emAndamento: mesmoMesDeHoje };
+  // Mês completo contra mês completo, mesmo que um tenha 30 dias e o outro 31.
+  const ultimoDoAnterior = somarDias(primeiro, -1);
+  const mesmosDias = somarDias(mesAntes, atuais.length - 1);
+  const fimDoAnterior = fim === ultimoDoMes || mesmosDias > ultimoDoAnterior ? ultimoDoAnterior : mesmosDias;
+  return { atuais, anteriores: diasEntre(mesAntes, fimDoAnterior), emAndamento: mesmoMesDeHoje };
 }

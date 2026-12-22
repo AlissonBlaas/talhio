@@ -1,4 +1,5 @@
 import type { Relatorio } from '@talhio/shared';
+import { somarDias } from '../relatorios/periodos.js';
 import { consultasPrevias, type ConsultaAntecipada } from './consulta-previa.js';
 
 /**
@@ -88,13 +89,16 @@ function quando(r: DoRelatorio, hoje: string): string {
   return `Em ${MESES[Number(r.inicio.slice(5, 7)) - 1]}${r.fim === hoje ? ', até hoje,' : ''}`;
 }
 
+/** Do dia 1 ao último dia do mesmo mês? */
+const mesInteiro = (inicio: string, fim: string) => inicio.slice(0, 7) === fim.slice(0, 7) && inicio.endsWith('-01') && somarDias(fim, 1).endsWith('-01');
+
 /** A área contra o período anterior, dito com as datas: "outubro" seria mentira quando a conta só vai de 1 a 30. */
 function comparacao(r: DoRelatorio, hoje: string): string {
   const { valor, anterior } = r.indicadores.areaHa;
   if (anterior <= 0) return '';
   // Dia pela metade contra dia inteiro: a porcentagem enganaria, vai só o número.
   if (r.periodo === 'dia' && r.fim === hoje) return ` Ontem, no dia inteiro, foram ${numero(anterior)} ha.`;
-  const antes = r.periodo === 'dia' ? 'do dia anterior' : r.periodo === 'semana' ? 'dos 7 dias anteriores' : `do período de ${Number(r.anteriorInicio.slice(8))} a ${dataCurta(r.anteriorFim)}`;
+  const antes = r.periodo === 'dia' ? 'do dia anterior' : r.periodo === 'semana' ? 'dos 7 dias anteriores' : mesInteiro(r.anteriorInicio, r.anteriorFim) ? `de ${MESES[Number(r.anteriorInicio.slice(5, 7)) - 1]}` : `do período de ${Number(r.anteriorInicio.slice(8))} a ${dataCurta(r.anteriorFim)}`;
   const pct = Math.round(((valor - anterior) / anterior) * 100);
   return ` A área ficou ${pct === 0 ? 'praticamente igual à' : `${Math.abs(pct)}% ${pct > 0 ? 'acima' : 'abaixo'} da`} ${antes} (${numero(anterior)} ha).`;
 }

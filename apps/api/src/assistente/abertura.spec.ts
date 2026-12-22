@@ -38,7 +38,7 @@ describe('pedidoDeAbertura', () => {
 describe('escreverAbertura', () => {
   const maquina = (nome: string, areaHa: number, horas: number, litros: number | null, paradoMin = 0) => ({ nome, areaHa, horas, litros, paradoMin, consumoLPorHora: null, consumoLPorHa: null });
   const novembro = {
-    periodo: 'mes', inicio: '2026-11-01', fim: '2026-11-30', anteriorInicio: '2026-10-01', anteriorFim: '2026-10-30', combustivelEstimado: false, combustivelDesde: null,
+    periodo: 'mes', inicio: '2026-11-01', fim: '2026-11-30', anteriorInicio: '2026-10-01', anteriorFim: '2026-10-31', combustivelEstimado: false, combustivelDesde: null,
     indicadores: { areaHa: { valor: 1200.5, anterior: 1000 }, horas: { valor: 150, anterior: 1 }, litros: { valor: 3000, anterior: null }, consumoLPorHora: { valor: 20, anterior: null }, paradoMin: { valor: 90, anterior: 0 } },
     porMaquina: [maquina('Pulverizador', 900, 50, 1000), maquina('Trator 24', 300.5, 100, 2000, 90), maquina('Colheitadeira', 0, 5, null), maquina('Encostada', 0, 0, null)],
   };
@@ -46,9 +46,13 @@ describe('escreverAbertura', () => {
 
   it('visão do mês: números, comparação com as datas certas e tabela só de quem trabalhou', () => {
     expect(escrever('Como foi novembro?')).toBe(
-      'Em novembro a fazenda fez **1.200,5 ha** em 150 h de motor ligado, com 3.000 L de diesel (20 L/h). As máquinas ficaram 1,5 h paradas com o motor ligado. A área ficou 20% acima da do período de 1 a 30 de outubro (1.000 ha).\n\n' +
+      'Em novembro a fazenda fez **1.200,5 ha** em 150 h de motor ligado, com 3.000 L de diesel (20 L/h). As máquinas ficaram 1,5 h paradas com o motor ligado. A área ficou 20% acima da de outubro (1.000 ha).\n\n' +
         '| Máquina | Área (ha) | Horas | Litros |\n|---|---|---|---|\n| Pulverizador | 900 | 50 | 1.000 |\n| Trator 24 | 300,5 | 100 | 2.000 |\n| Colheitadeira | 0 | 5 | — |',
     );
+  });
+
+  it('mês no meio: a comparação diz até que dia vai', () => {
+    expect(escrever('Como foi novembro?', { ...novembro, anteriorFim: '2026-10-22' })).toContain('acima da do período de 1 a 22 de outubro (1.000 ha)');
   });
 
   it('ranking: o primeiro sai da ordem dos dados e quem não tem leitura é dito', () => {
