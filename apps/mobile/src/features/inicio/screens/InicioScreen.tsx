@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { escalaKeys } from '@/features/escala';
 import { maquinasKeys } from '@/features/maquinas';
 import { RegistrosNaFila } from '@/features/registros';
+import { notificacoesKeys } from '@/features/notificacoes';
 import { relatoriosKeys } from '@/features/relatorios';
 import { AlertaWhatsapp } from '@/features/whatsapp';
 import { Surgir } from '@/shared/components/animacoes';
@@ -21,6 +22,7 @@ import { CabecalhoInicio } from '../components/CabecalhoInicio';
 import { EscalaDeHoje } from '../components/EscalaDeHoje';
 import { MiniMapa } from '../components/MiniMapa';
 import { PerguntaRapida } from '../components/PerguntaRapida';
+import { PrecisaDeAtencao } from '../components/PrecisaDeAtencao';
 import { ProgressoOperacao } from '../components/ProgressoOperacao';
 import { RelatorioDeHoje } from '../components/RelatorioDeHoje';
 import { usePainelEstado } from '../hooks/usePainel';
@@ -56,14 +58,15 @@ export function InicioScreen() {
           <AvisoDadosGuardados consultas={CONSULTAS} />
           <RegistrosNaFila />
           <AlertaWhatsapp />
+          <PrecisaDeAtencao />
           <Surgir ordem={1} modo="leve">
             <MiniMapa />
           </Surgir>
           <ProgressoOperacao />
           <AcoesRapidas />
           <RelatorioDeHoje />
-          <PerguntaRapida />
           <EscalaDeHoje />
+          <PerguntaRapida />
         </View>
       </ScrollView>
     </View>
@@ -71,7 +74,7 @@ export function InicioScreen() {
 }
 
 /**
- * Puxar para atualizar: refaz o painel, o relatório de hoje e a escala. Estado só dele.
+ * Puxar para atualizar: refaz o painel, o relatório de hoje, a escala e os avisos. Estado só dele.
  * No Android a lista vem DENTRO do controle (o ScrollView entrega o conteúdo e o estilo por props): sem repassar
  * `resto`, a tela abria em branco.
  */
@@ -81,7 +84,7 @@ function Atualizador(resto: Partial<RefreshControlProps>) {
   const [atualizando, setAtualizando] = useState(false);
   const aoAtualizar = async () => {
     setAtualizando(true);
-    await Promise.all([inicioKeys.todas, relatoriosKeys.todos, escalaKeys.todas].map((queryKey) => queryClient.refetchQueries({ queryKey })));
+    await Promise.all([inicioKeys.todas, relatoriosKeys.todos, escalaKeys.todas, notificacoesKeys.todas].map((queryKey) => queryClient.refetchQueries({ queryKey })));
     setAtualizando(false);
   };
   return <RefreshControl {...resto} refreshing={atualizando} onRefresh={() => void aoAtualizar()} tintColor={cores.milho} progressViewOffset={top} />;

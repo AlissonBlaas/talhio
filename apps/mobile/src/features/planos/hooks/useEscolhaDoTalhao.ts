@@ -13,10 +13,15 @@ function centro(talhao: Talhao): [number, number] {
   return [anel.reduce((s, p) => s + p[0], 0) / n, anel.reduce((s, p) => s + p[1], 0) / n];
 }
 
-/** Primeiro passo do plano: os talhões da fazenda no mapa e qual foi escolhido. */
-export function useEscolhaDoTalhao() {
+/**
+ * Primeiro passo do plano: os talhões da fazenda no mapa e qual foi escolhido. `sugeridoId` já vem escolhido até a
+ * pessoa tocar em outro (repetir um plano começa pelo talhão dele).
+ */
+export function useEscolhaDoTalhao(sugeridoId: string | null = null) {
   const { talhoes, carregando, erro, atualizar } = useTalhoes();
-  const [escolhidoId, setEscolhidoId] = useState<string | null>(null);
+  // undefined = a pessoa ainda não tocou em nada: vale o sugerido.
+  const [tocadoId, setEscolhidoId] = useState<string | null | undefined>(undefined);
+  const escolhidoId = tocadoId === undefined ? sugeridoId : tocadoId;
   const escolhido = talhoes.find((t) => t.id === escolhidoId) ?? null;
   const linhas = useLinhasDoTalhao(escolhido);
 

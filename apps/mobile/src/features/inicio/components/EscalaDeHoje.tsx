@@ -3,11 +3,13 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { detalheDoItem, useEscala } from '@/features/escala';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes } from '@/shared/theme/tokens';
 
 /** Quem está escalado hoje, em linhas; "Completar" leva à aba Escala quando falta gente. */
 export const EscalaDeHoje = memo(function EscalaDeHoje() {
   const { escala } = useEscala();
+  const admin = useSouAdmin();
   const router = useRouter();
   if (!escala) return null;
   const aoAbrir = () => router.navigate('/escala');
@@ -17,7 +19,7 @@ export const EscalaDeHoje = memo(function EscalaDeHoje() {
       <View style={styles.cabeca}>
         <Text style={styles.titulo}>Escala de hoje</Text>
         <Pressable accessibilityRole="button" onPress={aoAbrir} hitSlop={8} style={styles.completar}>
-          <Text style={styles.completarTexto}>{faltam > 0 ? 'Completar' : 'Abrir'}</Text>
+          <Text style={styles.completarTexto}>{admin && faltam > 0 ? 'Completar' : 'Abrir'}</Text>
         </Pressable>
       </View>
       {escala.itens.slice(0, 4).map((item) => (

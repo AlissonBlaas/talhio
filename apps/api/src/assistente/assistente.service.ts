@@ -367,7 +367,7 @@ export class AssistenteService {
     }
 
     // O modelo só escolhe identificadores; rótulo e rota saem da lista fixa do servidor.
-    const atalhos = resolverAtalhos(resposta.atalhos ?? [], retrato.maquinas);
+    const atalhos = resolverAtalhos(resposta.atalhos ?? [], retrato.maquinas, dono.papel !== 'leitura');
     const id = await this.conversas.guardarTroca(dono, conversaId, texto, resposta.texto, atalhos);
     return { conversaId: id, texto: resposta.texto, sugestoes: resposta.sugestoes, atalhos };
   }

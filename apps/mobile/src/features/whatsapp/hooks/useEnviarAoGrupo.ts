@@ -47,6 +47,10 @@ export function useEnviarAoGrupo() {
       );
     },
     enviando: envio.isPending,
+    /** Tira o "Enviado ao grupo" do botão quando a tela passa a mostrar outra coisa. */
+    esquecerEnvio: () => {
+      if (envio.isSuccess) envio.reset();
+    },
     /** true quando dá para enviar: WhatsApp da fazenda conectado, grupo escolhido e quem está logado é administrador. */
     paraOGrupo: !!grupo,
     /** Por que o botão está desligado ("Conecte o WhatsApp", "Escolha o grupo do WhatsApp"...). Nulo = pode enviar. */

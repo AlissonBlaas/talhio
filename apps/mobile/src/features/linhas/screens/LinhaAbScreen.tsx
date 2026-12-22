@@ -19,7 +19,8 @@ import { useLinhasPadrao } from '../hooks/useLinhasPadrao';
 export function LinhaAbScreen() {
   const router = useRouter();
   const { top } = useSafeAreaInsets();
-  const { talhaoId, origem } = useLocalSearchParams<{ talhaoId: string; origem?: string }>();
+  // `repetirId`: o plano que está sendo repetido, só para levar adiante até o formulário.
+  const { talhaoId, origem, repetirId } = useLocalSearchParams<{ talhaoId: string; origem?: string; repetirId?: string }>();
   const { talhoes, carregando, erro: erroTalhoes, atualizar } = useTalhoes();
   const talhao = talhoes.find((t) => t.id === talhaoId);
   const largura = useLarguraDasPassadas();
@@ -134,7 +135,7 @@ export function LinhaAbScreen() {
         }}
         aoSalvar={salvar}
         // Vindo do plano, volta para ele (o formulário continua preenchido). Senão, o passo seguinte é planejar.
-        aoConcluir={() => (origem === 'plano' ? router.back() : router.replace({ pathname: '/planejar', params: { talhaoId: talhao.id } }))}
+        aoConcluir={() => (origem === 'plano' ? router.back() : router.replace({ pathname: '/planejar', params: { talhaoId: talhao.id, repetirId } }))}
         rotuloConcluir={origem === 'plano' ? 'Voltar ao plano' : 'Próximo: planejar a operação'}
       />
     </KeyboardAvoidingView>

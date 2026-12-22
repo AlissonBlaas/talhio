@@ -49,7 +49,7 @@ export function EnvioAoMonitor({ plano }: { plano: Plano }) {
         </Text>
       ) : null}
       {envio.falta ? <Text style={styles.nota}>{envio.falta}</Text> : null}
-      {falta ? (
+      {falta && envio.mostraBotao ? (
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !envio.pode || envio.enviando }} disabled={!envio.pode || envio.enviando} onPress={envio.enviar} style={[styles.botao, (!envio.pode || envio.enviando) && styles.desligado]}>
           <Text style={styles.botaoTexto}>{envio.enviando ? 'Enviando…' : talhoes.length === 0 ? 'Enviar ao monitor' : 'Tentar de novo o que faltou'}</Text>
         </Pressable>

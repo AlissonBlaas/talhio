@@ -3,12 +3,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { TURNOS } from '@/features/escala';
+import { rotuloDoTurno, TURNOS } from '@/features/escala';
 import { ConectarWhatsapp } from '@/features/whatsapp';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
 import { Opcoes } from '@/shared/components/Opcoes';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { useApagarPlano } from '../hooks/useApagarPlano';
@@ -31,10 +32,11 @@ function Escala({ plano }: { plano: Plano }) {
   const escala = useEscalaDoPlano(plano);
   const remocao = useApagarPlano(plano, () => router.back());
   const talhao = plano.talhoes[0];
+  const admin = useSouAdmin();
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.tela}>
-      <CabecalhoTela voltar titulo="Quem vai operar" subtitulo="Passo 3 de 4 · Escala" progresso={[true, true, true, false]} />
+      <CabecalhoTela voltar titulo={admin ? 'Quem vai operar' : 'Plano'} subtitulo={admin ? 'Passo 3 de 4 · Escala' : 'O que foi planejado e quem vai operar'} progresso={admin ? [true, true, true, false] : undefined} />
       <ScrollView contentContainerStyle={[styles.conteudo, { paddingTop: 16, paddingBottom: Math.max(bottom, 16) + 20 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
 
         <View style={styles.plano}>
@@ -47,7 +49,7 @@ function Escala({ plano }: { plano: Plano }) {
           </Text>
           <EnvioAoMonitor plano={plano} />
           {/* Voltar ao passo 2 com tudo preenchido. Depois de enviado à John Deere o plano não muda por aqui. */}
-          {!plano.envioDeere?.talhoes.some((t) => t.estado === 'enviado') ? (
+          {admin && !plano.envioDeere?.talhoes.some((t) => t.estado === 'enviado') ? (
             <Pressable
               accessibilityRole="button"
               // Sem talhão (apagado ou reimportado), o plano volta pela escolha do talhão.
@@ -66,6 +68,16 @@ function Escala({ plano }: { plano: Plano }) {
           <View style={styles.esperaCurta}>
             <ErroComTentarDeNovo mensagem={escala.erroAoCarregar.message} aoTentar={escala.atualizar} />
           </View>
+        ) : !admin ? (
+          // Quem só consulta vê quem vai em cada máquina, sem os campos nem o envio.
+          escala.linhas.map((linha) => (
+            <View key={linha.maquinaId} style={styles.cartao}>
+              <Text style={styles.maquinaNome} numberOfLines={1}>
+                {linha.maquinaNome}
+              </Text>
+              <Text style={styles.maquinaDetalhe}>{linha.operador ? `${linha.operador} · ${rotuloDoTurno(linha.turno)}` : 'Sem operador'}</Text>
+            </View>
+          ))
         ) : (
           <>
             {escala.linhas.map((linha) => (

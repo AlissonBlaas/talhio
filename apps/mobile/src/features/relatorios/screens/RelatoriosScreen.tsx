@@ -1,6 +1,6 @@
 import { pontasDoIntervalo, type Periodo } from '@talhio/shared';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Surgir } from '@/shared/components/animacoes';
@@ -9,21 +9,17 @@ import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { ConectarWhatsapp, useEnviarAoGrupo } from '@/features/whatsapp';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { BarrasPorMaquina } from '../components/BarrasPorMaquina';
 import { CalendarioDePeriodo } from '../components/CalendarioDePeriodo';
-import { CartaoCobertura } from '../components/CartaoCobertura';
-import { CartaoEvolucao } from '../components/CartaoEvolucao';
 import { CartaoDiesel } from '../components/CartaoDiesel';
-import { CartaoOperacoes } from '../components/CartaoOperacoes';
-import { CartaoOperadores } from '../components/CartaoOperadores';
-import { CartaoPlanos } from '../components/CartaoPlanos';
 import { Destaques } from '../components/Destaques';
 import { CartaoResumo } from '../components/CartaoResumo';
 import { CartaoTalhoes } from '../components/CartaoTalhoes';
-import { CartaoTurnos } from '../components/CartaoTurnos';
 import { GradeIndicadores } from '../components/GradeIndicadores';
+import { MaisDetalhes } from '../components/MaisDetalhes';
 import { RelatorioEsqueleto } from '../components/RelatorioEsqueleto';
 import { SeletorData } from '../components/SeletorData';
 import { SeletorMaquinas } from '../components/SeletorMaquinas';
@@ -50,6 +46,16 @@ export function RelatoriosScreen() {
   };
   const { baixar, baixando, erro: erroPdf } = useBaixarPdf();
   const envio = useEnviarAoGrupo();
+  const admin = useSouAdmin();
+  // Outro dia, período ou máquinas: o "Enviado ao grupo" era do relatório anterior.
+  const { esquecerEnvio } = envio;
+  useEffect(() => {
+    esquecerEnvio();
+    // Só quando o relatório muda; `esquecerEnvio` é recriado a cada desenho.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodo, data, maquinaIds]);
+  // Aberto uma vez, continua aberto ao trocar de dia ou de período.
+  const [detalhes, setDetalhes] = useState(false);
   // Período livre: `data` leva as duas pontas ("de~até") e o calendário abre para a pessoa escolher.
   const [calendario, setCalendario] = useState(false);
   const pontas = periodo === 'intervalo' ? pontasDoIntervalo(data) : null;
@@ -62,7 +68,7 @@ export function RelatoriosScreen() {
   return (
     <View style={styles.tela}>
       <ScrollView
-        contentContainerStyle={[styles.conteudo, { paddingBottom: alturaBarra + 16 }]}
+        contentContainerStyle={[styles.conteudo, { paddingBottom: relatorio && !carregando ? 16 : alturaBarra + 16 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela consultas={[relatoriosKeys.periodo(periodo, data, maquinaIds)]} titulo="Relatório">
@@ -106,39 +112,52 @@ export function RelatoriosScreen() {
             </Surgir>
             <Destaques key={`destaques-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <GradeIndicadores key={`indicadores-${relatorio.periodo}-${maquinaIds.join(',')}`} indicadores={indicadoresDe(relatorio)} />
-            <CartaoEvolucao key={`evolucao-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <Surgir key={`barras-${relatorio.periodo}-${maquinaIds.join(',')}`} ordem={5}>
               <BarrasPorMaquina maquinas={relatorio.porMaquina} />
             </Surgir>
-            <CartaoOperacoes key={`operacoes-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoTalhoes key={`talhoes-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             <CartaoDiesel key={`diesel-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
             {/* A conta que se fazia na mão: cada máquina, dia a dia, com planilha para conferir e guardar. */}
             <Pressable accessibilityRole="button" onPress={() => router.navigate('/fechamento-diesel')} style={[styles.botao, styles.botaoContorno]}>
               <Text style={styles.botaoContornoTexto}>Diesel por máquina, dia a dia</Text>
             </Pressable>
-            <CartaoOperadores key={`operadores-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
-            <CartaoTurnos key={`turnos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
-            <CartaoPlanos key={`planos-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
-            <CartaoCobertura key={`cobertura-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} />
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: buscando || !envio.paraOGrupo }} disabled={buscando || envio.enviando || !envio.paraOGrupo} onPress={() => void envio.enviar({ texto: textoParaCompartilhar(relatorio), relatorio: { periodo, data, maquinaIds } })} style={[styles.botao, (buscando || !envio.paraOGrupo) && styles.esmaecido]}>
-              <Icone nome="enviar" cor={cores.sobreMilho} tamanho={20} espessura={2.2} />
-              {/* Só envia o que está na tela depois de o dado chegar: enquanto busca, o botão espera. */}
-              <Text style={styles.botaoTexto}>{buscando && envio.paraOGrupo ? 'Atualizando o relatório…' : envio.rotulo()}</Text>
-            </Pressable>
-            <ConectarWhatsapp />
-            <Pressable
-              accessibilityRole="button"
-              disabled={buscando || baixando}
-              onPress={() => baixar({ periodo, data, relatorio, maquinaIds })}
-              style={[styles.botao, styles.botaoContorno, (buscando || baixando) && styles.esmaecido]}>
-              <Icone nome="baixar" cor={cores.escuro} tamanho={20} espessura={2.2} />
-              <Text style={styles.botaoContornoTexto}>{baixando ? 'Gerando PDF…' : 'Baixar PDF com gráficos'}</Text>
-            </Pressable>
-            {erroPdf ? <Text style={styles.erro}>{erroPdf.message}</Text> : null}
+            <MaisDetalhes key={`detalhes-${relatorio.periodo}-${maquinaIds.join(',')}`} relatorio={relatorio} aberto={detalhes} aoAlternar={() => setDetalhes((antes) => !antes)} />
           </View>
         )}
       </ScrollView>
+
+      {/* Sempre à mão, sem rolar até o fim: é o que se faz com o relatório todo dia. */}
+      {relatorio && !carregando ? (
+        <View style={[styles.rodape, { marginBottom: alturaBarra }]}>
+          {erroPdf ? <Text style={styles.erro}>{erroPdf.message}</Text> : null}
+          <View style={styles.acoes}>
+            {admin ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: buscando || !envio.paraOGrupo }}
+                disabled={buscando || envio.enviando || !envio.paraOGrupo}
+                onPress={() => void envio.enviar({ texto: textoParaCompartilhar(relatorio), relatorio: { periodo, data, maquinaIds } })}
+                style={[styles.botao, styles.enviar, (buscando || !envio.paraOGrupo) && styles.esmaecido]}>
+                <Icone nome="enviar" cor={cores.sobreMilho} tamanho={20} espessura={2.2} />
+                {/* Só envia o que está na tela depois de o dado chegar: enquanto busca, o botão espera. */}
+                <Text style={styles.botaoTexto} numberOfLines={1} adjustsFontSizeToFit>
+                  {buscando && envio.paraOGrupo ? 'Atualizando…' : envio.rotulo('Enviar ao grupo')}
+                </Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={baixando ? 'Gerando o PDF' : 'Baixar o PDF com gráficos'}
+              disabled={buscando || baixando}
+              onPress={() => baixar({ periodo, data, relatorio, maquinaIds })}
+              style={[styles.botao, styles.botaoContorno, admin ? styles.pdf : styles.enviar, (buscando || baixando) && styles.esmaecido]}>
+              <Icone nome="baixar" cor={cores.escuro} tamanho={20} espessura={2.2} />
+              <Text style={styles.botaoContornoTexto}>{baixando ? 'Gerando…' : admin ? 'PDF' : 'Baixar PDF'}</Text>
+            </Pressable>
+          </View>
+          <ConectarWhatsapp />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -152,6 +171,10 @@ const styles = StyleSheet.create({
   botao: { height: 54, borderRadius: 27, backgroundColor: cores.milho, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   botaoContorno: { backgroundColor: 'transparent', borderWidth: 2, borderColor: cores.escuro },
   botaoContornoTexto: { fontFamily: fontes.rotulo, fontSize: 17, color: cores.escuro },
+  rodape: { paddingHorizontal: MARGEM_TELA, paddingVertical: 10, gap: 6, backgroundColor: cores.fundo, borderTopWidth: 1, borderTopColor: cores.borda },
+  acoes: { flexDirection: 'row', gap: 10 },
+  enviar: { flex: 1, paddingHorizontal: 16 },
+  pdf: { paddingHorizontal: 20 },
   erro: { fontFamily: fontes.medio, fontSize: 14, color: cores.perigoTexto, textAlign: 'center' },
   botaoTexto: { fontFamily: fontes.rotulo, fontSize: 17, color: cores.sobreMilho },
 });

@@ -51,7 +51,7 @@ function arredores(limites: [number, number, number, number] | null, fator = 1.2
 export function NovoTalhaoScreen() {
   const router = useRouter();
   const { top } = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, repetirId } = useLocalSearchParams<{ id?: string; repetirId?: string }>();
   const { talhoes, carregando, erro: erroLista, atualizar } = useTalhoes();
   const desenho = useDesenhoTalhao();
   const { conexao } = useConexaoDeere();
@@ -359,7 +359,7 @@ export function NovoTalhaoScreen() {
         aoSalvar={salvar}
         aoConcluir={() => router.back()}
         aoDefinirLinha={() => {
-          if (salvo) router.replace({ pathname: '/linha-ab', params: { talhaoId: salvo.id } });
+          if (salvo) router.replace({ pathname: '/linha-ab', params: { talhaoId: salvo.id, repetirId } });
         }}
       />
     </KeyboardAvoidingView>

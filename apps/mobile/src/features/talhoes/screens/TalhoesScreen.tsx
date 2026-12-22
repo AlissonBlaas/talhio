@@ -1,4 +1,5 @@
 import type { Talhao } from '@talhio/shared';
+import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,6 +47,7 @@ type FiltroDeGrupo = string | null;
  */
 export function TalhoesScreen() {
   const { bottom } = useSafeAreaInsets();
+  const router = useRouter();
   const sessao = useSessao();
   const admin = sessao.status === 'logado' && sessao.usuario.papel === 'admin';
   const { conexao } = useConexaoDeere();
@@ -55,7 +57,7 @@ export function TalhoesScreen() {
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
   const [grupoDoFiltro, setGrupoDoFiltro] = useState<FiltroDeGrupo>(null);
-  const [folha, setFolha] = useState<'filtros' | 'acoes' | 'agrupar' | null>(null);
+  const [folha, setFolha] = useState<'adicionar' | 'filtros' | 'acoes' | 'agrupar' | null>(null);
   const [nomeDoGrupo, setNomeDoGrupo] = useState('');
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
 
@@ -87,6 +89,11 @@ export function TalhoesScreen() {
   const naJohnDeere = escolhidos.length - paraEnviar.length;
   const todosMarcados = visiveis.length > 0 && visiveis.every((t) => marcados.has(t.id));
 
+  /** Fecha a folha e só então segue, para a tela nova não abrir por baixo dela. */
+  const irPara = (rota: '/importar' | '/novo-talhao') => {
+    setFolha(null);
+    router.navigate(rota);
+  };
   const alternar = (id: string) =>
     setMarcados((antes) => {
       const novo = new Set(antes);
@@ -138,7 +145,15 @@ export function TalhoesScreen() {
 
   return (
     <View style={styles.tela}>
-      <CabecalhoTela consultas={[talhoesKeys.lista()]} voltar titulo="Talhões" subtitulo={talhoes ? quantos(talhoes.length) : 'Todos os talhões da fazenda'} />
+      <CabecalhoTela consultas={[talhoesKeys.lista()]} voltar titulo="Talhões" subtitulo={talhoes ? quantos(talhoes.length) : 'Todos os talhões da fazenda'}
+        direita={
+          admin ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Adicionar talhões" onPress={() => setFolha('adicionar')} style={styles.adicionar}>
+              <Text style={styles.acoesTexto}>Adicionar</Text>
+            </Pressable>
+          ) : null
+        }
+      />
       {carregando ? (
         <View style={styles.espera}>
           <Carregando />
@@ -149,7 +164,7 @@ export function TalhoesScreen() {
         </View>
       ) : talhoes.length === 0 ? (
         <View style={styles.espera}>
-          <Vazio>Nenhum talhão ainda. Importe os talhões da fazenda ou desenhe um no mapa.</Vazio>
+          <Vazio>{admin ? 'Nenhum talhão ainda. Toque em "Adicionar" para importar os da fazenda ou desenhar um no mapa.' : 'Nenhum talhão ainda.'}</Vazio>
         </View>
       ) : (
         <>
@@ -219,6 +234,17 @@ export function TalhoesScreen() {
           ) : null}
         </>
       )}
+
+      <Modal visible={folha === 'adicionar'} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setFolha(null)}>
+        <ScrollView contentContainerStyle={[styles.folha, { paddingBottom: Math.max(bottom, 16) + 16 }]}>
+          <Text style={styles.folhaTitulo}>Adicionar talhões</Text>
+          <Acao titulo="Importar de arquivo" apoio="KML, KMZ, Shapefile, DXF do CAD ou a pasta do monitor John Deere." aoTocar={() => irPara('/importar')} />
+          <Acao titulo="Desenhar no mapa" apoio="Marque os cantos na foto de satélite." aoTocar={() => irPara('/novo-talhao')} />
+          <Pressable accessibilityRole="button" onPress={() => setFolha(null)} style={[styles.botao, styles.neutro]}>
+            <Text style={styles.neutroTexto}>Fechar</Text>
+          </Pressable>
+        </ScrollView>
+      </Modal>
 
       <Modal visible={folha === 'filtros'} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setFolha(null)}>
         <ScrollView contentContainerStyle={[styles.folha, { paddingBottom: Math.max(bottom, 16) + 16 }]}>
@@ -383,6 +409,7 @@ const styles = StyleSheet.create({
   barraTextos: { flex: 1, gap: 2 },
   barraTitulo: { fontFamily: fontes.rotulo, fontSize: 16, color: cores.texto },
   acoes: { height: 50, borderRadius: 25, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26 },
+  adicionar: { minHeight: 44, borderRadius: 22, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
   acoesTexto: { fontFamily: fontes.rotulo, fontSize: 16, color: cores.sobreMilho },
   folha: { backgroundColor: cores.fundo, paddingHorizontal: MARGEM_TELA, paddingTop: 24, gap: 10, flexGrow: 1 },
   folhaTitulo: { fontFamily: fontes.titulo, fontSize: 24, lineHeight: 29, color: cores.texto, marginBottom: 4 },

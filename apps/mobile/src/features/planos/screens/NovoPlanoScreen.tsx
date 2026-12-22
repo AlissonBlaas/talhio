@@ -12,8 +12,8 @@ import { cores, fontes } from '@/shared/theme/tokens';
 import { useRotulosQueCabem } from '@/features/mapa';
 
 import { useEscolhaDoTalhao } from '../hooks/useEscolhaDoTalhao';
-
-const criarTalhao = () => router.navigate('/novo-talhao');
+import { usePlano } from '../hooks/usePlano';
+import { tarefaDoPlano } from '../textos';
 
 /**
  * Passo 1 do plano: escolher o talhão. Os talhões que já existem (importados ou desenhados)
@@ -22,14 +22,17 @@ const criarTalhao = () => router.navigate('/novo-talhao');
 export function NovoPlanoScreen() {
   const { top, bottom } = useSafeAreaInsets();
   // Com `planoId`, é um plano salvo cujo talhão sumiu: escolhe-se outro e volta ao formulário dele.
-  const { planoId } = useLocalSearchParams<{ planoId?: string }>();
-  const escolha = useEscolhaDoTalhao();
+  // Com `repetirId`, o plano novo copia um que já existe: começa com o talhão dele escolhido, e tocar em outro troca.
+  const { planoId, repetirId } = useLocalSearchParams<{ planoId?: string; repetirId?: string }>();
+  const repetido = usePlano(repetirId ?? '');
+  const escolha = useEscolhaDoTalhao(repetido.plano?.talhoes[0]?.id ?? null);
+  const criarTalhao = () => router.navigate({ pathname: '/novo-talhao', params: { repetirId } });
   const controle = useRef<MapaControle>(null);
   const talhao = escolha.escolhido;
   // Com muitos talhões, só os nomes que cabem na tela (refeito quando a câmera para).
   const nomes = useRotulosQueCabem(controle, escolha.rotulos, talhao?.id ?? null);
 
-  if (escolha.carregando) return <View style={styles.espera}><Carregando /></View>;
+  if (escolha.carregando || repetido.carregando) return <View style={styles.espera}><Carregando /></View>;
   if (escolha.erro) return <View style={styles.espera}><ErroComTentarDeNovo mensagem={escolha.erro.message} aoTentar={escolha.atualizar} /></View>;
 
   const continuar = () => {
@@ -39,7 +42,7 @@ export function NovoPlanoScreen() {
       router.navigate({ pathname: '/planejar', params: { talhaoId: talhao.id, planoId } });
       return;
     }
-    router.navigate({ pathname: escolha.temLinha ? '/planejar' : '/linha-ab', params: { talhaoId: talhao.id } });
+    router.navigate({ pathname: escolha.temLinha ? '/planejar' : '/linha-ab', params: { talhaoId: talhao.id, repetirId } });
   };
 
   return (
@@ -63,7 +66,7 @@ export function NovoPlanoScreen() {
             <Icone nome="voltar" cor={cores.texto} tamanho={20} espessura={2} />
           </Pressable>
           <View style={styles.faixa}>
-            <Text style={styles.faixaTexto}>{planoId ? 'Editar plano' : 'Novo plano'}</Text>
+            <Text style={styles.faixaTexto}>{planoId ? 'Editar plano' : repetirId ? 'Repetir plano' : 'Novo plano'}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Ver os planos já feitos" onPress={() => router.navigate('/planos')} style={styles.feitos}>
             <Text style={styles.feitosTexto}>Planos feitos</Text>
@@ -96,6 +99,7 @@ export function NovoPlanoScreen() {
         <Text style={styles.passoTexto}>Passo 1 de 4 · Talhão</Text>
         {talhao ? (
           <>
+            {repetido.plano ? <Text style={styles.detalheLongo}>Repetindo: {tarefaDoPlano(repetido.plano)}. Toque em outro talhão no mapa para mudar o lugar.</Text> : null}
             <View style={styles.escolhido}>
               <View style={styles.titulos}>
                 <Text style={styles.titulo} numberOfLines={1}>

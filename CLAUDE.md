@@ -1352,3 +1352,17 @@ EAS/lojas). (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; 
   conta NÃO apaga a fila. `NovoRegistro.id` (UUID do app; o mesmo id não duplica) e `criadoEm` (a hora do campo; fora
   de 60 dias ou no futuro vale agora): sem a API nova publicada, o registro vai com a hora do envio e um reenvio pode
   duplicar. Sem biblioteca nova. A lógica foi conferida com simulação e a API com testes; NADA visto num aparelho.
+- Menos passos no dia a dia (22/12, item 3 do levantamento). (1) INÍCIO: bloco "Precisa de atenção" (`PrecisaDeAtencao`,
+  some sem pendência): até 2 avisos abertos (`useAvisosAbertos` de `features/notificacoes`; sem `sem-sinal`; aviso de
+  máquina vale 24 h, porque falha não tem "passou") e, para administrador, "Confirmar a escala de hoje". Saíram o botão
+  "Perguntar à IA" (o campo e a aba ficam) e os atalhos de talhão e importação, que foram para Talhões > "Adicionar";
+  fazenda SEM talhão ainda vê "Importar" e "Desenhar" no Início. (2) QUEM SÓ CONSULTA não vê botão que a API recusa:
+  `useSouAdmin()` (`shared/lib/sessao.ts`) é o jeito único de perguntar; botão novo que chama rota `@SoAdmin` segue isso.
+  A IA também não oferece a essa pessoa atalho para tela de criar (`SO_DO_ADMIN` em `assistente/atalhos.ts`).
+  (3) RELATÓRIOS: "Enviar ao grupo" e "PDF" num rodapé fixo; `MaisDetalhes` recolhe dia a dia, operações, operadores,
+  turnos, planos e cobertura; resumo, destaques, indicadores, máquinas, talhões e diesel ficam à vista. (4) REPETIR
+  PLANO: Início ("Repetir o último") e cada plano da lista ("Repetir") abrem `/novo-plano?repetirId=`, com o talhão do
+  plano já escolhido; `repetirId` segue por linha AB e talhão novo até `/planejar`, que cria um plano NOVO
+  (`paraRepetir`, `planos/repetir.ts`: começa hoje, sem o recado; os outros talhões só vêm se o talhão for do plano).
+  (5) FILTROS DO MAPA guardados no aparelho por usuário (`mapa/filtros.ts`), o que muda a regra de 24/11 de valer só com
+  o app aberto. NADA disto foi visto num aparelho.

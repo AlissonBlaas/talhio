@@ -9,6 +9,7 @@ import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { ConectarWhatsapp, useEnviarAoGrupo } from '@/features/whatsapp';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
 import { EditorDaEscala } from '../components/EditorDaEscala';
@@ -23,6 +24,7 @@ export function EscalaScreen() {
   const { escala, carregando, erro, atualizando, atualizar } = useEscala();
   const { talhoes } = useTalhoes();
   const mudar = useMudarEscala();
+  const admin = useSouAdmin();
   // O que está aberto para editar: a linha de um turno que existe, ou um turno NOVO para a máquina.
   const [editandoId, setEditandoId] = useState<{ maquinaId: string; turno: EscalaItem['turno']; novo: boolean } | null>(null);
   const envio = useEnviarAoGrupo();
@@ -87,7 +89,7 @@ export function EscalaScreen() {
         ) : (
           <View style={styles.corpo}>
             {/* O trabalho de todo dia vem primeiro: a escala já chega montada com a da última vez, basta confirmar. */}
-            {sugeridas.length > 0 ? (
+            {admin && sugeridas.length > 0 ? (
               <View style={styles.sugestao}>
                 <Text style={styles.sugestaoTexto}>
                   {sugeridas.length === 1 ? '1 máquina com a escala sugerida' : `${sugeridas.length} máquinas com a escala sugerida`} (a da última vez ou o operador que a máquina informa). Se está certo, confirme tudo de uma vez.
@@ -104,6 +106,7 @@ export function EscalaScreen() {
                 <Surgir key={maquina.maquinaId} ordem={i}>
                   <MaquinaNaEscala
                     maquina={maquina}
+                    podeMudar={admin}
                     aoTocar={(item) => setEditandoId({ maquinaId: item.maquinaId, turno: item.turno, novo: false })}
                     aoAdicionar={() => setEditandoId({ maquinaId: maquina.maquinaId, turno: turnoLivre(maquina.linhas) ?? 'manha', novo: true })}
                   />
@@ -123,6 +126,7 @@ export function EscalaScreen() {
                     <MaquinaNaEscala
                       key={maquina.maquinaId}
                       maquina={maquina}
+                      podeMudar={admin}
                       aoTocar={(item) => setEditandoId({ maquinaId: item.maquinaId, turno: item.turno, novo: false })}
                       aoAdicionar={() => setEditandoId({ maquinaId: maquina.maquinaId, turno: turnoLivre(maquina.linhas) ?? 'manha', novo: true })}
                     />
@@ -130,12 +134,14 @@ export function EscalaScreen() {
                 : null}
             </View>
 
-            <View style={styles.aviso}>
-              <View style={styles.avisoIcone}>
-                <Icone nome="enviar" cor={cores.textoSobreSuave} tamanho={18} espessura={2} />
+            {admin ? (
+              <View style={styles.aviso}>
+                <View style={styles.avisoIcone}>
+                  <Icone nome="enviar" cor={cores.textoSobreSuave} tamanho={18} espessura={2} />
+                </View>
+                <Text style={styles.avisoTexto}>Toque em um turno para mudar o operador, ou em "Adicionar turno" para pôr outra pessoa na mesma máquina. A escala vai em uma mensagem só, direto no grupo da equipe no WhatsApp.</Text>
               </View>
-              <Text style={styles.avisoTexto}>Toque em um turno para mudar o operador, ou em "Adicionar turno" para pôr outra pessoa na mesma máquina. A escala vai em uma mensagem só, direto no grupo da equipe no WhatsApp.</Text>
-            </View>
+            ) : null}
 
             {troca ? (
               <View style={styles.troca}>
@@ -153,15 +159,17 @@ export function EscalaScreen() {
             ) : null}
 
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={comOperador.length === 0 || envio.enviando || !envio.paraOGrupo}
-              onPress={() => void enviar()}
-              style={[styles.botao, enviada && styles.botaoEnviada, (comOperador.length === 0 || !envio.paraOGrupo) && styles.botaoDesabilitado]}>
-              <Text style={[styles.botaoTexto, enviada && styles.botaoTextoEnviada, (comOperador.length === 0 || !envio.paraOGrupo) && styles.botaoTextoDesabilitado]}>
-                {envio.falta ?? (comOperador.length === 0 ? 'Escolha os operadores para enviar' : envio.enviando ? 'Enviando ao grupo…' : enviada ? 'Escala enviada · enviar de novo' : 'Enviar escala ao grupo')}
-              </Text>
-            </Pressable>
+            {admin ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={comOperador.length === 0 || envio.enviando || !envio.paraOGrupo}
+                onPress={() => void enviar()}
+                style={[styles.botao, enviada && styles.botaoEnviada, (comOperador.length === 0 || !envio.paraOGrupo) && styles.botaoDesabilitado]}>
+                <Text style={[styles.botaoTexto, enviada && styles.botaoTextoEnviada, (comOperador.length === 0 || !envio.paraOGrupo) && styles.botaoTextoDesabilitado]}>
+                  {envio.falta ?? (comOperador.length === 0 ? 'Escolha os operadores para enviar' : envio.enviando ? 'Enviando ao grupo…' : enviada ? 'Escala enviada · enviar de novo' : 'Enviar escala ao grupo')}
+                </Text>
+              </Pressable>
+            ) : null}
             <ConectarWhatsapp />
           </View>
         )}

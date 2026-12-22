@@ -65,3 +65,12 @@ export const sessao = {
 export function useSessao(): Estado {
   return useSyncExternalStore(sessao.assinar, sessao.atual, sessao.atual);
 }
+
+/**
+ * Quem está logado pode mudar a fazenda? O acesso "só consulta" não vê os botões que o servidor recusaria (a regra de
+ * verdade é a do servidor, `@SoAdmin`).
+ */
+export function useSouAdmin(): boolean {
+  const atual = useSessao();
+  return atual.status === 'logado' && atual.usuario.papel === 'admin';
+}

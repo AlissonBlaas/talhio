@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BarrasPorMaquina, indicadoresDe, rotuloDoPeriodo, textoParaCompartilhar, useRelatorio } from '@/features/relatorios';
 import { ConectarWhatsapp, useEnviarAoGrupo } from '@/features/whatsapp';
 import { Icone } from '@/shared/components/Icone';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { usePainelParte } from '../hooks/usePainelParte';
@@ -18,6 +19,7 @@ export const RelatorioDeHoje = memo(function RelatorioDeHoje() {
   const fazenda = usePainelParte(fazendaDe);
   const router = useRouter();
   const envio = useEnviarAoGrupo();
+  const admin = useSouAdmin();
   if (!relatorio) return null;
   // O servidor manda o PDF e o resumo direto no grupo da fazenda. Sem WhatsApp conectado o botão fica desligado.
   const aoEnviar = () => void envio.enviar({ texto: textoParaCompartilhar(relatorio, fazenda), relatorio: { periodo: 'dia', data: null } });
@@ -44,12 +46,14 @@ export const RelatorioDeHoje = memo(function RelatorioDeHoje() {
       <Text style={styles.resumo}>{relatorio.resumo}</Text>
 
       <View style={styles.botoes}>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: buscando || !envio.paraOGrupo }} disabled={buscando || envio.enviando || !envio.paraOGrupo} onPress={aoEnviar} style={[styles.botao, styles.primario, (buscando || !envio.paraOGrupo) && styles.desligado]}>
-          <Icone nome="enviar" cor={cores.sobreMilho} tamanho={18} espessura={2.2} />
-          <Text style={[styles.botaoTexto, { color: cores.sobreMilho }]} numberOfLines={1} adjustsFontSizeToFit>
-            {buscando && envio.paraOGrupo ? 'Atualizando…' : envio.rotulo('Enviar ao grupo')}
-          </Text>
-        </Pressable>
+        {admin ? (
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: buscando || !envio.paraOGrupo }} disabled={buscando || envio.enviando || !envio.paraOGrupo} onPress={aoEnviar} style={[styles.botao, styles.primario, (buscando || !envio.paraOGrupo) && styles.desligado]}>
+            <Icone nome="enviar" cor={cores.sobreMilho} tamanho={18} espessura={2.2} />
+            <Text style={[styles.botaoTexto, { color: cores.sobreMilho }]} numberOfLines={1} adjustsFontSizeToFit>
+              {buscando && envio.paraOGrupo ? 'Atualizando…' : envio.rotulo('Enviar ao grupo')}
+            </Text>
+          </Pressable>
+        ) : null}
         <Pressable accessibilityRole="button" onPress={aoVerSemana} style={[styles.botao, styles.contorno]}>
           <Text style={[styles.botaoTexto, { color: cores.mata }]}>Ver semana</Text>
         </Pressable>

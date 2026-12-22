@@ -19,19 +19,23 @@ const TELAS: Record<string, Atalho> = {
 /** Os identificadores, para as instruções do modelo. */
 export const IDS_DAS_TELAS = Object.keys(TELAS);
 
+/** Telas que criam ou mudam dados: o aplicativo não as mostra a quem só consulta, e a conversa também não oferece. */
+const SO_DO_ADMIN = new Set(['/novo-plano', '/importar', '/onboarding']);
+
 const semAcento = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
  * Transforma o que o modelo pediu em botões. "maquina: 8270R - 22" abre a tela daquela máquina, se o nome existir na
  * fazenda. No máximo 3, sem repetir.
  */
-export function resolverAtalhos(pedidos: string[], maquinas: { id: string; nome: string }[]): Atalho[] {
+export function resolverAtalhos(pedidos: string[], maquinas: { id: string; nome: string }[], admin = true): Atalho[] {
   const prontos: Atalho[] = [];
   for (const pedido of pedidos) {
     const limpo = pedido.trim();
     const daMaquina = limpo.match(/^m[aá]quina\s*:\s*(.+)$/i);
     const maquina = daMaquina ? maquinas.find((m) => semAcento(m.nome) === semAcento(daMaquina[1]!)) : undefined;
     const atalho = maquina ? { rotulo: `Ver ${maquina.nome}`.slice(0, 40), rota: `/maquina/${encodeURIComponent(maquina.id)}` } : TELAS[semAcento(limpo).replace(/ /g, '-')];
+    if (atalho && !admin && SO_DO_ADMIN.has(atalho.rota)) continue;
     if (atalho && !prontos.some((p) => p.rota === atalho.rota)) prontos.push(atalho);
     if (prontos.length === 3) break;
   }

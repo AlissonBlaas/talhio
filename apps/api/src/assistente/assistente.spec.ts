@@ -528,6 +528,8 @@ describe('atalhos para as telas do aplicativo', () => {
       { rotulo: 'Abrir a Escala', rota: '/escala' },
       { rotulo: 'Ver 8270R - 22', rota: '/maquina/m%201' },
     ]);
+    // Quem só consulta não ganha botão para tela que cria dados.
+    expect(resolverAtalhos(['novo-plano', 'importar', 'escala'], [], false)).toEqual([{ rotulo: 'Abrir a Escala', rota: '/escala' }]);
     // Em fluxo, nada depois da primeira marca sai, mesmo se a ordem das duas linhas vier trocada.
     const corte = new CortaSugestoes();
     const saiu = corte.empurrar('Resposta.\nATALHOS: escala\nSUGESTOES: outra?') + corte.terminar();

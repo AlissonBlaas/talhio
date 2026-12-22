@@ -10,6 +10,7 @@ import { BotaoDeRumo, BotaoOndeEstou, BotoesDeZoom, CamadaOndeEstou, CamadaRegis
 import { AvisoDadosGuardados } from '@/shared/components/AvisoDadosGuardados';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { EscolherMaquina } from '../components/EscolherMaquina';
@@ -33,6 +34,7 @@ const ZOOM_NA_MAQUINA = 16;
 
 export function MapaScreen() {
   const mapa = useMapaDaFazenda();
+  const admin = useSouAdmin();
   const router = useRouter();
   const { top } = useSafeAreaInsets();
   const controle = useRef<MapaControle>(null);
@@ -190,7 +192,7 @@ export function MapaScreen() {
         <BotaoDeRumo controle={controle} />
         <BotaoOndeEstou controle={controle} onde={onde} />
         {/* Com um cartão ou um painel aberto, os atalhos saem da frente (o painel já tem "Planejar e enviar"). */}
-        {!registroAberto && !mapa.selecao ? (
+        {admin && !registroAberto && !mapa.selecao ? (
           <Pressable accessibilityRole="button" onPress={() => router.navigate('/novo-plano')} style={styles.novoTalhao}>
             <Icone nome="mais" cor={cores.sobreEscuro} tamanho={16} espessura={2.4} />
             <Text style={styles.novoTalhaoTexto}>Novo plano</Text>

@@ -21,6 +21,7 @@ import { cores, fontes, MARGEM_TELA } from "@/shared/theme/tokens";
 
 import { AjustesDosAvisos } from "../components/AjustesDosAvisos";
 import { CartaoNotificacao } from "../components/CartaoNotificacao";
+import { rotaDoAviso } from "../hooks/useAvisosAbertos";
 import {
   useLimparNotificacoes,
   useMarcarLidas,
@@ -70,9 +71,8 @@ export function NotificacoesScreen() {
     );
 
   const abrir = (n: Notificacao) => {
-    if (n.maquinaId)
-      router.push({ pathname: "/maquina/[id]", params: { id: n.maquinaId } });
-    else if (n.destino === "estoque") router.push("/gestao/estoque");
+    const rota = rotaDoAviso(n);
+    if (rota) router.push(rota);
   };
 
   return (

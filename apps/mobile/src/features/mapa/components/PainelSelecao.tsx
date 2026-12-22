@@ -7,6 +7,7 @@ import { ImplementoDaMaquina, StatusPill } from '@/features/maquinas';
 import { ArquivarTalhao, CriarNaDeere } from '@/features/talhoes';
 import { Icone } from '@/shared/components/Icone';
 import { hectares, horaDoDia, horasMinutos, minusculaInicial, siglaTalhao } from '@/shared/lib/format';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { useAlturaDoTeclado } from '../hooks/useAlturaDoTeclado';
@@ -41,6 +42,8 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
   const { bottom } = useSafeAreaInsets();
   // Com o teclado aberto (largura do implemento), o painel sobe junto: senão o campo ficaria atrás do teclado.
   const teclado = useAlturaDoTeclado();
+  // Linha, plano e as opções do talhão mudam a fazenda: quem só consulta vê os dados, sem esses botões.
+  const admin = useSouAdmin();
   return (
     <View style={[styles.painel, teclado > 0 ? { bottom: teclado, paddingBottom: 16 } : { paddingBottom: Math.max(bottom, 22) + 8 }]}>
       <View style={styles.alca} />
@@ -128,25 +131,29 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
               {resumoDoTalhao(selecao)}
             </Text>
           ) : null}
-          <View style={styles.botoes}>
-            <Pressable accessibilityRole="button" onPress={() => aoLinhaAb(selecao.talhao.id)} style={[styles.botao, styles.botaoSecundario]}>
-              <Text style={[styles.botaoTexto, { color: cores.texto }]}>{selecao.linhas.propria ? 'Trocar linha' : 'Criar linha AB'}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => aoPlanejar(selecao.talhao.id)} style={[styles.botao, styles.botaoLargo]}>
-              <Text style={styles.botaoTexto}>Planejar e enviar</Text>
-            </Pressable>
-          </View>
-          {/* O que se usa pouco (John Deere, editar, arquivar) fica fechado: aberto, o painel cobria o mapa inteiro. */}
-          <MaisOpcoes key={selecao.talhao.id}>
-            <CriarNaDeere talhao={selecao.talhao} />
-            {selecao.talhao.doApp || selecao.talhao.deArquivo ? (
-              <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
-                <Text style={styles.editarTexto}>Editar este talhão</Text>
-              </Pressable>
-            ) : null}
-            {/* Qualquer talhão pode ser arquivado; apagar de vez é pela tela de arquivados (Config). */}
-            <ArquivarTalhao talhao={selecao.talhao} aoArquivar={aoFechar} />
-          </MaisOpcoes>
+          {admin ? (
+            <>
+              <View style={styles.botoes}>
+                <Pressable accessibilityRole="button" onPress={() => aoLinhaAb(selecao.talhao.id)} style={[styles.botao, styles.botaoSecundario]}>
+                  <Text style={[styles.botaoTexto, { color: cores.texto }]}>{selecao.linhas.propria ? 'Trocar linha' : 'Criar linha AB'}</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => aoPlanejar(selecao.talhao.id)} style={[styles.botao, styles.botaoLargo]}>
+                  <Text style={styles.botaoTexto}>Planejar e enviar</Text>
+                </Pressable>
+              </View>
+              {/* O que se usa pouco (John Deere, editar, arquivar) fica fechado: aberto, o painel cobria o mapa inteiro. */}
+              <MaisOpcoes key={selecao.talhao.id}>
+                <CriarNaDeere talhao={selecao.talhao} />
+                {selecao.talhao.doApp || selecao.talhao.deArquivo ? (
+                  <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
+                    <Text style={styles.editarTexto}>Editar este talhão</Text>
+                  </Pressable>
+                ) : null}
+                {/* Qualquer talhão pode ser arquivado; apagar de vez é pela tela de arquivados (Config). */}
+                <ArquivarTalhao talhao={selecao.talhao} aoArquivar={aoFechar} />
+              </MaisOpcoes>
+            </>
+          ) : null}
         </View>
       )}
     </View>

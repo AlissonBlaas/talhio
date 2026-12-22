@@ -2,63 +2,55 @@ import { useRouter } from 'expo-router';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Icone, type NomeIcone } from '@/shared/components/Icone';
+import { tarefaDoPlano, usePlanos } from '@/features/planos';
+import { useTalhoes } from '@/features/talhoes';
+import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes } from '@/shared/theme/tokens';
 
-/** Duas ações grandes em pílula (a principal em milho) e dois atalhos discretos embaixo. */
+/**
+ * O que se começa daqui: um plano novo ou o último de novo. Fazenda ainda sem talhão vê o que vem antes disso
+ * (importar ou desenhar). Só para o administrador: quem consulta não cria nada.
+ */
 export const AcoesRapidas = memo(function AcoesRapidas() {
-  const router = useRouter();
-  const aoNovoPlano = () => router.navigate('/novo-plano');
-  const aoPerguntar = () => router.navigate('/assistente');
-  const aoCriarTalhao = () => router.navigate('/novo-talhao');
-  const aoImportar = () => router.navigate('/importar');
-  return (
-    <View style={styles.bloco}>
-      <View style={styles.linha}>
-        <Botao variant="primaria" rotulo="Novo plano" onPress={aoNovoPlano} />
-        <Botao variant="secundaria" rotulo="Perguntar à IA" onPress={aoPerguntar} />
-      </View>
-      <View>
-        <Atalho icone="mais" titulo="Novo talhão" detalhe="Desenhe no mapa" onPress={aoCriarTalhao} primeiro />
-        <Atalho icone="enviar" titulo="Importar talhões e linhas" detalhe="Use os arquivos do monitor John Deere" onPress={aoImportar} />
-      </View>
-    </View>
-  );
+  // Quem só consulta não chega nem a pedir a lista de planos.
+  return useSouAdmin() ? <Acoes /> : null;
 });
 
-function Botao({ variant, rotulo, onPress }: { variant: 'primaria' | 'secundaria'; rotulo: string; onPress: () => void }) {
-  const primaria = variant === 'primaria';
+function Acoes() {
+  const router = useRouter();
+  const { talhoes, carregando, erro } = useTalhoes();
+  const ultimo = usePlanos().planos[0];
+  if (!carregando && !erro && talhoes.length === 0) {
+    return (
+      <View style={styles.linha}>
+        <Botao variant="primaria" rotulo="Importar talhões" onPress={() => router.navigate('/importar')} />
+        <Botao variant="secundaria" rotulo="Desenhar talhão" onPress={() => router.navigate('/novo-talhao')} />
+      </View>
+    );
+  }
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.botao, primaria ? styles.primaria : styles.secundaria]}>
-      <Text style={[styles.rotulo, { color: primaria ? cores.sobreMilho : cores.mata }]}>{rotulo}</Text>
-    </Pressable>
+    <View style={styles.linha}>
+      <Botao variant="primaria" rotulo="Novo plano" onPress={() => router.navigate('/novo-plano')} />
+      {ultimo ? <Botao variant="secundaria" rotulo="Repetir o último" descricao={`Repetir o último plano: ${tarefaDoPlano(ultimo)}`} onPress={() => router.navigate({ pathname: '/novo-plano', params: { repetirId: ultimo.id } })} /> : null}
+    </View>
   );
 }
 
-function Atalho({ icone, titulo, detalhe, onPress, primeiro }: { icone: NomeIcone; titulo: string; detalhe: string; onPress: () => void; primeiro?: boolean }) {
+function Botao({ variant, rotulo, descricao, onPress }: { variant: 'primaria' | 'secundaria'; rotulo: string; descricao?: string; onPress: () => void }) {
+  const primaria = variant === 'primaria';
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.atalho, primeiro && styles.atalhoPrimeiro]}>
-      <Icone nome={icone} cor={cores.mata} tamanho={20} espessura={2} />
-      <View style={styles.atalhoTextos}>
-        <Text style={styles.atalhoTitulo}>{titulo}</Text>
-        <Text style={styles.atalhoDetalhe}>{detalhe}</Text>
-      </View>
-      <Text style={styles.seta}>›</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={descricao ?? rotulo} onPress={onPress} style={[styles.botao, primaria ? styles.primaria : styles.secundaria]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.rotulo, { color: primaria ? cores.sobreMilho : cores.mata }]}>
+        {rotulo}
+      </Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  bloco: { gap: 14 },
   linha: { flexDirection: 'row', gap: 10 },
   botao: { flex: 1, minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   primaria: { backgroundColor: cores.milho },
   secundaria: { borderWidth: 2, borderColor: cores.mata },
-  rotulo: { fontFamily: fontes.rotulo, fontSize: 18, lineHeight: 20 },
-  atalho: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 14, borderBottomWidth: 1, borderBottomColor: cores.borda },
-  atalhoPrimeiro: { borderTopWidth: 1, borderTopColor: cores.borda },
-  atalhoTextos: { flex: 1, gap: 1 },
-  atalhoTitulo: { fontFamily: fontes.rotulo, fontSize: 15, lineHeight: 17, color: cores.texto },
-  atalhoDetalhe: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 17, color: cores.textoSuave },
-  seta: { fontFamily: fontes.regular, fontSize: 24, lineHeight: 26, color: cores.textoSuave },
+  rotulo: { fontFamily: fontes.rotulo, fontSize: 18, lineHeight: 22 },
 });

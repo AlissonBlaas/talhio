@@ -28,6 +28,7 @@ import { useCriarPlano } from '../hooks/useCriarPlano';
 import { useFormularioDoPlano } from '../hooks/useFormularioDoPlano';
 import { useOpcoesDoPlano } from '../hooks/useOpcoesDoPlano';
 import { usePlano } from '../hooks/usePlano';
+import { paraRepetir } from '../repetir';
 import { nomeDaOperacao, PRODUTO } from '../textos';
 
 /** Até quantos talhões a escolha é um botão por talhão; acima disso vira uma linha que abre a lista com busca. */
@@ -43,19 +44,20 @@ const TEXTOS_DO_PRODUTO = { titulo: 'Produto', buscar: 'Buscar ou digitar o prod
 
 export function PlanejarScreen() {
   // Com `planoId` a tela EDITA o plano já salvo (voltar do passo da escala), com tudo preenchido.
-  const { talhaoId, planoId } = useLocalSearchParams<{ talhaoId: string; planoId?: string }>();
+  // Com `repetirId` ela cria um plano NOVO, preenchido com os dados do outro.
+  const { talhaoId, planoId, repetirId } = useLocalSearchParams<{ talhaoId: string; planoId?: string; repetirId?: string }>();
   const talhoes = useTalhoes();
   const maquinas = useMaquinas();
-  const edicao = usePlano(planoId ?? '');
+  const base = usePlano(planoId ?? repetirId ?? '');
   const talhao = talhoes.talhoes.find((t) => t.id === talhaoId);
 
-  if (talhoes.carregando || maquinas.carregando || edicao.carregando) return <View style={styles.espera}><Carregando /></View>;
-  const erro = talhoes.erro ?? maquinas.erro ?? (planoId ? edicao.erro : null);
+  if (talhoes.carregando || maquinas.carregando || base.carregando) return <View style={styles.espera}><Carregando /></View>;
+  const erro = talhoes.erro ?? maquinas.erro ?? base.erro;
   if (erro || !talhao) {
     const tentar = () => {
       talhoes.atualizar();
       maquinas.atualizar();
-      edicao.atualizar();
+      if (planoId || repetirId) base.atualizar();
     };
     return (
       <View style={styles.espera}>
@@ -63,12 +65,14 @@ export function PlanejarScreen() {
       </View>
     );
   }
-  return <Formulario key={edicao.plano?.id ?? 'novo'} talhao={talhao} outros={talhoes.talhoes.filter((t) => t.id !== talhao.id)} maquinas={maquinas.maquinas} plano={planoId ? edicao.plano : null} />;
+  const modelo = !planoId && base.plano ? paraRepetir(base.plano, talhao.id, talhoes.talhoes, LIMITES_DA_DATA.hoje) : null;
+  return <Formulario key={planoId ?? repetirId ?? 'novo'} talhao={talhao} outros={talhoes.talhoes.filter((t) => t.id !== talhao.id)} maquinas={maquinas.maquinas} plano={planoId ? base.plano : null} modelo={modelo} />;
 }
 
-function Formulario({ talhao, outros, maquinas, plano }: { talhao: Talhao; outros: Talhao[]; maquinas: Maquina[]; plano: Plano | null }) {
+/** `plano` = o plano salvo que está sendo editado; `modelo` = o que só preenche um plano novo. */
+function Formulario({ talhao, outros, maquinas, plano, modelo }: { talhao: Talhao; outros: Talhao[]; maquinas: Maquina[]; plano: Plano | null; modelo: Plano | null }) {
   const { top, bottom } = useSafeAreaInsets();
-  const form = useFormularioDoPlano(talhao.id, maquinas, [talhao, ...outros], plano);
+  const form = useFormularioDoPlano(talhao.id, maquinas, [talhao, ...outros], plano ?? modelo);
   // O MESMO objeto enquanto a lista não muda: a folha de busca não refaz o filtro à toa.
   const opcoesDeTalhao = useMemo<OpcaoDeBusca[]>(() => outros.map((t) => ({ chave: t.id, rotulo: t.nome, outrosNomes: t.grupo ? [t.grupo] : undefined, detalhe: hectares(t.areaHa) })), [outros]);
   const linhas = useLinhasDoTalhao(talhao);
@@ -87,7 +91,7 @@ function Formulario({ talhao, outros, maquinas, plano }: { talhao: Talhao; outro
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.tela}>
-      <CabecalhoTela voltar titulo={`${talhao.nome} · ${hectares(talhao.areaHa)}`} subtitulo={plano ? 'Passo 2 de 4 · Editando o plano salvo' : 'Passo 2 de 4 · Planejar e enviar ao trator'} progresso={[true, true, false, false]} />
+      <CabecalhoTela voltar titulo={`${talhao.nome} · ${hectares(talhao.areaHa)}`} subtitulo={plano ? 'Passo 2 de 4 · Editando o plano salvo' : modelo ? 'Passo 2 de 4 · Confira o plano repetido' : 'Passo 2 de 4 · Planejar e enviar ao trator'} progresso={[true, true, false, false]} />
       <ScrollView contentContainerStyle={[styles.conteudo, { paddingTop: 16, paddingBottom: Math.max(bottom, 16) + 20 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
 
         <MapaDoTalhao talhao={talhao} altura={150} />

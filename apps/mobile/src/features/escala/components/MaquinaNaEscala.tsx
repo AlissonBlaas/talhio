@@ -9,6 +9,8 @@ import { ROTULO_DO_STATUS, rotuloDoTurno, turnoLivre, type MaquinaNaEscala as Ma
 
 type Props = {
   maquina: Maquina;
+  /** Só o administrador muda a escala; para os outros as linhas são só leitura. */
+  podeMudar: boolean;
   /** Tocar numa linha (um turno) abre a edição dela. */
   aoTocar: (item: EscalaItem) => void;
   /** Tocar em "Adicionar turno": abre a edição de um turno novo para esta máquina. */
@@ -19,9 +21,9 @@ type Props = {
  * Uma máquina na escala: como ela está agora (operando, parada, inativa) e quem opera em cada turno.
  * Máquina com um operador o dia todo tem uma linha só; com turnos separados, uma linha por turno.
  */
-export function MaquinaNaEscala({ maquina, aoTocar, aoAdicionar }: Props) {
+export function MaquinaNaEscala({ maquina, podeMudar, aoTocar, aoAdicionar }: Props) {
   const comOperador = maquina.linhas.some((l) => l.operador);
-  const podeAdicionar = comOperador && turnoLivre(maquina.linhas) !== null;
+  const podeAdicionar = podeMudar && comOperador && turnoLivre(maquina.linhas) !== null;
   return (
     <View style={styles.cartao}>
       <View style={styles.cabeca}>
@@ -49,14 +51,15 @@ export function MaquinaNaEscala({ maquina, aoTocar, aoAdicionar }: Props) {
         return (
           <Pressable
             key={item.turno}
-            accessibilityRole="button"
-            accessibilityLabel={`${rotuloDoTurno(item.turno)}: ${item.operador ?? 'sem operador'}. Toque para mudar.`}
+            accessibilityRole={podeMudar ? 'button' : 'text'}
+            accessibilityLabel={`${rotuloDoTurno(item.turno)}: ${item.operador ?? 'sem operador'}.${podeMudar ? ' Toque para mudar.' : ''}`}
+            disabled={!podeMudar}
             onPress={() => aoTocar(item)}
             style={({ pressed }) => [styles.linha, pressed && styles.apertado]}>
             <Text style={styles.turno}>{rotuloDoTurno(item.turno)}</Text>
             <View style={styles.meio}>
               <Text style={[styles.operador, !item.operador && styles.semOperador]} numberOfLines={1}>
-                {item.operador ?? 'Escolher operador'}
+                {item.operador ?? (podeMudar ? 'Escolher operador' : 'Sem operador')}
               </Text>
               {item.operador && (item.tarefa || estado) ? (
                 <Text style={styles.detalhe} numberOfLines={1}>
