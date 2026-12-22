@@ -78,8 +78,8 @@ const EnvSchema = z.object({
   /** Chave da API da Anthropic. Sem ela, o assistente responde que não foi ligado. */
   ANTHROPIC_API_KEY: z.string().min(20).optional(),
   ANTHROPIC_MODELO: z.string().min(3).default('claude-haiku-5-5'),
-  /** Quanto o Claude pensa antes de escrever: menos = mais rápido (medium é o padrão do modelo). */
-  ANTHROPIC_RACIOCINIO: z.enum(['none', 'low', 'medium', 'high']).default('medium'),
+  /** Quanto o Claude pensa antes de escrever: menos = mais rápido. Com `none` o Haiku mostra o raciocínio no texto e erra mais (medido em 22/12). */
+  ANTHROPIC_RACIOCINIO: z.enum(['none', 'low', 'medium', 'high']).default('low'),
   /** Quem responde no assistente. "openai" exige OPENAI_API_KEY; para voltar, basta "anthropic". */
   IA_FORNECEDOR: z.enum(['anthropic', 'openai']).default('anthropic'),
   OPENAI_API_KEY: z.string().min(20).optional(),

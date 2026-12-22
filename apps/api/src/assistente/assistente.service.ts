@@ -9,6 +9,7 @@ import { RelatoriosEnvioService } from '../relatorios/relatorios-envio.service.j
 import { RegistrosService } from '../registros/registros.service.js';
 import { RelatoriosService } from '../relatorios/relatorios.service.js';
 import { diaLocal } from '../shared/dia.js';
+import { continuacaoDa, escreverAbertura, pedidoDeAbertura } from './abertura.js';
 import { consultasPrevias } from './consulta-previa.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { ConversasRepository, type Dono } from './conversas.repository.js';
@@ -109,14 +110,38 @@ export function remendar(texto: string, correcao: string, ruins: { n: number }[]
 /** Acima disso, reescrever linha a linha não compensa: vai a resposta inteira de novo. */
 const LINHAS_PARA_REMENDAR = 8;
 
+/** Quantos tópicos recusados podem simplesmente sair da resposta, sem pedir outra ao modelo. */
+const TOPICOS_QUE_PODEM_SAIR = 2;
+
 /**
- * Deixa a resposta sair para o app linha a linha, e só linha conferida. Recebe o texto como o modelo escreve; a cada
- * linha completa confere tudo que chegou até ali e solta a parte nova. Na primeira linha que não confere, fecha.
+ * Dá para só tirar o que foi recusado? Sim quando são poucos tópicos ("- ...") e sobra a maior parte da resposta: o
+ * resto já está conferido e na tela, e pedir a correção custava vários segundos por causa de um detalhe.
+ */
+function daParaSoTirar(texto: string, ruins: { linha: string }[]): boolean {
+  if (ruins.length === 0 || ruins.length > TOPICOS_QUE_PODEM_SAIR || !ruins.every((r) => /^\s*[-•*]\s/.test(r.linha))) return false;
+  const escritas = texto.split('\n').filter((l) => l.trim() !== '').length;
+  return escritas - ruins.length > ruins.length;
+}
+
+/** A continuação sem as linhas que o modelo copiou do começo que já está na tela. */
+function semRepetir(texto: string, abertura: string): string {
+  const jaEscritas = new Set(abertura.split('\n').map((l) => l.trim()).filter(Boolean));
+  return texto.split('\n').filter((l) => !jaEscritas.has(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Tem conteúdo de verdade, e não só moldura ou sobra de pontuação? */
+const temConteudo = (texto: string) => texto.replace(/[^\p{L}\d]/gu, '').length >= 12;
+
+/**
+ * Deixa a resposta sair para o app linha a linha, e só linha conferida. Recebe o texto como o modelo escreve; cada linha
+ * completa é conferida junto com as que já saíram. A que não confere fica de fora e as seguintes continuam saindo: o
+ * texto final, com ela corrigida ou sem ela, substitui o da tela quando a resposta termina.
  */
 class PortaDeLinhas {
-  private recebido = '';
-  private enviado = 0;
-  private fechada = false;
+  /** O começo de uma linha que ainda não terminou. */
+  private resto = '';
+  /** O que já saiu para o app. */
+  private enviado = '';
 
   constructor(
     private readonly conferir: (texto: string) => string[],
@@ -124,43 +149,26 @@ class PortaDeLinhas {
   ) {}
 
   empurrar(trecho: string): void {
-    if (!trecho || this.fechada) return;
-    this.recebido += trecho;
-    const fimDaLinha = this.recebido.lastIndexOf('\n');
-    if (fimDaLinha < this.enviado) return;
-    const completo = this.recebido.slice(0, fimDaLinha + 1);
-    if (this.conferir(completo).length > 0) {
-      this.fechada = true;
-      return;
-    }
-    this.soltar(completo);
+    const linhas = (this.resto + trecho).split('\n');
+    this.resto = linhas.pop() ?? '';
+    for (const linha of linhas) if (this.conferir(this.enviado + linha).length === 0) this.soltar(`${linha}\n`);
   }
 
-  /**
-   * O modelo pediu uma consulta e vai escrever de novo: o que veio antes era rascunho. Se nada dele chegou ao app, a
-   * porta recomeça do zero (e reabre, se o rascunho a fechou); se já saiu alguma coisa, segue como está e o texto final
-   * substitui o da tela no fim.
-   */
+  /** O modelo pediu uma consulta e vai escrever de novo: a linha pela metade era rascunho. */
   novaRodada(): void {
-    if (this.enviado > 0) return;
-    this.recebido = '';
-    this.fechada = false;
-  }
-
-  /** Já saiu algum texto para o app? */
-  get comecou(): boolean {
-    return this.enviado > 0;
+    this.resto = '';
   }
 
   /** Fim: `final` é o texto conferido que fica valendo. Sai o que faltava dele, se o que já saiu é o começo dele. */
   terminar(final: string): void {
-    if (final.startsWith(this.recebido.slice(0, this.enviado))) this.soltar(final);
+    if (!final.startsWith(this.enviado)) return;
+    // Em pedaços de linha, para a tela ir preenchendo em vez de mudar de uma vez.
+    for (const pedaco of final.slice(this.enviado.length).match(/[^\n]*\n?/g) ?? []) if (pedaco) this.soltar(pedaco);
   }
 
-  private soltar(ate: string): void {
-    // Em pedaços de linha, para a tela ir preenchendo em vez de mudar de uma vez.
-    for (const pedaco of ate.slice(this.enviado).match(/[^\n]*\n?/g) ?? []) if (pedaco) this.aoTrecho(pedaco);
-    this.enviado = Math.max(this.enviado, ate.length);
+  private soltar(pedaco: string): void {
+    this.enviado += pedaco;
+    this.aoTrecho(pedaco);
   }
 }
 
@@ -223,8 +231,8 @@ export class AssistenteService {
 
   /**
    * Igual a `responder`, mas `aoTrecho` recebe o texto enquanto o modelo escreve, LINHA A LINHA: cada linha só sai
-   * depois de conferida (todo número com fonte, na máquina, na medida e no período certos). Se uma linha não confere,
-   * nada mais sai; o modelo responde de novo e o texto final, conferido, substitui o que estava na tela.
+   * depois de conferida (todo número com fonte, na máquina, na medida e no período certos). A linha que não confere não
+   * sai; o texto final, com ela corrigida ou sem ela, substitui o que estava na tela.
    */
   responderEmFluxo(dono: Dono, conversaId: string | null, texto: string, aoTrecho: (trecho: string) => void, agora = new Date()): Promise<Resposta> {
     return this.executar(dono, conversaId, texto, agora, aoTrecho);
@@ -277,13 +285,18 @@ export class AssistenteService {
       // pedir (uma volta inteira ao modelo a menos). O resultado entra nas consultas (conferência) e vai ao modelo depois
       // dos DADOS. Na dúvida (`consultaPrevia` null), o modelo escolhe a consulta, como sempre.
       let previa = '';
+      const hoje = diaLocal(agora);
+      // Pedido de envio ao WhatsApp é uma ação: o começo pronto não ajuda.
+      const pedidoDoComeco = PEDE_ENVIO.test(texto) ? null : pedidoDeAbertura(texto, hoje);
       // Pergunta sobre o ano, ou "o que ajustar/economizar", pede também o histórico mensal: os dois são lidos juntos.
-      const provaveis = consultasPrevias(texto, diaLocal(agora));
+      const provaveis = pedidoDoComeco && Array.isArray(pedidoDoComeco.fonte) ? pedidoDoComeco.fonte : consultasPrevias(texto, hoje);
+      const achadas: unknown[] = [];
       if (provaveis.length > 0) {
         const lidas = await Promise.all(
-          provaveis.map(async (c) => {
+          provaveis.map(async (c, i) => {
             try {
               const resultado = c.ferramenta === 'consultar_relatorio' ? await ferramentas.consultarRelatorio(c.pedido) : await ferramentas.consultarHistoricoMensal?.(c.pedido);
+              achadas[i] = resultado;
               return resultado ? `\n\nCONSULTA JÁ FEITA NESTA RESPOSTA, ${c.ferramenta} ${JSON.stringify(c.pedido)} (${c.rotulo}). Se a pergunta é sobre esse período, use estes números direto, sem consultar de novo:\n${JSON.stringify(resultado)}` : '';
             } catch {
               return ''; // Sem a consulta prévia, o modelo pede sozinho, como sempre.
@@ -293,6 +306,15 @@ export class AssistenteService {
         previa = lidas.join('');
         etapa(`consulta prévia (${provaveis.map((c) => c.rotulo).join(' + ')})`);
       }
+      // O começo da resposta (números e tabela) sai AGORA, escrito pelo servidor; o modelo escreve só a continuação.
+      const abertura = pedidoDoComeco && escreverAbertura(pedidoDoComeco, { hoje: retrato.relatorioDeHoje, semana: retrato.relatorioDosUltimos7Dias, consultas: achadas }, hoje);
+      if (abertura) {
+        previa += continuacaoDa(abertura, pedidoDoComeco!.tipo);
+        for (const pedaco of `${abertura}\n\n`.match(/[^\n]*\n?/g) ?? []) if (pedaco) aoTrecho?.(pedaco);
+        etapas.push(`números na tela em ${Date.now() - inicio} ms (${pedidoDoComeco!.tipo})`);
+      }
+      // Com os números já na tela, a pergunta está respondida mesmo sem a análise (menos em "o que melhorar", que É a análise).
+      const respondida = !!abertura && pedidoDoComeco!.tipo !== 'melhorar';
       const instrucoesDaResposta = instrucoes + previa;
       // As regras (sem os DADOS) e o que a pessoa escreveu: ali basta o número existir. Nos dados, ele tem que estar no lugar certo.
       const regras = instrucoes.slice(0, instrucoes.indexOf(MARCA_DOS_DADOS));
@@ -303,7 +325,8 @@ export class AssistenteService {
 
       // Em fluxo, cada linha completa é conferida e sai na hora; a que não confere fecha a porta.
       const porta = aoTrecho ? new PortaDeLinhas(conferir, aoTrecho) : null;
-      if (porta && this.ia.transmitir) {
+      const gerar = async (): Promise<typeof resposta> => {
+        if (!porta || !this.ia.transmitir) return separarSugestoes(await this.ia.responder(instrucoesDaResposta, conversa, ferramentas));
         let corte = new CortaSugestoes();
         const bruto = await this.ia.transmitir(
           instrucoesDaResposta,
@@ -316,15 +339,34 @@ export class AssistenteService {
           },
         );
         porta.empurrar(corte.terminar());
-        resposta = separarSugestoes(bruto);
-      } else {
-        resposta = separarSugestoes(await this.ia.responder(instrucoesDaResposta, conversa, ferramentas));
+        return separarSugestoes(bruto);
+      };
+      try {
+        resposta = await gerar();
+      } catch (e) {
+        // Os números já estão na tela: uma falha passageira do modelo não os transforma em erro.
+        if (!respondida || !(e instanceof IaIndisponivel) || (e.motivo !== 'outro' && e.motivo !== 'limite')) throw e;
+        anotarFalha(e, agora);
+        etapas.push('o modelo falhou: ficou só o começo');
+        resposta = { texto: '', sugestoes: [] };
       }
       etapa('1ª resposta');
-      if (!resposta.texto) throw new Error('Resposta vazia');
+      if (abertura) resposta.texto = semRepetir(resposta.texto, abertura);
+      if (!resposta.texto && !respondida) throw new Error('Resposta vazia');
       let semFonte = conferir(resposta.texto);
       if (semFonte.length > 0) {
-        etapas.push(`a conferência recusou ${semFonte.length} número(s)`);
+        // Com o motivo de cada recusa: é por ele que se vê se o modelo errou ou se a conferência foi rígida demais.
+        etapas.push(`a conferência recusou ${semFonte.length} número(s): ${semFonte.slice(0, 6).join(' | ')}`);
+        const ruins = linhasQueNaoConferem(resposta.texto, conferir);
+        const sobrou = soOQueConfere(resposta.texto, conferir);
+        // Números já respondidos pelo servidor, ou só um ou dois tópicos recusados: fica o que confere, na hora.
+        if (respondida || (abertura && temConteudo(sobrou) && ruins.length <= TOPICOS_QUE_PODEM_SAIR) || daParaSoTirar(resposta.texto, ruins)) {
+          etapas.push(`${ruins.length} linha(s) tirada(s), sem 2ª resposta`);
+          resposta = { ...resposta, texto: temConteudo(sobrou) ? sobrou : '' };
+          semFonte = [];
+        }
+      }
+      if (semFonte.length > 0) {
         const ruins = linhasQueNaoConferem(resposta.texto, conferir);
         // Poucas linhas com problema: o modelo reescreve SÓ elas (uns poucos tokens, em vez da resposta inteira de novo, que
         // custava uns 15 s). Muitas, ou nenhuma linha sozinha com culpa: a resposta inteira de novo, como antes.
@@ -350,13 +392,14 @@ export class AssistenteService {
           anotarFalha(new Error(`resposta cortada pela conferência; números sem fonte: ${semFonte.join('; ')}`), agora);
           // Nunca devolve "não vou mostrar": fica o que conferiu (da segunda resposta ou, se dela não sobrou nada, da
           // primeira). Se nenhuma linha das duas tem fonte, vai o resumo de hoje, que o servidor monta dos mesmos dados.
-          const sobra = [segunda.texto, resposta.texto].map((t) => (t ? soOQueConfere(t, conferir) : '')).find((t) => t.replace(/[^\p{L}\d]/gu, '').length >= 12);
-          resposta = { texto: sobra ?? `${SO_O_CONFIRMADO} ${retrato.relatorioDeHoje.resumo}`, sugestoes: sobra ? segunda.sugestoes : [] };
+          const sobra = [segunda.texto, resposta.texto].map((t) => (t ? soOQueConfere(t, conferir) : '')).find(temConteudo);
+          resposta = { texto: sobra ?? (abertura ? '' : `${SO_O_CONFIRMADO} ${retrato.relatorioDeHoje.resumo}`), sugestoes: sobra ? segunda.sugestoes : [] };
         }
       }
       // O que ainda não saiu (o fim da resposta, ou ela inteira quando não houve fluxo). Se parte de uma resposta
       // recusada já saiu, nada mais é mandado: o texto final substitui o da tela quando a resposta termina.
       porta?.terminar(resposta.texto);
+      if (abertura) resposta.texto = `${abertura}\n\n${resposta.texto}`.trim();
       this.log.log(`pergunta respondida em ${Date.now() - inicio} ms: ${etapas.join('; ')}`);
     } catch (erro) {
       this.log.warn(`pergunta falhou em ${Date.now() - inicio} ms: ${etapas.join('; ')}`);

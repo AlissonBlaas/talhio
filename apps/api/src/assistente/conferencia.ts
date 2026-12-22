@@ -433,6 +433,9 @@ export function conferirResposta(resposta: string, fontes: FontesDaResposta): st
       citados = nivel ? nomesCitados(nivel, padroes) : [];
       if (citados.length > 0 || (nivel === proprio && daFazenda)) break;
     }
+    // Nem a resposta nem a pergunta citam alguém, e a conversa vinha falando de VÁRIAS máquinas (uma tabela, por exemplo):
+    // não dá para prender a frase a uma delas, então o número da fazenda também vale.
+    const semDono = citados.length > 1 && !niveis.slice(0, -1).some((n) => n && nomesCitados(n, padroes).length > 0);
     let mencoes: Mencao[] = [];
     for (const nivel of niveis) {
       mencoes = nivel ? mencoesDePeriodo(nivel, fontes.hoje) : [];
@@ -442,7 +445,7 @@ export function conferirResposta(resposta: string, fontes: FontesDaResposta): st
     const serve = (folha: Folha) => {
       // A conta foi feita pelo servidor com números já conferidos: vale em qualquer frase.
       if (folha.calculado) return { deQuem: true, deQuando: true };
-      const deQuem = folha.nomes.every((n) => citados.includes(n)) && (folha.nomes.length > 0 || citados.length === 0 || daFazenda);
+      const deQuem = folha.nomes.every((n) => citados.includes(n)) && (folha.nomes.length > 0 || citados.length === 0 || daFazenda || semDono);
       return { deQuem, deQuando: periodoBate(folha, mencoes, fontes.hoje) };
     };
     /** Confere um número já lido. `bateValor` diz se uma folha tem esse valor (com a conversão da medida). */

@@ -125,7 +125,7 @@ describe('ferramenta de relatório', () => {
         return `Em outubro a fazenda fez ${String((achado as any).indicadores.areaHa.valor).replace('.', ',')} ha.`;
       },
     };
-    const resposta = await (await montar(ia)).responder(ANA, null, 'Como foi outubro?', AGORA);
+    const resposta = await (await montar(ia)).responder(ANA, null, 'Quantos hectares em outubro?', AGORA);
     expect(resposta.texto).toMatch(/^Em outubro a fazenda fez [\d,]+ ha\.$/);
     expect(achado).toMatchObject({ periodo: 'mes', inicio: '2026-10-01', fim: '2026-10-31' });
     expect(invalido).toMatchObject({ erro: expect.stringContaining('Pedido inválido') });
@@ -431,7 +431,7 @@ describe('resposta em fluxo', () => {
     const ia: ModeloIa = { responder: async () => `${texto}\nSUGESTOES: Quem parou? | E a semana?` };
     const servico = await montar(ia);
     const vistos: string[] = [];
-    const r = await servico.responderEmFluxo(ANA, null, 'Como foi hoje?', (t) => vistos.push(t), AGORA);
+    const r = await servico.responderEmFluxo(ANA, null, 'Quantos hectares hoje?', (t) => vistos.push(t), AGORA);
     expect(vistos.join('')).toBe(texto);
     expect(vistos.length).toBeGreaterThan(1);
     expect(r.texto).toBe(texto);
@@ -458,7 +458,7 @@ describe('resposta em fluxo', () => {
     expect(r.sugestoes).toEqual(['E a semana?']);
   });
 
-  it('em fluxo, a linha com número sem fonte não sai, nem o que vem depois dela; o texto final é o conferido', async () => {
+  it('em fluxo, a linha com número sem fonte não sai e as que conferem continuam saindo; o texto final é o conferido', async () => {
     const vistos: string[] = [];
     let chamadas = 0;
     const ia: ModeloIa = {
@@ -489,6 +489,60 @@ describe('resposta em fluxo', () => {
     const corte = new CortaSugestoes();
     const saida = 'Olá, tudo certo.SUGESTOES: a | b'.split('').map((c) => corte.empurrar(c)).join('') + corte.terminar();
     expect(saida).toBe('Olá, tudo certo.');
+  });
+});
+
+describe('números na tela antes do modelo', () => {
+  /** IA que transmite `texto` e guarda o que já estava na tela quando ela começou. */
+  const iaQueEscreve = (texto: string, vistos: string[], visto: { antes: string; instrucoes: string; chamadas: number }): ModeloIa => ({
+    responder: async () => (visto.chamadas++, texto),
+    transmitir: async (instrucoes, _c, _f, aoTrecho) => {
+      visto.chamadas++;
+      visto.antes = vistos.join('');
+      visto.instrucoes = instrucoes;
+      aoTrecho(`${texto}\n`);
+      return texto;
+    },
+  });
+
+  it('a frase e a tabela saem antes de o modelo começar; a continuação entra embaixo e a conversa guarda tudo', async () => {
+    const vistos: string[] = [];
+    const visto = { antes: '', instrucoes: '', chamadas: 0 };
+    const servico = await montar(iaQueEscreve('- Vale olhar o Trator 7R 330, que ficou parado.', vistos, visto));
+    const r = await servico.responderEmFluxo(ANA, null, 'Como foi novembro?', (t) => vistos.push(t), AGORA);
+    expect(visto.antes).toMatch(/^Em novembro, até hoje, a fazenda fez \*\*[\d.,]+ ha\*\*/);
+    expect(visto.antes).toContain('| Trator 8R 370 |');
+    expect(visto.instrucoes).toContain('A RESPOSTA JÁ COMEÇOU');
+    expect(r.texto).toBe(`${visto.antes}- Vale olhar o Trator 7R 330, que ficou parado.`);
+    expect(vistos.join('').trim()).toBe(r.texto);
+    expect((await servico.abrirConversa(ANA, r.conversaId)).mensagens.at(-1)?.texto).toBe(r.texto);
+  });
+
+  it('número errado na continuação sai sem pedir outra resposta, e a falha do modelo não apaga os números', async () => {
+    const vistos: string[] = [];
+    const visto = { antes: '', instrucoes: '', chamadas: 0 };
+    const r = await (await montar(iaQueEscreve('- A fazenda gastou 99.999 L hoje.\n- Vale olhar o Trator 7R 330.', vistos, visto))).responderEmFluxo(ANA, null, 'Como foi hoje?', (t) => vistos.push(t), AGORA);
+    expect(visto.chamadas).toBe(1);
+    expect(vistos.join('')).not.toContain('99.999');
+    expect(r.texto).toMatch(/342 ha[\s\S]*- Vale olhar o Trator 7R 330\.$/);
+
+    const caida: ModeloIa = { responder: () => Promise.reject(new IaIndisponivel('caiu', 'outro')) };
+    const semAnalise = await (await montar(caida)).responder(ANA, null, 'Como foi hoje?', AGORA);
+    expect(semAnalise.texto).toContain('**342 ha**');
+    // Chave recusada é problema de quem administra o servidor: continua aparecendo.
+    const semChave: ModeloIa = { responder: () => Promise.reject(new IaIndisponivel('chave', 'chave', 401)) };
+    await expect((await montar(semChave)).responder(ANA, null, 'Como foi hoje?', AGORA)).rejects.toMatchObject({ response: { codigo: 'IA_CHAVE' } });
+  }, 30_000);
+
+  it('o que melhorar: os totais do ano saem na hora; pergunta fora do padrão fica toda com o modelo', async () => {
+    const vistos: string[] = [];
+    const visto = { antes: '', instrucoes: '', chamadas: 0 };
+    const servico = await montar(iaQueEscreve('## O que fazer\n- Conferir com o operador as paradas do Trator 7R 330.', vistos, visto));
+    await servico.responderEmFluxo(ANA, null, 'O que podemos ajustar além do combustível para o próximo ano?', (t) => vistos.push(t), AGORA);
+    expect(visto.antes).toMatch(/^De janeiro até hoje a fazenda fez/);
+    vistos.length = 0;
+    await servico.responderEmFluxo(ANA, null, 'Como foi o plantio em novembro?', (t) => vistos.push(t), AGORA);
+    expect(visto.antes).toBe('');
   });
 });
 

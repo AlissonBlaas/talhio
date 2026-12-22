@@ -424,7 +424,9 @@ export class RelatoriosService {
     const maisParada = [...porMaquina].sort((a, b) => b.atual.paradoMin - a.atual.paradoMin)[0];
     const maiorParada =
       maisParada && maisParada.atual.paradoMin > 0
-        ? { maquinaId: maisParada.maquina.id, maquinaNome: maisParada.maquina.nome, minutos: Math.round(maisParada.atual.paradoMin), talhaoNome: maisParada.maquina.talhaoNome }
+        ? { maquinaId: maisParada.maquina.id, maquinaNome: maisParada.maquina.nome, minutos: Math.round(maisParada.atual.paradoMin), // O talhão é onde a máquina está AGORA: só vale no relatório de hoje e com ela parada ali. Antes aparecia o
+            // talhão de agora como lugar da parada de um mês inteiro.
+            talhaoNome: periodo === 'dia' && emAndamento && maisParada.maquina.status === 'parada' ? maisParada.maquina.talhaoNome : null }
         : null;
 
     const dados = {

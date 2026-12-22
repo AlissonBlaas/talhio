@@ -119,7 +119,8 @@ export function AssistenteScreen() {
           ListFooterComponent={conversa.carregandoAnteriores ? <ActivityIndicator color={cores.folha} style={styles.anteriores} /> : undefined}
           ListHeaderComponent={
             <View style={styles.fim}>
-              {conversa.pensando || conversa.abrindo ? <Pensando /> : null}
+              {/* Os números chegam antes da análise: os pontos seguem embaixo deles até a resposta terminar. */}
+              {conversa.ocupado || conversa.abrindo ? <Pensando /> : null}
 
               {conversa.erro && !conversa.pensando ? (
                 <View accessibilityRole="alert" style={styles.erro}>
