@@ -3,7 +3,7 @@
 # vai direto para a App Store Connect e o Google Play (infra/lojas.mjs).
 #
 # Uso:  ./infra/publicar-app.sh preparar [ios|android]      guarda as chaves (uma vez só)
-#       ./infra/publicar-app.sh teste [ios|android]         build novo -> TestFlight e teste fechado
+#       ./infra/publicar-app.sh teste [ios|android]         build novo -> TestFlight e teste interno do Google Play
 #       ./infra/publicar-app.sh producao [ios|android]      promove o ÚLTIMO build de teste para as lojas (não compila de novo)
 #       ./infra/publicar-app.sh estado [ios|android]        mostra o que está em cada loja
 #       ./infra/publicar-app.sh compilar [ios|android]      só confere se compila; não usa a chave das lojas nem envia

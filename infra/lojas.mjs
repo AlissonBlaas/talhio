@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const PACOTE = 'com.talhio.app';
-const FAIXA_DE_TESTE = process.env.PLAY_FAIXA_DE_TESTE || 'alpha'; // "alpha" é o teste fechado padrão do Play Console
+const FAIXA_DE_TESTE = process.env.PLAY_FAIXA_DE_TESTE || 'internal'; // teste interno; "alpha" é o teste fechado
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 
@@ -246,18 +246,15 @@ async function testeNoPlay(arquivo, notas) {
   const aab = readFileSync(arquivo);
   const enviar = (status) => numaEdicao(async (e) => {
     const { versionCode } = await play(`${e}/bundles?uploadType=media`, 'POST', aab, 'application/octet-stream');
-    // O mesmo build vai também ao teste interno: quem está nele não recebe o que sai só no fechado.
-    for (const faixa of new Set([FAIXA_DE_TESTE, 'internal'])) {
-      await play(`${e}/tracks/${faixa}`, 'PUT', versaoNaFaixa(faixa, [versionCode], notas, status));
-    }
+    await play(`${e}/tracks/${FAIXA_DE_TESTE}`, 'PUT', versaoNaFaixa(FAIXA_DE_TESTE, [versionCode], notas, status));
     return versionCode;
   });
   try {
-    console.log(`Google Play: ${await enviar('completed')} no teste fechado (${FAIXA_DE_TESTE}) e no teste interno.`);
+    console.log(`Google Play: ${await enviar('completed')} na faixa de teste ${FAIXA_DE_TESTE}.`);
   } catch (e) {
     if (!/draft app/i.test(e.message)) throw e;
     // App que ainda não terminou a ficha da loja só aceita rascunho.
-    console.log(`Google Play: ${await enviar('draft')} ficou como RASCUNHO no teste fechado: falta completar a ficha do app no Play Console.`);
+    console.log(`Google Play: ${await enviar('draft')} ficou como RASCUNHO na faixa de teste: falta completar a ficha do app no Play Console.`);
   }
 }
 
@@ -267,11 +264,11 @@ async function producaoNoPlay(notas) {
     const daFaixa = (nome) => todas.find((f) => f.track === nome)?.releases ?? [];
     const prontas = daFaixa(FAIXA_DE_TESTE).filter((r) => r.status === 'completed');
     const maior = Math.max(0, ...codigos(prontas));
-    if (!maior) throw new Error('Não há versão liberada no teste fechado. Rode primeiro o "teste".');
-    if (Math.max(0, ...codigos(daFaixa('production'))) >= maior) throw new Error(`A versão ${maior} do teste fechado já está em produção.`);
+    if (!maior) throw new Error('Não há versão liberada na faixa de teste. Rode primeiro o "teste".');
+    if (Math.max(0, ...codigos(daFaixa('production'))) >= maior) throw new Error(`A versão ${maior} da faixa de teste já está em produção.`);
     const { versionCodes, name } = prontas.find((r) => codigos([r]).includes(maior));
     await play(`${e}/tracks/production`, 'PUT', versaoNaFaixa('production', versionCodes, notas, 'completed', name));
-    console.log(`Google Play: promovendo ${name ?? ''} (${maior}) do teste fechado para produção.`);
+    console.log(`Google Play: promovendo ${name ?? ''} (${maior}) da faixa de teste para produção.`);
   });
   console.log('Google Play: enviado; entra no ar depois da revisão do Google.');
 }
