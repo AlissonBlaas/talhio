@@ -1,6 +1,6 @@
 # Ficha do Talhio nas lojas (português do Brasil)
 
-Rascunho de 22/12/2026. Só afirma o que o aplicativo faz hoje. A John Deere aparece só como "compatível com o John Deere
+Rascunho de 22/12/2026. O `infra/fichas-das-lojas.mjs` lê os textos recuados daqui: mudou aqui, rode de novo. Só afirma o que o aplicativo faz hoje. A John Deere aparece só como "compatível com o John Deere
 Operations Center" (cláusula 6.2 do contrato de API) e fica FORA das palavras-chave: a Apple recusa marca de terceiros ali.
 
 ## As duas lojas

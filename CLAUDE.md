@@ -1412,6 +1412,10 @@ RDS cobrados por hora e não atualiza `api.talhio.com.br`. (3) O app do celular 
   fechado, `PLAY_FAIXA_DE_TESTE=alpha`).
 - `producao [ios|android]`: NÃO compila; promove o último build de teste para a App Store (revisão da Apple, entra no ar
   sozinho) e para a produção do Google Play. Só com o pedido explícito do Alisson.
+- `fichas [ios|android]`: preenche a ficha das lojas (`infra/fichas-das-lojas.mjs`) com os textos de `docs/lojas/ficha-pt-BR.md`
+  e as imagens de `docs/lojas/imagens` (aprovadas pelo Alisson em 22/12), sem enviar para revisão. Só com os textos aprovados
+  por ele. Contato e login dos revisores da Apple em `~/.talhio-lojas/revisor.env` (`REVISOR_NOME`, `REVISOR_SOBRENOME`,
+  `REVISOR_TELEFONE`, `REVISOR_DEMO_LOGIN`, `REVISOR_DEMO_SENHA`), nunca aqui. Conferido só com as lojas SIMULADAS.
 - `estado`: o que está em cada loja. `compilar`: só confere se compila. `preparar`: guarda as chaves, uma vez.
 
 As chaves ficam em `~/.talhio-lojas`, fora do repositório (que é PÚBLICO); nunca imprimir nem commitar. Número de build e

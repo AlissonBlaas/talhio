@@ -54,24 +54,24 @@ function tokenDaApple() {
   return `${corpo}.${sign('sha256', Buffer.from(corpo), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 }
 
-const apple = (caminho, method = 'GET', data) =>
+export const apple = (caminho, method = 'GET', data, included) =>
   pedir(`https://api.appstoreconnect.apple.com/v1/${caminho}`, {
     method,
     headers: { Authorization: `Bearer ${tokenDaApple()}`, 'Content-Type': 'application/json' },
-    body: data ? JSON.stringify({ data }) : undefined,
+    body: data ? JSON.stringify({ data, included }) : undefined,
   }, 'A Apple');
 
-async function appDaApple() {
+export async function appDaApple() {
   const { data } = await apple(`apps?filter[bundleId]=${PACOTE}`);
   const app = data.find((a) => a.attributes.bundleId === PACOTE);
   if (!app) throw new Error(`A chave da Apple não enxerga o app ${PACOTE} no App Store Connect.`);
   return app.id;
 }
 
-const EDITAVEIS = ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY', 'READY_FOR_REVIEW'];
+export const EDITAVEIS = ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY', 'READY_FOR_REVIEW'];
 const NA_FILA = ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'ACCEPTED', 'PENDING_DEVELOPER_RELEASE', 'PENDING_APPLE_RELEASE', 'WAITING_FOR_EXPORT_COMPLIANCE'];
 
-async function versoesDaApple(app) {
+export async function versoesDaApple(app) {
   const { data } = await apple(`apps/${app}/appStoreVersions?filter[platform]=IOS&limit=50`);
   return data.map((v) => ({
     id: v.id,
@@ -205,7 +205,7 @@ async function tokenDoGoogle() {
 }
 
 const PLAY = `androidpublisher/v3/applications/${PACOTE}/edits`;
-async function play(caminho, method = 'GET', corpo, tipo = 'application/json') {
+export async function play(caminho, method = 'GET', corpo, tipo = 'application/json') {
   const base = tipo === 'application/json' ? '' : 'upload/';
   return pedir(`https://androidpublisher.googleapis.com/${base}${PLAY}${caminho}`, {
     method,
@@ -215,11 +215,11 @@ async function play(caminho, method = 'GET', corpo, tipo = 'application/json') {
 }
 
 /** Abre uma edição, faz o trabalho e grava. Se algo falha, a edição é jogada fora e nada muda na loja. */
-async function numaEdicao(trabalho, gravar = true) {
+export async function numaEdicao(trabalho, gravar = true, opcoes = '') {
   const { id } = await play('', 'POST', {});
   try {
     const r = await trabalho(`/${id}`);
-    if (gravar) await play(`/${id}:commit`, 'POST');
+    if (gravar) await play(`/${id}:commit${opcoes}`, 'POST');
     else await play(`/${id}`, 'DELETE');
     return r;
   } catch (e) {

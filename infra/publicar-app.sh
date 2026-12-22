@@ -6,6 +6,7 @@
 #       ./infra/publicar-app.sh teste [ios|android]         build novo -> TestFlight e teste interno do Google Play
 #       ./infra/publicar-app.sh producao [ios|android]      promove o ÚLTIMO build de teste para as lojas (não compila de novo)
 #       ./infra/publicar-app.sh estado [ios|android]        mostra o que está em cada loja
+#       ./infra/publicar-app.sh fichas [ios|android]        preenche textos e imagens das lojas (docs/lojas); não envia para revisão
 #       ./infra/publicar-app.sh compilar [ios|android]      só confere se compila; não usa a chave das lojas nem envia
 # Sem a plataforma, vale para as duas. Texto para os testadores e as lojas: NOTAS="..." ./infra/publicar-app.sh teste
 #
@@ -15,7 +16,7 @@ set -euo pipefail
 
 ACAO="${1:-}"
 ONDE="${2:-tudo}"
-case "$ACAO" in preparar | teste | producao | estado | compilar) ;; *) sed -n '5,10p' "$0" | cut -c3-; exit 1 ;; esac
+case "$ACAO" in preparar | teste | producao | estado | fichas | compilar) ;; *) sed -n '5,11p' "$0" | cut -c3-; exit 1 ;; esac
 case "$ONDE" in ios | android | tudo) ;; *) echo "Plataforma: ios, android ou nada (as duas)"; exit 1 ;; esac
 
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
@@ -90,6 +91,8 @@ ler_chaves() {
     GOOGLE_PLAY_JSON="$CHAVES/google-play.json"
     ANDROID_KEYSTORE="$CHAVES/android.keystore"
   fi
+  # Contato e login de demonstração para os revisores da Apple (só a ação fichas usa).
+  if [[ -f "$CHAVES/revisor.env" ]]; then source "$CHAVES/revisor.env"; fi
   set +a
 }
 
@@ -212,12 +215,13 @@ case "$ACAO" in
     done
     [[ -z "$FALHOU" ]] || erro "não terminou:$FALHOU (motivo acima)"
     ;;
-  producao | estado)
+  producao | estado | fichas)
     ler_chaves
     FALHOU=""
     for p in ios android; do
       quer "$p" || continue
       if [[ "$ACAO" == producao ]]; then node "$LOJAS" "producao-$p" "$NOTAS" || FALHOU="$FALHOU $p"
+      elif [[ "$ACAO" == fichas ]]; then node "$RAIZ/infra/fichas-das-lojas.mjs" "$p" || FALHOU="$FALHOU $p"
       else node "$LOJAS" "estado-$p" || FALHOU="$FALHOU $p"; fi
     done
     [[ -z "$FALHOU" ]] || erro "não terminou:$FALHOU (motivo acima)"
