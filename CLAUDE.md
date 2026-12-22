@@ -1342,8 +1342,8 @@ Quando o Alisson pedir "publica", "manda para produção" ou parecido, o comando
 
 Regras: (1) só vai o que está COMMITADO; mudança sem commit fica de fora e o roteiro avisa. Antes de publicar, rodar
 typecheck e os testes do que mudou, e commitar. (2) **Nunca** usar `infra/publicar.sh` para isso: ele cria ECS Express e
-RDS cobrados por hora e não atualiza `api.talhio.com.br`. (3) O app do celular não é publicado por aqui (é build do
-EAS/lojas). (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; não imprimir.
+RDS cobrados por hora e não atualiza `api.talhio.com.br`. (3) O app do celular não é publicado por aqui: ver
+"Publicar o aplicativo nas lojas", abaixo. (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; não imprimir.
 - Ícones de máquina novos no mapa (19/12, o Alisson mandou `talhio-icones-maquinario`): desenhos COLORIDOS vistos de cima
   (PNG de 128 px, reduzidos dos de 512) em `mapa-motor/imagens/maquina-*.png` do app e da web (cópia; mudou lá, mude
   aqui). Saiu o círculo colorido atrás do desenho: o estado do backend (trabalhando verde `folha`, parada amarelo,
@@ -1391,3 +1391,18 @@ EAS/lojas). (4) Segredos de produção ficam em `~/talhio-api.env` no servidor; 
 - Números da IA na tela antes de o modelo escrever (22/12, decisão do Alisson: manter o Haiku e corrigir a demora): pergunta clara (como foi hoje/ontem/a semana/um mês, qual máquina mais gastou/trabalhou/fez área/ficou parada, compare as máquinas, o que melhorar) tem o começo da resposta escrito pelo SERVIDOR (`assistente/abertura.ts`, puro: `pedidoDeAbertura` só aceita pergunta em que TODA palavra é conhecida; `escreverAbertura` monta a frase e a tabela) e mandado em `chat.trecho` assim que os dados são lidos; o modelo recebe `continuacaoDa(...)` e escreve só a análise embaixo. Vale para o app já instalado (é o mesmo texto da resposta). Palavra fora da lista = o modelo responde inteiro, como antes. Quem foi "o que mais gastou" sai da ordem dos dados, não do modelo. Linha recusada pela conferência não fecha mais a `PortaDeLinhas` (as seguintes continuam saindo) e, quando o começo já respondeu ou são até 2 tópicos, ela só é tirada, sem segunda resposta. Falha passageira do modelo (`outro`, `limite`) deixa a resposta só com o começo; chave, crédito e modelo continuam dando erro. `ANTHROPIC_RACIOCINIO` passou a ter `low` de padrão (com `none` o Haiku mostra o raciocínio no texto). O log diz `números na tela em X ms` e o MOTIVO de cada número recusado. `maiorParada.talhaoNome` só vem no relatório de hoje com a máquina parada agora (antes era o talhão atual da máquina, mesmo num mês passado). Medido no Mac com o Haiku e a fazenda de demonstração (15 respostas): resposta completa de 9,6 s para 5,0 s, números na tela em menos de 0,1 s no servidor. A conferência entende nome de máquina pela metade ("8R 370", "330, 370 e 410") e queda sem o sinal ("28,6 ha a menos" = `diferenca` -28,6).
 - Comparação do relatório do mês (22/12): mês fechado é comparado com o mês anterior INTEIRO (antes, novembro só com 1 a 30 de outubro); mês em andamento segue contra os mesmos primeiros dias do anterior (`intervalosDo`, `relatorios/periodos.ts`).
 - OpenAI no assistente, para teste (22/12, pedido do Alisson: acha a resposta deles mais rápida): `IaOpenAi` (`assistente/modelo-openai.ts`, Responses API, SDK `openai`) ao lado do `IaAnthropic`, com as mesmas ferramentas, limites, conferência e linha de log. Quem responde sai de `IA_FORNECEDOR` (`anthropic`, o padrão, ou `openai`), com `OPENAI_API_KEY`, `OPENAI_MODELO` (padrão `gpt-6.1-terra`) e `OPENAI_RACIOCINIO` (none | low | medium | high; padrão low); `ANTHROPIC_RACIOCINIO` faz o mesmo no Claude (padrão low; medium é o do modelo; none desliga o raciocínio); vale também para a tradução das falhas. Sem a chave do fornecedor escolhido a IA fica desligada: nunca troca sozinha. Cuidados do formato: `store: false`, a saída do modelo volta INTEIRA na rodada seguinte (raciocínio cifrado e `phase`), texto com `phase: 'commentary'` não é resposta, parâmetro opcional vazio é tirado do pedido (`semVazios`), e as marcas de cache exigem GPT-5.6 ou mais novo. `pnpm --filter @talhio/api comparar-ia` compara os modelos nas mesmas perguntas (tempo, números recusados, custo), só com a fazenda de demonstração; as respostas ficam em `apps/api/comparacao-ia.log`. ANTES de ligar em produção: a política de privacidade do site (`routes/privacidade.tsx`) cita só a Anthropic e precisa da OpenAI, e a `OPENAI_API_KEY` entra na lista de segredos.
+
+## Publicar o aplicativo nas lojas (22/12, pedido do Alisson: "sem passar pelo Expo, que é pago")
+
+`./infra/publicar-app.sh`, no Mac dele (Xcode e Android Studio; nada de EAS):
+
+- `teste [ios|android]`: compila a `main` do GitHub numa cópia à parte (git worktree), com o próximo número de build que a
+  loja aceita, e envia ao TestFlight (todos os grupos) e ao teste fechado do Google Play (faixa `alpha`).
+- `producao [ios|android]`: NÃO compila; promove o último build de teste para a App Store (revisão da Apple, entra no ar
+  sozinho) e para a produção do Google Play. Só com o pedido explícito do Alisson.
+- `estado`: o que está em cada loja. `compilar`: só confere se compila. `preparar`: guarda as chaves, uma vez.
+
+As chaves ficam em `~/.talhio-lojas`, fora do repositório (que é PÚBLICO); nunca imprimir nem commitar. Número de build e
+versão não são mexidos na mão: se a versão do `app.json` já saiu na App Store, o roteiro usa a seguinte. A conversa com as
+lojas está em `infra/lojas.mjs` (sem dependências). A chave do Android tem de ser a MESMA dos builds antigos do EAS, senão
+o Google Play recusa. Conferido só com lojas simuladas; ainda NÃO rodado de verdade.
