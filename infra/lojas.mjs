@@ -258,7 +258,8 @@ async function testeNoPlay(arquivo, notas) {
   }
 }
 
-async function producaoNoPlay(notas) {
+/** `ficha(e)`, se vier, grava a ficha da loja na MESMA edição: no Google Play as duas vão juntas para a revisão. */
+export async function producaoNoPlay(notas, ficha) {
   await numaEdicao(async (e) => {
     const todas = await faixas(e);
     const daFaixa = (nome) => todas.find((f) => f.track === nome)?.releases ?? [];
@@ -268,6 +269,7 @@ async function producaoNoPlay(notas) {
     if (Math.max(0, ...codigos(daFaixa('production'))) >= maior) throw new Error(`A versão ${maior} da faixa de teste já está em produção.`);
     const { versionCodes, name } = prontas.find((r) => codigos([r]).includes(maior));
     await play(`${e}/tracks/production`, 'PUT', versaoNaFaixa('production', versionCodes, notas, 'completed', name));
+    if (ficha) await ficha(e);
     console.log(`Google Play: promovendo ${name ?? ''} (${maior}) da faixa de teste para produção.`);
   });
   console.log('Google Play: enviado; entra no ar depois da revisão do Google.');

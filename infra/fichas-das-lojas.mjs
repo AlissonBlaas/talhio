@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { apple, appDaApple, EDITAVEIS, numaEdicao, play, versoesDaApple } from './lojas.mjs';
+import { apple, appDaApple, EDITAVEIS, numaEdicao, play, producaoNoPlay, versoesDaApple } from './lojas.mjs';
 
 const PASTA = process.env.FICHAS_PASTA ?? join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'docs/lojas');
 const LINGUA = 'pt-BR';
@@ -174,35 +174,38 @@ async function fichaDaApple() {
 
 // ---------- Google ----------
 
-async function fichaDoPlay() {
+async function preencherNoPlay(e) {
   const ficha = lerFicha();
   const telas = imagens('google-play').slice(0, 8);
-  await numaEdicao(async (e) => {
-    await play(`${e}/details`, 'PATCH', { defaultLanguage: LINGUA, contactEmail: EMAIL, contactWebsite: SITE });
-    await play(`${e}/listings/${LINGUA}`, 'PUT', { language: LINGUA, title: 'Talhio', shortDescription: ficha.curta, fullDescription: ficha.descricao });
-    const trocar = async (tipo, arquivos) => {
-      const existentes = arquivos.filter((a) => existsSync(a));
-      if (!existentes.length) return console.log(`Google Play: sem imagem para ${tipo}; mantive o que estava lá.`);
-      await play(`${e}/listings/${LINGUA}/${tipo}`, 'DELETE');
-      for (const a of existentes) await play(`${e}/listings/${LINGUA}/${tipo}?uploadType=media`, 'POST', readFileSync(a), /png$/i.test(a) ? 'image/png' : 'image/jpeg');
-      console.log(`Google Play: ${existentes.length} em ${tipo}.`);
-    };
-    await trocar('icon', [join(PASTA, 'imagens/google-play/icone.png')]);
-    await trocar('featureGraphic', [join(PASTA, 'imagens/google-play/banner.png')]);
-    await trocar('phoneScreenshots', telas);
-    // Sem isto o Google manda a mudança para revisão ao gravar. Se ele recusar a opção, para aqui e nada muda na loja.
-  }, true, '?changesNotSentForReview=true');
+  await play(`${e}/details`, 'PATCH', { defaultLanguage: LINGUA, contactEmail: EMAIL, contactWebsite: SITE });
+  await play(`${e}/listings/${LINGUA}`, 'PUT', { language: LINGUA, title: 'Talhio', shortDescription: ficha.curta, fullDescription: ficha.descricao });
+  const trocar = async (tipo, arquivos) => {
+    const existentes = arquivos.filter((a) => existsSync(a));
+    if (!existentes.length) return console.log(`Google Play: sem imagem para ${tipo}; mantive o que estava lá.`);
+    await play(`${e}/listings/${LINGUA}/${tipo}`, 'DELETE');
+    for (const a of existentes) await play(`${e}/listings/${LINGUA}/${tipo}?uploadType=media`, 'POST', readFileSync(a), /png$/i.test(a) ? 'image/png' : 'image/jpeg');
+    console.log(`Google Play: ${existentes.length} em ${tipo}.`);
+  };
+  await trocar('icon', [join(PASTA, 'imagens/google-play/icone.png')]);
+  await trocar('featureGraphic', [join(PASTA, 'imagens/google-play/banner.png')]);
+  await trocar('phoneScreenshots', telas);
+}
+
+async function fichaDoPlay() {
+  // Sem a opção o Google manda a mudança para revisão ao gravar. Se ele recusar a opção (app que nunca foi publicado),
+  // para aqui e nada muda na loja: use "estreia-android", que manda a ficha e a versão juntas para a revisão.
+  await numaEdicao(preencherNoPlay, true, '?changesNotSentForReview=true');
   console.log('Google Play: textos e imagens gravados. Os formulários de "Conteúdo do app" são só no Play Console.');
 }
 
-const comandos = { ios: fichaDaApple, android: fichaDoPlay };
+const comandos = { ios: fichaDaApple, android: fichaDoPlay, 'estreia-android': (notas) => producaoNoPlay(notas, preencherNoPlay) };
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const fazer = comandos[process.argv[2]];
   if (!fazer) {
-    console.error('Uso: fichas-das-lojas.mjs ios|android');
+    console.error('Uso: fichas-das-lojas.mjs ios|android|estreia-android <notas>');
     process.exit(1);
   }
-  fazer().catch((e) => {
+  fazer(...process.argv.slice(3)).catch((e) => {
     console.error(`ERRO: ${e.message}`);
     process.exit(1);
   });

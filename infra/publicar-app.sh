@@ -220,7 +220,9 @@ case "$ACAO" in
     FALHOU=""
     for p in ios android; do
       quer "$p" || continue
-      if [[ "$ACAO" == producao ]]; then node "$LOJAS" "producao-$p" "$NOTAS" || FALHOU="$FALHOU $p"
+      # COM_FICHA=1: no Google Play, a ficha e a versão vão juntas (a primeira publicação só aceita assim).
+      if [[ "$ACAO" == producao && "$p" == android && -n "${COM_FICHA:-}" ]]; then node "$RAIZ/infra/fichas-das-lojas.mjs" estreia-android "$NOTAS" || FALHOU="$FALHOU $p"
+      elif [[ "$ACAO" == producao ]]; then node "$LOJAS" "producao-$p" "$NOTAS" || FALHOU="$FALHOU $p"
       elif [[ "$ACAO" == fichas ]]; then node "$RAIZ/infra/fichas-das-lojas.mjs" "$p" || FALHOU="$FALHOU $p"
       else node "$LOJAS" "estado-$p" || FALHOU="$FALHOU $p"; fi
     done

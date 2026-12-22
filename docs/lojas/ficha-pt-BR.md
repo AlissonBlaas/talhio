@@ -79,11 +79,11 @@ Operations Center" (cláusula 6.2 do contrato de API) e fica FORA das palavras-c
 
 ## Notas para os revisores (em inglês; as senhas entram só no console, nunca aqui)
 
-    Talhio is a B2B farm management app. Farms are customers under a direct contract, so there are no in-app purchases and nothing is sold in the app. New sign-ups are activated by our team, so please use the demo accounts.
+    Talhio is a B2B farm management app. Farms are customers under a direct contract, so there are no in-app purchases and nothing is sold in the app. New sign-ups are activated by our team, so please use the demo account.
 
-    Demo account 1 (farm owner, full access, sample data): use it to review the whole app. The sample farm replaces a real machine account, so connecting a real account and WhatsApp is turned off there. Its owner account cannot be deleted because the sample farm depends on it.
+    Demo account (farm owner, full access, sample data): use it to review the whole app. The sample farm replaces a real machine account, so connecting a real account and WhatsApp is turned off there. Its owner account cannot be deleted because the sample farm depends on it.
 
-    Demo account 2 (invited member of the same farm): use it to test account deletion. Início (Home) > menu next to the name > Configurações > Minha conta > Excluir minha conta. It is deleted immediately.
+    Account deletion: an invited member can delete their own account at any time. To test it, signed in as the demo owner: menu next to the farm name on Início (Home) > Configurações > Pessoas da fazenda > invite any e-mail address (no e-mail is sent; a code is shown on screen). Sign out, tap "Tenho um convite" on the sign-in screen, enter the code and create a password. Then: Configurações > Minha conta > Excluir minha conta. It is deleted immediately.
 
     AI: before the first question, the IA tab asks for permission to send the question and the farm data to Anthropic. The permission can be removed in Configurações > Minha conta.
 
