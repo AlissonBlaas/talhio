@@ -129,15 +129,16 @@ async function precoNaApple(app) {
 
 async function revisorNaApple(versao, notas) {
   const { REVISOR_NOME, REVISOR_SOBRENOME, REVISOR_TELEFONE, REVISOR_EMAIL, REVISOR_DEMO_LOGIN, REVISOR_DEMO_SENHA } = process.env;
-  if (!REVISOR_TELEFONE || !REVISOR_DEMO_SENHA) return console.log('App Store: FALTA o contato e o login para os revisores (~/.talhio-lojas/revisor.env).');
+  if (!REVISOR_TELEFONE) return console.log('App Store: FALTA o contato para os revisores (~/.talhio-lojas/revisor.env).');
   const attributes = {
-    contactFirstName: REVISOR_NOME, contactLastName: REVISOR_SOBRENOME, contactPhone: REVISOR_TELEFONE, contactEmail: REVISOR_EMAIL ?? EMAIL,
-    demoAccountName: REVISOR_DEMO_LOGIN, demoAccountPassword: REVISOR_DEMO_SENHA, demoAccountRequired: true, notes: notas,
+    contactFirstName: REVISOR_NOME, contactLastName: REVISOR_SOBRENOME, contactPhone: REVISOR_TELEFONE, contactEmail: REVISOR_EMAIL ?? EMAIL, notes: notas,
+    // Sem a senha aqui, a conta de demonstração é digitada no site da App Store Connect e não é mexida.
+    ...(REVISOR_DEMO_SENHA ? { demoAccountName: REVISOR_DEMO_LOGIN, demoAccountPassword: REVISOR_DEMO_SENHA, demoAccountRequired: true } : {}),
   };
   const atual = (await apple(`appStoreVersions/${versao}/appStoreReviewDetail`).catch((e) => { if (e.status === 404) return null; throw e; }))?.data;
   if (atual) await apple(`appStoreReviewDetails/${atual.id}`, 'PATCH', { type: 'appStoreReviewDetails', id: atual.id, attributes });
   else await apple('appStoreReviewDetails', 'POST', { type: 'appStoreReviewDetails', attributes, relationships: { appStoreVersion: { data: { type: 'appStoreVersions', id: versao } } } });
-  console.log('App Store: contato, login e notas para os revisores.');
+  console.log(`App Store: contato e notas para os revisores${REVISOR_DEMO_SENHA ? ', com o login de demonstração' : '; FALTA a senha de demonstração'}.`);
 }
 
 async function fichaDaApple() {
