@@ -39,3 +39,30 @@ export function consultaPrevia(pergunta: string, hoje: string): ConsultaPrevia |
   }
   return { periodo: 'mes', data: undefined, rotulo: 'o mês atual' };
 }
+
+export type ConsultaAntecipada = { ferramenta: 'consultar_relatorio'; pedido: { periodo: 'mes' | 'dia'; data?: string }; rotulo: string } | { ferramenta: 'consultar_historico_mensal'; pedido: { meses: number }; rotulo: string };
+
+/** "este ano", "no ano", "para o próximo ano" (a resposta sai do ano que está acabando). Ano passado e ano escrito ficam com o modelo. */
+const DO_ANO = /\b(este|esse|neste|nesse|deste|desse|no|do|proximo) ano\b(?!\s+(passado|anterior|retrasado|de 20))|\bano que vem\b/;
+const OUTRO_ANO = /\bano (passado|anterior|retrasado)\b|\b20\d\d\b/;
+/** "o que podemos ajustar", "onde dá para economizar", "como melhorar": pede o mês atual e os meses do ano. */
+const O_QUE_MELHORAR = /\b(o que|que|onde|como|quanto)\b.{0,25}\b(ajustar|melhorar|economizar|reduzir|cortar)\b/;
+/** Melhorar ou ajustar uma coisa do aplicativo é dúvida de uso, não pede número da fazenda. */
+const DO_APLICATIVO = /\b(largura|implementos?|escala|turnos?|contorno|linha|senha|preco|config\w*|aplicativo|app|avisos?|notificac\w*|whatsapp|mapa|planos?)\b/;
+
+/**
+ * Tudo que o servidor busca antes de chamar o modelo: o relatório de `consultaPrevia` e, quando a pergunta é sobre o ano
+ * ou sobre o que melhorar, o histórico mensal (janeiro até agora). Lista vazia = o modelo escolhe. Pura.
+ */
+export function consultasPrevias(pergunta: string, hoje: string): ConsultaAntecipada[] {
+  const um = consultaPrevia(pergunta, hoje);
+  if (um) return [{ ferramenta: 'consultar_relatorio', pedido: { periodo: um.periodo, ...(um.data ? { data: um.data } : {}) }, rotulo: um.rotulo }];
+  const texto = pergunta.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (OUTRO_ANO.test(texto) || DO_APLICATIVO.test(texto)) return [];
+  const doAno = DO_ANO.test(texto);
+  const melhorar = O_QUE_MELHORAR.test(texto);
+  // Sem falar do ano, outro período citado (semana, safra, um dia) é escolha do modelo.
+  if (!doAno && (!melhorar || VARIOS_PERIODOS.test(texto) || /\b(hoje|ontem|dia)\b/.test(texto))) return [];
+  const historico: ConsultaAntecipada = { ferramenta: 'consultar_historico_mensal', pedido: { meses: Number(hoje.slice(5, 7)) }, rotulo: `os meses de ${hoje.slice(0, 4)}` };
+  return melhorar ? [{ ferramenta: 'consultar_relatorio', pedido: { periodo: 'mes' }, rotulo: 'o mês atual' }, historico] : [historico];
+}

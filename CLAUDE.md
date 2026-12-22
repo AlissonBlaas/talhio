@@ -1051,6 +1051,20 @@ Backend (`apps/api/src`)
   importado fica só no Talhio e pode ser editado, "Mais opções" no painel do talhão). Testes passam; NÃO rodado com o
   modelo de verdade: o ganho do cache e o tamanho real dos DADOS da Mangueira só aparecem no log de produção.
 
+- IA: pergunta sobre o ano lenta e que falhava (21/12, o Alisson: "a resposta da IA tá demorada, tive que refazer", na
+  pergunta "O que podemos ajustar além do combustível para o próximo ano"). A causa exata da falha NÃO foi confirmada (o
+  log de produção não foi lido). O que o código permitia e foi corrigido: (1) em `IaAnthropic`, na 8ª rodada de consulta
+  (ou depois de 60 s consultando) o modelo é obrigado a responder (`tool_choice: none` + `RESPONDA_AGORA`); antes, se
+  ainda pedia consulta, a resposta saía vazia e virava erro. (2) Resposta que cai NO MEIO (`caiuNoMeio`: conexão ou
+  fornecedor sobrecarregado) é pedida de novo uma vez; o cliente só repete sozinho antes de ela começar. (3)
+  `LIMITE_DE_SAIDA` 16.000 (o raciocínio conta nele) e teto de 150 s por pedido. (4) `RelatoriosService.montar(...,
+  leve: 'totais')`: só os totais, sem período anterior, cobertura, turnos nem talhões (voltam vazios); é o que
+  `historicoMensal` usa, e mês fechado há 7 dias ou mais fica 10 min guardado (`totaisDoMes`). (5) `consultasPrevias`:
+  pergunta sobre o ano ou "o que ajustar/economizar" já leva o histórico mensal (e o mês atual) na primeira ida ao
+  modelo. (6) O retrato usa os relatórios leves. (7) App: espera até 5 s o canal ao vivo abrir antes de usar a rota
+  normal (o iPhone desiste de um pedido que passa 60 s calado). Ganho em segundos NÃO medido: olhar no log `[Assistente]
+  pergunta respondida em` e `[IA] resposta em`; `[IA] falhou` diz o motivo quando falha.
+
 - Site mais direto (04/12 à noite, o Alisson: "deixar explícito que fazemos a leitura da telemetria e criamos os
   talhões e, com esses dados, geramos hectares, relatórios, escala, podendo enviar ao trator, e entregar pronto no
   WhatsApp, no grupo da empresa"). A frase da abertura do produto virou "Suas máquinas trabalham. O Talhio lê, calcula
