@@ -260,19 +260,26 @@ async function testeNoPlay(arquivo, notas) {
 
 /** `ficha(e)`, se vier, grava a ficha da loja na MESMA edição: no Google Play as duas vão juntas para a revisão. */
 export async function producaoNoPlay(notas, ficha) {
-  await numaEdicao(async (e) => {
+  const enviar = (status) => numaEdicao(async (e) => {
     const todas = await faixas(e);
     const daFaixa = (nome) => todas.find((f) => f.track === nome)?.releases ?? [];
     const prontas = daFaixa(FAIXA_DE_TESTE).filter((r) => r.status === 'completed');
     const maior = Math.max(0, ...codigos(prontas));
     if (!maior) throw new Error('Não há versão liberada na faixa de teste. Rode primeiro o "teste".');
-    if (Math.max(0, ...codigos(daFaixa('production'))) >= maior) throw new Error(`A versão ${maior} da faixa de teste já está em produção.`);
+    const naProducao = daFaixa('production').filter((r) => r.status !== 'draft');
+    if (Math.max(0, ...codigos(naProducao)) >= maior) throw new Error(`A versão ${maior} da faixa de teste já está em produção.`);
     const { versionCodes, name } = prontas.find((r) => codigos([r]).includes(maior));
-    await play(`${e}/tracks/production`, 'PUT', versaoNaFaixa('production', versionCodes, notas, 'completed', name));
+    await play(`${e}/tracks/production`, 'PUT', versaoNaFaixa('production', versionCodes, notas, status, name));
     if (ficha) await ficha(e);
-    console.log(`Google Play: promovendo ${name ?? ''} (${maior}) da faixa de teste para produção.`);
+    return `${name ?? ''} (${maior})`;
   });
-  console.log('Google Play: enviado; entra no ar depois da revisão do Google.');
+  try {
+    console.log(`Google Play: ${await enviar('completed')} enviado para produção; entra no ar depois da revisão do Google.`);
+  } catch (e) {
+    if (!/draft app/i.test(e.message)) throw e;
+    // App que nunca foi publicado: a API só grava rascunho, e o primeiro envio para revisão é pelo Play Console.
+    console.log(`Google Play: ${await enviar('draft')} ficou como RASCUNHO em produção. Falta enviar para revisão no Play Console.`);
+  }
 }
 
 // ---------- Comandos ----------
