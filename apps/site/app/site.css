@@ -1385,13 +1385,19 @@ h1 {
 }
 
 .legal-papel p,
-.legal-papel ul {
+.legal-papel ul,
+.legal-papel ol {
   margin-top: 0.9em;
 }
 
-.legal-papel ul {
+.legal-papel ul,
+.legal-papel ol {
   padding-left: 1.2em;
   list-style: disc;
+}
+
+.legal-papel ol {
+  list-style: decimal;
 }
 
 .legal-papel li + li {
