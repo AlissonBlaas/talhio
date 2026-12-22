@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { IaAnthropic } from './modelo-ia.js';
 
-type Corpo = { tool_choice?: { type: string }; messages: { role: string; content: unknown }[] };
+type Corpo = { thinking?: object; output_config?: object; tool_choice?: { type: string }; messages: { role: string; content: unknown }[] };
 type Resposta = { texto?: string; ferramenta?: boolean; cai?: 'conexao' | 'sobrecarga' };
 
 /** Um fornecedor de mentira que fala o mesmo protocolo em fluxo, para testar o cliente de verdade. */
@@ -70,6 +70,18 @@ describe('IaAnthropic: a pergunta não termina em erro à toa', () => {
     const f = await fornecedor(() => ({ texto: 'Come', cai: 'sobrecarga' }));
     await expect(f.ia.responder('Regras.', CONVERSA, FERRAMENTAS)).rejects.toThrow();
     expect(f.pedidos).toHaveLength(2);
+    await f.fechar();
+  });
+
+  it.each([
+    ['medium', undefined, undefined],
+    ['low', undefined, { effort: 'low' }],
+    ['none', { type: 'disabled' }, undefined],
+  ] as const)('raciocínio %s vai no pedido; o padrão não manda nada', async (raciocinio, thinking, output_config) => {
+    const f = await fornecedor(() => ({ texto: 'Certo.' }));
+    await new IaAnthropic('chave-de-teste', 'modelo-de-teste', raciocinio).responder('Regras.', CONVERSA);
+    expect(f.pedidos[0]!.thinking).toEqual(thinking);
+    expect(f.pedidos[0]!.output_config).toEqual(output_config);
     await f.fechar();
   });
 });

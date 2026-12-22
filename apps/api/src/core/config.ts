@@ -78,6 +78,8 @@ const EnvSchema = z.object({
   /** Chave da API da Anthropic. Sem ela, o assistente responde que não foi ligado. */
   ANTHROPIC_API_KEY: z.string().min(20).optional(),
   ANTHROPIC_MODELO: z.string().min(3).default('claude-haiku-5-5'),
+  /** Quanto o Claude pensa antes de escrever: menos = mais rápido (medium é o padrão do modelo). */
+  ANTHROPIC_RACIOCINIO: z.enum(['none', 'low', 'medium', 'high']).default('medium'),
   /** Quem responde no assistente. "openai" exige OPENAI_API_KEY; para voltar, basta "anthropic". */
   IA_FORNECEDOR: z.enum(['anthropic', 'openai']).default('anthropic'),
   OPENAI_API_KEY: z.string().min(20).optional(),
@@ -250,7 +252,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
     iaFornecedor: d.IA_FORNECEDOR,
     iaChave: (d.IA_FORNECEDOR === 'openai' ? d.OPENAI_API_KEY : d.ANTHROPIC_API_KEY) ?? null,
     iaModelo: d.IA_FORNECEDOR === 'openai' ? d.OPENAI_MODELO : d.ANTHROPIC_MODELO,
-    iaRaciocinio: d.OPENAI_RACIOCINIO,
+    iaRaciocinio: d.IA_FORNECEDOR === 'openai' ? d.OPENAI_RACIOCINIO : d.ANTHROPIC_RACIOCINIO,
     atrasDeProxy: r.data.ATRAS_DE_PROXY === '1',
     logDeere: r.data.LOG_DEERE === '1',
     logDeereDetalhe: r.data.LOG_DEERE_DETALHE === '1',

@@ -23,10 +23,13 @@ Object.assign(process.env, { NODE_ENV: 'test', DEERE_PROVEDOR: 'fake', WHATSAPP_
 // Dólares por milhão de tokens: entrada, cache lido, cache gravado, saída (tabelas dos fornecedores em 22/12/2026).
 // Haiku 5.5 custa 5x mais no pedido que passa de 100 mil tokens; a demonstração não chega lá, uma fazenda grande pode chegar.
 const CANDIDATOS = [
-  { nome: 'claude-haiku-5-5 (atual)', fornecedor: 'anthropic', modelo: 'claude-haiku-5-5', preco: [0.1, 0.01, 0.125, 0.5] },
-  { nome: 'gpt-6-luna, raciocínio low', fornecedor: 'openai', modelo: 'gpt-6-luna', raciocinio: 'low', preco: [0.1, 0.01, 0.125, 0.5] },
+  { nome: 'claude-haiku-5-5, raciocínio medium (atual)', fornecedor: 'anthropic', modelo: 'claude-haiku-5-5', raciocinio: 'medium', preco: [0.1, 0.01, 0.125, 0.5] },
+  { nome: 'claude-haiku-5-5, raciocínio low', fornecedor: 'anthropic', modelo: 'claude-haiku-5-5', raciocinio: 'low', preco: [0.1, 0.01, 0.125, 0.5] },
+  { nome: 'claude-haiku-5-5, raciocínio none', fornecedor: 'anthropic', modelo: 'claude-haiku-5-5', raciocinio: 'none', preco: [0.1, 0.01, 0.125, 0.5] },
+  { nome: 'claude-sonnet-5-6, raciocínio low', fornecedor: 'anthropic', modelo: 'claude-sonnet-5-6', raciocinio: 'low', preco: [2, 0.1, 2.5, 10] },
+  { nome: 'gpt-6-luna, raciocínio medium', fornecedor: 'openai', modelo: 'gpt-6-luna', raciocinio: 'medium', preco: [0.1, 0.01, 0.125, 0.5] },
   { nome: 'gpt-6.1-terra, raciocínio none', fornecedor: 'openai', modelo: 'gpt-6.1-terra', raciocinio: 'none', preco: [1, 0.05, 1.25, 5] },
-  { nome: 'gpt-6.1-terra, raciocínio low', fornecedor: 'openai', modelo: 'gpt-6.1-terra', raciocinio: 'low', preco: [1, 0.05, 1.25, 5] },
+  { nome: 'gpt-6.2-sol, raciocínio low', fornecedor: 'openai', modelo: 'gpt-6.2-sol', raciocinio: 'low', preco: [2, 0.1, 2.5, 10] },
 ].filter((c) => (!opcoes.so || c.nome.includes(opcoes.so)) && (c.fornecedor === 'openai' ? OPENAI_API_KEY : ANTHROPIC_API_KEY));
 
 const PERGUNTAS = [

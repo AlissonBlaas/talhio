@@ -246,6 +246,8 @@ export function blocosDasInstrucoes(instrucoes: string): Anthropic.TextBlockPara
   return partes.map((text, i) => ({ type: 'text' as const, text, cache_control: partes.length > 1 && i === 0 ? { type: 'ephemeral' as const, ttl: '1h' as const } : { type: 'ephemeral' as const } }));
 }
 
+export type RaciocinioDaIa = 'none' | 'low' | 'medium' | 'high';
+
 /** Claude, pela API da Anthropic. A chave fica só no servidor (apps/api/.env). */
 export class IaAnthropic implements ModeloIa {
   private readonly cliente: Anthropic;
@@ -254,6 +256,8 @@ export class IaAnthropic implements ModeloIa {
   constructor(
     chave: string,
     private readonly modelo: string,
+    /** Quanto o modelo pensa antes de escrever. "medium" é o padrão dele; "none" desliga. */
+    private readonly raciocinio: RaciocinioDaIa = 'medium',
   ) {
     // O prazo vale até o modelo COMEÇAR a responder (todo pedido vai em fluxo, ver `pedir`), não para a resposta inteira.
     this.cliente = new Anthropic({ apiKey: chave, timeout: 45_000, maxRetries: 1 });
@@ -299,6 +303,8 @@ export class IaAnthropic implements ModeloIa {
           model: this.modelo,
           // O raciocínio do modelo conta neste limite: com pouco espaço a resposta saía cortada ou vazia.
           max_tokens: LIMITE_DE_SAIDA,
+          // No padrão nada é enviado: um modelo mais antigo em ANTHROPIC_MODELO pode recusar o parâmetro.
+          ...(this.raciocinio === 'none' ? { thinking: { type: 'disabled' as const } } : this.raciocinio === 'medium' ? {} : { output_config: { effort: this.raciocinio } }),
           system,
           messages: mensagens,
           ...(oferecidas.length ? { tools: oferecidas.map((f) => f.definicao), ...(encerrar ? { tool_choice: { type: 'none' as const } } : {}) } : {}),
