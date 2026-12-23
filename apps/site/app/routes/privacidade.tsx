@@ -139,6 +139,10 @@ export default function Privacidade() {
           serviço da Apple ou do Google. Vão o título e o texto do aviso.
         </li>
         <li>
+          <strong>Resend (Estados Unidos):</strong> manda o e-mail de convite quando o dono da fazenda convida uma pessoa.
+          Vão o e-mail da pessoa convidada, o nome de quem convidou, o nome da fazenda e o código do convite.
+        </li>
+        <li>
           <strong>Esri:</strong> as fotos de satélite do mapa são baixadas dos servidores da Esri, que recebem o endereço
           de internet do aparelho e a região do mapa que está sendo vista.
         </li>

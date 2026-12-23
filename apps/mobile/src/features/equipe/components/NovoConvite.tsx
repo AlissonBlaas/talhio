@@ -22,7 +22,7 @@ interface Props {
   aoFechar: () => void;
 }
 
-/** O dono convida uma pessoa: e-mail e acesso. O código aparece uma vez, para ele mandar (WhatsApp, em geral). */
+/** O dono convida uma pessoa: e-mail e acesso. O código vai por e-mail e aparece uma vez aqui, para ele também poder mandar. */
 export function NovoConvite({ convidar, convidando, erro, criado, aoFechar }: Props) {
   const [email, setEmail] = useState('');
   const [papel, setPapel] = useState<PapelNaFazenda>('admin');
@@ -32,15 +32,17 @@ export function NovoConvite({ convidar, convidando, erro, criado, aoFechar }: Pr
   if (criado) {
     return (
       <View style={styles.cartao}>
-        <Text style={styles.titulo}>Convite criado</Text>
+        <Text style={styles.titulo}>{criado.emailEnviado ? 'Convite enviado' : 'Convite criado'}</Text>
         <Text style={styles.texto}>
-          Mande este código para {criado.email}. Ele aparece só agora e vale até {dia(criado.expiraEm)}.
+          {criado.emailEnviado
+            ? `Mandamos o código por e-mail para ${criado.email}. Se não chegar, peça para olhar o spam ou mande você mesmo. Vale até ${dia(criado.expiraEm)}.`
+            : `O e-mail não saiu. Mande este código para ${criado.email}. Ele aparece só agora e vale até ${dia(criado.expiraEm)}.`}
         </Text>
         <Text accessibilityLabel={`Código ${criado.codigo.split('').join(' ')}`} selectable style={styles.codigo}>
           {criado.codigo}
         </Text>
         <Pressable accessibilityRole="button" onPress={() => void Share.share({ message: mensagemDoConvite(criado) })} style={styles.botao}>
-          <Text style={styles.botaoTexto}>Enviar o convite</Text>
+          <Text style={styles.botaoTexto}>{criado.emailEnviado ? 'Mandar também pelo WhatsApp' : 'Mandar o convite'}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -64,7 +66,7 @@ export function NovoConvite({ convidar, convidando, erro, criado, aoFechar }: Pr
   return (
     <View style={styles.cartao}>
       <Text style={styles.titulo}>Convidar uma pessoa</Text>
-      <Text style={styles.texto}>Cada pessoa entra com o próprio e-mail e a própria senha.</Text>
+      <Text style={styles.texto}>A pessoa recebe o convite por e-mail e cria a própria senha.</Text>
       <TextInput
         accessibilityLabel="E-mail da pessoa"
         value={email}
@@ -95,7 +97,7 @@ export function NovoConvite({ convidar, convidando, erro, criado, aoFechar }: Pr
         </Text>
       ) : null}
       <Pressable accessibilityRole="button" accessibilityState={{ busy: convidando }} disabled={convidando} onPress={enviar} style={styles.botao}>
-        {convidando ? <ActivityIndicator color={cores.sobreMilho} /> : <Text style={styles.botaoTexto}>Criar convite</Text>}
+        {convidando ? <ActivityIndicator color={cores.sobreMilho} /> : <Text style={styles.botaoTexto}>Convidar</Text>}
       </Pressable>
     </View>
   );

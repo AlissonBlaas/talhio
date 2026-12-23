@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { EmailModule } from '../email/email.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
@@ -19,6 +20,7 @@ import { UsuariosRepository } from './usuarios.repository.js';
  */
 @Module({
   imports: [
+    EmailModule,
     ThrottlerModule.forRoot({
       // Folgado para o uso normal (o app consulta a cada 30 s) e para várias pessoas na mesma rede da fazenda.
       throttlers: [{ name: 'default', ttl: 60_000, limit: 600 }],

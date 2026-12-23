@@ -38,7 +38,12 @@ export const ConvidarSchema = z.object({
 export type Convidar = z.input<typeof ConvidarSchema>;
 
 /** O código aparece UMA vez, na criação: o servidor guarda só o resumo dele. */
-export const ConviteCriadoSchema = ConvitePendenteSchema.extend({ codigo: z.string(), fazenda: z.string() });
+export const ConviteCriadoSchema = ConvitePendenteSchema.extend({
+  codigo: z.string(),
+  fazenda: z.string(),
+  /** O Talhio mandou o código por e-mail à pessoa. Falso ou ausente (API antiga) = o dono precisa mandar. */
+  emailEnviado: z.boolean().optional(),
+});
 export type ConviteCriado = z.infer<typeof ConviteCriadoSchema>;
 
 export const MudarPapelSchema = z.object({ papel: PapelNaFazendaSchema });

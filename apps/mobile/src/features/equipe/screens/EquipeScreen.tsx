@@ -58,7 +58,7 @@ export function EquipeScreen() {
                   <Text style={styles.detalhe}>
                     {ACESSO[convite.papel].nome} · vale até {dia(convite.expiraEm)}
                   </Text>
-                  <Text style={styles.detalhe}>Perdeu o código? Convide o mesmo e-mail de novo: sai um código novo.</Text>
+                  <Text style={styles.detalhe}>Perdeu o código? Convide o mesmo e-mail de novo: vai outro e-mail, com um código novo.</Text>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Cancelar o convite de ${convite.email}`}

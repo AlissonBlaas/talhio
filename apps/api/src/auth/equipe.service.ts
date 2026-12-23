@@ -1,7 +1,10 @@
 import { randomInt } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { TAMANHO_DO_CODIGO_DE_CONVITE, type ConviteAberto, type ConviteCriado, type Equipe, type PapelNaFazenda, type Sessao } from '@talhio/shared';
+import { DemonstracaoService } from '../demonstracao/demonstracao.service.js';
+import { ENVIADOR_DE_EMAIL, type EnviadorDeEmail } from '../email/enviador-de-email.js';
 import { AuthService } from './auth.service.js';
+import { emailDoConvite } from './convite-email.js';
 import { EquipeRepository } from './equipe.repository.js';
 import { conferirSenha, gerarHash } from './senha.js';
 import { TokenService } from './token.service.js';
@@ -28,6 +31,8 @@ export class EquipeService {
     @Inject(UsuariosRepository) private readonly usuarios: UsuariosRepository,
     @Inject(TokenService) private readonly tokens: TokenService,
     @Inject(AuthService) private readonly auth: AuthService,
+    @Optional() @Inject(ENVIADOR_DE_EMAIL) private readonly email?: EnviadorDeEmail,
+    @Optional() @Inject(DemonstracaoService) private readonly demonstracao?: DemonstracaoService,
   ) {}
 
   async listar(orgId: string, usuarioId: string): Promise<Equipe> {
@@ -43,7 +48,7 @@ export class EquipeService {
   }
 
   async convidar(orgId: string, usuarioId: string, dados: { email: string; papel: PapelNaFazenda }): Promise<ConviteCriado> {
-    await this.exigirDono(orgId, usuarioId);
+    const dono = await this.exigirDono(orgId, usuarioId);
     const existente = await this.usuarios.buscarPorEmail(dados.email);
     if (existente) {
       throw new ConflictException(
@@ -58,7 +63,13 @@ export class EquipeService {
     }
     const codigo = gerarCodigo();
     const convite = await this.equipe.criarConvite(orgId, { ...dados, codigo, expiraEm: new Date(Date.now() + VALIDADE_DO_CONVITE_MS) });
-    return { id: convite.id, email: convite.email, papel: convite.papel, expiraEm: convite.expiraEm.toISOString(), codigo: formatarCodigo(codigo), fazenda: await this.equipe.nomeDaFazenda(orgId) };
+    const fazenda = await this.equipe.nomeDaFazenda(orgId);
+    const mostrado = formatarCodigo(codigo);
+    // O convite já vale: se o e-mail não sair, o dono manda o código que aparece na tela. Da demonstração nada sai.
+    const emailEnviado =
+      !this.demonstracao?.ehDemo(orgId) &&
+      ((await this.email?.enviar(emailDoConvite({ para: convite.email, codigo: mostrado, fazenda, quemConvidou: dono.nome, papel: convite.papel, expiraEm: convite.expiraEm }))) ?? false);
+    return { id: convite.id, email: convite.email, papel: convite.papel, expiraEm: convite.expiraEm.toISOString(), codigo: mostrado, fazenda, emailEnviado };
   }
 
   async cancelarConvite(orgId: string, usuarioId: string, conviteId: string): Promise<void> {

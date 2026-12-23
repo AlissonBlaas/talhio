@@ -9,7 +9,6 @@ import { diaPorExtenso } from "~/shared/lib/formato";
 import { useEquipe } from "../hooks/useEquipe";
 
 const PAPEL: Record<PapelNaFazenda, string> = { admin: "Administrador", leitura: "Só consulta" };
-const codigoComTraco = (codigo: string) => `${codigo.slice(0, 4)}-${codigo.slice(4)}`;
 
 type Janela = { tipo: "convidar" } | { tipo: "remover"; pessoa: PessoaDaEquipe } | { tipo: "passar"; pessoa: PessoaDaEquipe } | null;
 
@@ -104,14 +103,23 @@ export function EquipeScreen() {
         </>
       )}
 
-      <Dialogo aberto={janela?.tipo === "convidar"} titulo={criado ? "Convite criado" : "Convidar pessoa"} aoFechar={fechar}>
+      <Dialogo aberto={janela?.tipo === "convidar"} titulo={criado ? (criado.emailEnviado ? "Convite enviado" : "Convite criado") : "Convidar pessoa"} aoFechar={fechar}>
         {criado ? (
           <>
             <p>
-              Passe este código para <strong>{criado.email}</strong>. No aplicativo, ela toca em "Tenho um convite" na tela de entrar e cria a senha dela.
+              {criado.emailEnviado ? (
+                <>
+                  Mandamos este código por e-mail para <strong>{criado.email}</strong>. Se não chegar, peça para olhar o spam ou passe o código você mesmo.
+                </>
+              ) : (
+                <>
+                  O e-mail não saiu. Passe este código para <strong>{criado.email}</strong>.
+                </>
+              )}{" "}
+              No aplicativo, ela toca em "Tenho um convite" na tela de entrar e cria a senha dela.
             </p>
-            <p className="codigo">{codigoComTraco(criado.codigo)}</p>
-            <p className="nota">O código aparece só agora e vale 7 dias. Se perder, cancele o convite e crie outro.</p>
+            <p className="codigo">{criado.codigo}</p>
+            <p className="nota">O código aparece só agora e vale 7 dias. Se perder, convide o mesmo e-mail de novo: sai outro código.</p>
             <div className="acoes">
               <button type="button" className="botao botao--principal" onClick={fechar}>
                 Pronto
@@ -169,7 +177,7 @@ function FormularioDeConvite({ convidando, erro, aoCancelar, aoConvidar }: { con
           Cancelar
         </button>
         <button type="submit" className="botao botao--principal" disabled={convidando}>
-          {convidando ? "Criando…" : "Criar convite"}
+          {convidando ? "Convidando…" : "Convidar"}
         </button>
       </div>
     </form>

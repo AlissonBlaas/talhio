@@ -4,7 +4,7 @@ import { site } from "../site";
 import { Marca } from "./Icone";
 
 /** Data da versão em vigor da política e dos termos. Mudou o texto, mude a data. */
-export const ATUALIZADO_EM = "22 de dezembro de 2026";
+export const ATUALIZADO_EM = "23 de dezembro de 2026";
 
 /** Quem responde pelo Talhio (empresário individual; ver a memória do projeto). */
 export const RESPONSAVEL = "empresário individual inscrito no CNPJ 34.563.971/0001-61";

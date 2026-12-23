@@ -3,6 +3,8 @@ import { EquipeSchema, SessaoSchema } from '@talhio/shared';
 import { BANCO } from '../banco/banco.module.js';
 import { criarBancoDeTeste } from '../banco/banco-de-teste.js';
 import { CONFIG } from '../core/config.js';
+import { DemonstracaoService } from '../demonstracao/demonstracao.service.js';
+import { ENVIADOR_DE_EMAIL, type Email } from '../email/enviador-de-email.js';
 import { AuthService } from './auth.service.js';
 import { BloqueioService } from './bloqueio.service.js';
 import { EquipeRepository } from './equipe.repository.js';
@@ -16,9 +18,11 @@ const CONFIG_TESTE = { orgId: 'org-demo', jwtSegredo: 'segredo-de-teste-com-mais
 const DONO = 'u-admin';
 const ORG = 'org-demo';
 
-async function montar() {
+async function montar({ aceita = true, demo = false } = {}) {
+  const emails: Email[] = [];
+  const enviador = { enviar: async (email: Email) => (emails.push(email), aceita) };
   const modulo = await Test.createTestingModule({
-    providers: [AuthService, EquipeService, EquipeRepository, TokenService, UsuariosRepository, SessoesRepository, BloqueioService, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: CONFIG, useValue: CONFIG_TESTE }],
+    providers: [AuthService, EquipeService, EquipeRepository, TokenService, UsuariosRepository, SessoesRepository, BloqueioService, { provide: ENVIADOR_DE_EMAIL, useValue: enviador }, { provide: DemonstracaoService, useValue: { ehDemo: () => demo } }, { provide: BANCO, useValue: await criarBancoDeTeste() }, { provide: CONFIG, useValue: CONFIG_TESTE }],
   }).compile();
   await modulo.init();
   const equipe = modulo.get(EquipeService);
@@ -28,10 +32,40 @@ async function montar() {
     const convite = await equipe.convidar(ORG, DONO, { email, papel });
     return equipe.aceitar({ codigo: convite.codigo.replace('-', ''), nome, senha: 'senha-do-convidado' });
   };
-  return { equipe, auth, tokens: modulo.get(TokenService), entrarPorConvite };
+  return { equipe, auth, tokens: modulo.get(TokenService), entrarPorConvite, emails };
 }
 
 describe('EquipeService', () => {
+  it('o convite vai por e-mail à pessoa, com o código; convidar de novo manda outro com o código novo', async () => {
+    const { equipe, emails } = await montar();
+    const primeiro = await equipe.convidar(ORG, DONO, { email: 'agro@teste.com', papel: 'admin' });
+    const segundo = await equipe.convidar(ORG, DONO, { email: 'agro@teste.com', papel: 'leitura' });
+    expect(primeiro.emailEnviado).toBe(true);
+    expect(emails.map((e) => e.para)).toEqual(['agro@teste.com', 'agro@teste.com']);
+    expect(emails[0].assunto).toBe('Dono convidou você para a Fazenda de teste no Talhio');
+    for (const [i, convite] of [primeiro, segundo].entries()) {
+      expect(emails[i].html).toContain(convite.codigo);
+      expect(emails[i].texto).toContain(convite.codigo);
+    }
+  });
+
+  it('e-mail que não sai não desfaz o convite; quem não é dono não manda nada; da demonstração nada sai', async () => {
+    const falhou = await montar({ aceita: false });
+    const convite = await falhou.equipe.convidar(ORG, DONO, { email: 'agro@teste.com', papel: 'admin' });
+    expect(convite.emailEnviado).toBe(false);
+    expect((await falhou.equipe.conviteAberto(convite.codigo.replace('-', ''))).email).toBe('agro@teste.com');
+
+    const { equipe, entrarPorConvite, emails } = await montar();
+    const ana = (await entrarPorConvite('agro@teste.com', 'admin')).usuario.id;
+    emails.length = 0;
+    await expect(equipe.convidar(ORG, ana, { email: 'x@teste.com', papel: 'leitura' })).rejects.toMatchObject({ response: { codigo: 'SO_O_DONO' } });
+    expect(emails).toEqual([]);
+
+    const demo = await montar({ demo: true });
+    expect((await demo.equipe.convidar(ORG, DONO, { email: 'x@teste.com', papel: 'leitura' })).emailEnviado).toBe(false);
+    expect(demo.emails).toEqual([]);
+  });
+
   it('o dono convida, a pessoa cria a própria senha e entra na MESMA fazenda com o login dela', async () => {
     const { equipe, auth, tokens } = await montar();
     const convite = await equipe.convidar(ORG, DONO, { email: 'agro@teste.com', papel: 'admin' });

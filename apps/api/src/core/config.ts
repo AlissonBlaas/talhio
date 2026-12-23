@@ -114,6 +114,11 @@ const EnvSchema = z.object({
   /** Preenche o passado a partir desta data (AAAA-MM-DD) na próxima subida do servidor, em pedaços de 30 dias. Tirar depois. */
   MEDICOES_PREENCHER_DESDE: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD').optional(),
   LOG_PEDIDOS: z.enum(['0', '1']).default('1'),
+  /** Chave do Resend (convites por e-mail). Sem ela nenhum e-mail sai e o dono manda o código do convite por conta própria. */
+  RESEND_API_KEY: z.string().trim().min(10).optional(),
+  /** O domínio precisa estar verificado no Resend. */
+  EMAIL_REMETENTE: z.string().trim().min(3).default('Talhio <convites@talhio.com.br>'),
+  EMAIL_RESPOSTA: z.string().trim().pipe(z.email()).default('suporte@talhio.com.br'),
 });
 
 /** Onde o banco embutido grava em desenvolvimento. Fora do Git. */
@@ -182,6 +187,8 @@ export interface Config {
   whatsappProvedor: 'fake' | 'baileys';
   whatsappCriptoChave: string | null;
   redisUrl: string | null;
+  /** Envio de e-mail pelo Resend; nulo = desligado. */
+  email?: { chave: string; remetente: string; responderPara: string } | null;
   /** true quando login ou segredo vieram dos padrões de desenvolvimento (nunca em produção). */
   credenciaisDeDesenvolvimento: boolean;
 }
@@ -267,6 +274,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
     whatsappProvedor: d.WHATSAPP_PROVEDOR,
     whatsappCriptoChave: d.WHATSAPP_CRIPTO_CHAVE ?? null,
     redisUrl: d.REDIS_URL ?? null,
+    email: d.RESEND_API_KEY ? { chave: d.RESEND_API_KEY, remetente: d.EMAIL_REMETENTE, responderPara: d.EMAIL_RESPOSTA } : null,
     credenciaisDeDesenvolvimento: faltando.length > 0,
   };
 }
