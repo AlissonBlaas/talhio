@@ -777,3 +777,51 @@ export const manejosDaDeere = pgTable(
   },
   (t) => [primaryKey({ columns: [t.orgId, t.operacaoId] }), index('manejos_da_deere_org_dia_idx').on(t.orgId, t.dia)],
 );
+
+/** Talhio Box: cada aparelho e a máquina em que ele está. A chave dele fica só como SHA-256. */
+export const boxes = pgTable(
+  'boxes',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    nome: text('nome').notNull(),
+    /** Nulo = máquina que o Talhio não conhece (outra marca, trator antigo). */
+    maquinaId: text('maquina_id'),
+    chaveHash: text('chave_hash').notNull().unique(),
+    /** Versão do programa que ela disse ter no último envio. */
+    versao: text('versao'),
+    ultimoSinal: timestamp('ultimo_sinal', { withTimezone: true }),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('boxes_org_idx').on(t.orgId)],
+);
+
+/**
+ * As amostras de cada Box (uma a cada 10 s de máquina ligada). A chave é a Box e o instante: a Box reenvia o que não
+ * teve resposta, e a mesma amostra não entra duas vezes. Coluna nula = a máquina não informou.
+ */
+export const leiturasDaBox = pgTable(
+  'leituras_da_box',
+  {
+    boxId: text('box_id').notNull().references(() => boxes.id, { onDelete: 'cascade' }),
+    instante: timestamp('instante', { withTimezone: true }).notNull(),
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    dur: doublePrecision('dur').notNull(),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    kmh: doublePrecision('kmh'),
+    rpm: doublePrecision('rpm'),
+    motorS: doublePrecision('motor_s'),
+    litros: doublePrecision('litros'),
+    cargaPct: doublePrecision('carga_pct'),
+    tempC: doublePrecision('temp_c'),
+    tanquePct: doublePrecision('tanque_pct'),
+    bateriaV: doublePrecision('bateria_v'),
+    engatePct: doublePrecision('engate_pct'),
+    emTrabalho: boolean('em_trabalho'),
+    tdfRpm: doublePrecision('tdf_rpm'),
+    horimetroH: doublePrecision('horimetro_h'),
+    dieselTotalL: doublePrecision('diesel_total_l'),
+  },
+  (t) => [primaryKey({ columns: [t.boxId, t.instante] })],
+);

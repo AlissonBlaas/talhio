@@ -25,3 +25,4 @@ export * from './precisao';
 export * from './registros';
 export * from './implementos';
 export * from './gestao';
+export * from './box';

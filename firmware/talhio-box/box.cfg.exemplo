@@ -1,0 +1,12 @@
+# Copie para a raiz do cartão de memória com o nome box.cfg. A chave é segredo: não vai para o Git.
+chave=COLE_AQUI_A_CHAVE_DA_BOX
+# Endereço do Talhio (na bancada, pode ser outro).
+url=https://api.talhio.com.br/v1/box/leituras
+# APN do chip de dados. Pergunte à operadora.
+apn=
+# novo = lê a tomada de 9 pinos. antigo = lê só o alternador.
+trator=novo
+# Só no trator antigo: pulsos do alternador por volta do motor (ver "Calibrar o alternador" no LEIA-ME).
+pulsos_por_volta=0
+# Primeira ida ao trator: grava a rede inteira por estes minutos ao ligar. Depois, 0.
+escuta_min=30
