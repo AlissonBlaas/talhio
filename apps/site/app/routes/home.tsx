@@ -3,8 +3,9 @@ import { Celular } from "../componentes/Celular";
 import { Navegador } from "../componentes/Navegador";
 import { FundoDoCampo } from "../componentes/FundoDoCampo";
 import { Marca } from "../componentes/Icone";
+import { Lojas } from "../componentes/Lojas";
 import { conversa, escala, integracao, noComputador, noMonitor, paraQuem, perguntas, recursos, registro, relatorio, sobreORelatorio } from "../conteudo";
-import { contato, site } from "../site";
+import { contato, lojas, site } from "../site";
 import type { CSSProperties } from "react";
 import type { Route } from "./+types/home";
 
@@ -32,6 +33,7 @@ export function meta({}: Route.MetaArgs) {
         applicationCategory: "BusinessApplication",
         operatingSystem: "iOS, Android, Web",
         inLanguage: "pt-BR",
+        installUrl: lojas.map((loja) => loja.href),
         ...(site.url ? { url: `${site.url}/` } : {}),
       },
     },
@@ -153,6 +155,7 @@ export default function Home() {
                 <i style={v({ "--i": 2 })} />
               </span>
             </h1>
+            <Lojas />
           </div>
         </section>
 
@@ -391,6 +394,7 @@ export default function Home() {
             <a href="#contato">Contato</a>
             {site.painel ? <a href={site.painel}>Entrar no painel</a> : null}
           </nav>
+          <Lojas />
         </div>
         <div className="largura rodape-legal">
           <p className="rodape-email">

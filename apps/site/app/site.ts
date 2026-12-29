@@ -18,6 +18,12 @@ export const site = {
   email: env.VITE_CONTATO_EMAIL?.trim() || "suporte@talhio.com.br",
 };
 
+/** O aplicativo publicado nas lojas (no ar desde 26/12/2026). */
+export const lojas = [
+  { id: "apple", nome: "App Store", chamada: "Baixar na", href: "https://apps.apple.com/br/app/id6835251450" },
+  { id: "google", nome: "Google Play", chamada: "Baixar no", href: "https://play.google.com/store/apps/details?id=com.talhio.app" },
+] as const;
+
 const MENSAGEM = "Olá! Quero conhecer o Talhio.";
 
 /** Para onde vai o botão de contato: o WhatsApp, se houver; senão, o e-mail. */

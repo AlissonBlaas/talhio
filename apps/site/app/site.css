@@ -333,6 +333,8 @@ a {
 
 /* A marca e a frase, no centro da tela. */
 .heroi-centro {
+  /* Acima do fundo (que é posicionado): sem isto, o que não tem animação fica escondido atrás dele. */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -486,6 +488,53 @@ h1 {
 .menu-visivel .topo .botao:hover {
   border-color: #f0c23c;
   background: #f0c23c;
+}
+
+/* Os botões das lojas: na abertura (sobre o vídeo claro) e no rodapé verde. */
+.lojas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.loja {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 26px 8px 22px;
+  border: 2px solid var(--mata);
+  border-radius: 999px;
+  background: var(--mata);
+  color: #fff;
+  font: 700 1.15rem/1.1 var(--titulo);
+  text-align: left;
+  text-decoration: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.loja:hover {
+  border-color: var(--mata-2);
+  background: var(--mata-2);
+}
+
+.loja small {
+  display: block;
+  margin-bottom: 2px;
+  font: 600 0.8rem/1.1 var(--corpo);
+}
+
+.rodape .lojas {
+  justify-content: flex-start;
+}
+
+.rodape .loja {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.rodape .loja:hover {
+  border-color: #fff;
 }
 
 .botao-grande {
