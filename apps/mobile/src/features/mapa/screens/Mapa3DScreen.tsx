@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
-import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
+import { CabecalhoTela, CURVA_DO_CABECALHO } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { cores, fontes } from '@/shared/theme/tokens';
 
@@ -15,16 +16,19 @@ export function Mapa3DScreen() {
   const router = useRouter();
   return (
     <View style={styles.tela}>
-      <CabecalhoTela
-        voltar
-        titulo="Mapa em 3D"
-        subtitulo={mapa.baixandoPdf ? 'Montando o PDF, leva uns segundos…' : 'Relevo e água dos talhões'}
-        direita={
-          <Pressable accessibilityRole="button" accessibilityLabel="PDF do relevo e da água" accessibilityState={{ busy: mapa.baixandoPdf }} disabled={mapa.baixandoPdf} onPress={mapa.baixarPdf} style={styles.pdf}>
-            {mapa.baixandoPdf ? <ActivityIndicator color={cores.sobreMilho} /> : <Text style={styles.pdfTexto}>PDF</Text>}
-          </Pressable>
-        }
-      />
+      <StatusBar style="light" />
+      <View style={styles.cabecalho}>
+        <CabecalhoTela
+          voltar
+          titulo="Mapa em 3D"
+          subtitulo={mapa.baixandoPdf ? 'Montando o PDF, leva uns segundos…' : 'Relevo e água dos talhões'}
+          direita={
+            <Pressable accessibilityRole="button" accessibilityLabel="PDF do relevo e da água" accessibilityState={{ busy: mapa.baixandoPdf }} disabled={mapa.baixandoPdf} onPress={mapa.baixarPdf} style={styles.pdf}>
+              {mapa.baixandoPdf ? <ActivityIndicator color={cores.sobreMilho} /> : <Text style={styles.pdfTexto}>PDF</Text>}
+            </Pressable>
+          }
+        />
+      </View>
       <View style={styles.mapa}>
         <WebView<object>
           key={mapa.vez}
@@ -73,7 +77,9 @@ const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   pdf: { minWidth: 64, height: 44, paddingHorizontal: 16, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: cores.milho },
   pdfTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.sobreMilho },
-  mapa: { flex: 1 },
+  // O mapa passa por baixo dos cantos arredondados do cabeçalho, que fica na frente.
+  cabecalho: { zIndex: 1 },
+  mapa: { flex: 1, marginTop: -CURVA_DO_CABECALHO },
   pagina: { flex: 1, backgroundColor: '#000000' },
   porCima: { ...StyleSheet.absoluteFill, backgroundColor: cores.fundo },
 });

@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
 import { useAgua, useRelevo, useRelevoEmPdf } from '@/features/talhoes';
+import { CURVA_DO_CABECALHO } from '@/shared/components/CabecalhoTela';
 import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
 import { siglaTalhao } from '@/shared/lib/format';
 
@@ -108,7 +109,8 @@ export function useMapa3D() {
     baixarPdf: () => pdf.baixar(undefined, { onError: (erro) => Alert.alert('Não foi possível gerar o PDF', erro.message) }),
     pagina,
     vez,
-    endereco: ENDERECO,
+    // A página desce os botões dela o que o cabeçalho cobre.
+    endereco: `${ENDERECO}?topo=${CURVA_DO_CABECALHO}`,
     /** Só a página do mapa abre aqui dentro. */
     podeAbrir: (url: string) => url.split(/[?#]/)[0] === ENDERECO || url === 'about:blank',
     carregando: !falhou && !erroDoRelevo && (!pronta || !relevo || mapa.carregando),

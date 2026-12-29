@@ -22,6 +22,9 @@ type Props = {
   consultas?: readonly QueryKey[];
 };
 
+/** Raio dos cantos de baixo do topo: num mapa, o conteúdo sobe isto para aparecer atrás deles. */
+export const CURVA_DO_CABECALHO = 30;
+
 /** Topo verde-lavoura das telas das abas: título, apoio e, embaixo, o que a tela quiser (filtro, seletor). */
 export function CabecalhoTela({ titulo, subtitulo, direita, children, voltar, progresso, consultas }: Props) {
   const { top } = useSafeAreaInsets();
@@ -67,7 +70,7 @@ export function CabecalhoTela({ titulo, subtitulo, direita, children, voltar, pr
 }
 
 const styles = StyleSheet.create({
-  topo: { backgroundColor: cores.mata, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, paddingHorizontal: MARGEM_TELA, paddingBottom: 20, gap: 14 },
+  topo: { backgroundColor: cores.mata, borderBottomLeftRadius: CURVA_DO_CABECALHO, borderBottomRightRadius: CURVA_DO_CABECALHO, paddingHorizontal: MARGEM_TELA, paddingBottom: 20, gap: 14 },
   linha: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   voltar: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(241,242,236,0.35)', alignItems: 'center', justifyContent: 'center' },
   progresso: { flexDirection: 'row', gap: 6 },

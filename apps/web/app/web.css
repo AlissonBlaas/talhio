@@ -2771,6 +2771,14 @@ button.registro__foto--vazia {
 .mapa-no-aplicativo.quadro-3d > .mapa {
   height: 100%;
 }
+/* O mapa passa por baixo do cabeçalho do aplicativo; os botões descem o que ele cobre. */
+.mapa-no-aplicativo > .mapa-botoes {
+  top: calc(14px + var(--topo-coberto, 0px));
+}
+.mapa-no-aplicativo .maplibregl-ctrl-top-right,
+.mapa-no-aplicativo .maplibregl-ctrl-top-left {
+  top: var(--topo-coberto, 0px);
+}
 .mapa-no-aplicativo .legenda-do-relevo {
   bottom: calc(62px + env(safe-area-inset-bottom));
   gap: 8px;

@@ -1,3 +1,6 @@
+import type { CSSProperties } from "react";
+import { useSearchParams } from "react-router";
+
 import { SeloDeStatus } from "~/features/maquinas";
 import { MapaBase } from "~/mapa-motor";
 import { decimal, hectares } from "~/shared/lib/formato";
@@ -14,8 +17,11 @@ import { metros } from "../hooks/useRelevo";
 export function MapaDoAplicativoScreen() {
   const mapa = useMapaDoAplicativo();
   const { talhao, maquina } = mapa;
+  // `?topo=30`: quantos pontos do alto da página ficam debaixo do cabeçalho arredondado do aplicativo (os antigos não mandam).
+  const [busca] = useSearchParams();
+  const topo = Math.min(80, Math.max(0, Number(busca.get("topo")) || 0));
   return (
-    <main className={`mapa-no-aplicativo quadro-3d${talhao || maquina ? " mapa-no-aplicativo--com-ficha" : ""}`}>
+    <main className={`mapa-no-aplicativo quadro-3d${talhao || maquina ? " mapa-no-aplicativo--com-ficha" : ""}`} style={{ "--topo-coberto": `${topo}px` } as CSSProperties}>
       <MapaBase
         talhoes={mapa.talhoesGeo}
         maquinas={mapa.maquinasGeo}
