@@ -16,6 +16,7 @@ import { LinhasModule } from './linhas/linhas.module.js';
 import { MaquinasModule } from './maquinas/maquinas.module.js';
 import { NotificacoesModule } from './notificacoes/notificacoes.module.js';
 import { RegistrosModule } from './registros/registros.module.js';
+import { RelevoModule } from './relevo/relevo.module.js';
 import { PainelModule } from './painel/painel.module.js';
 import { PlanosModule } from './planos/planos.module.js';
 import { RelatoriosModule } from './relatorios/relatorios.module.js';
@@ -25,6 +26,6 @@ import { WhatsappModule } from './whatsapp/whatsapp.module.js';
 
 // O AppModule só importa módulos: nenhum controller ou provider é declarado aqui.
 @Module({
-  imports: [CoreModule, BancoModule, DemonstracaoModule, AuthModule, DeereModule, SaudeModule, MaquinasModule, TalhoesModule, LinhasModule, ImportacoesModule, PainelModule, RelatoriosModule, AjustesModule, EscalaModule, PlanosModule, AssistenteModule, AoVivoModule, WhatsappModule, NotificacoesModule, RegistrosModule, ImplementosModule, GestaoModule, ContaModule],
+  imports: [CoreModule, BancoModule, DemonstracaoModule, AuthModule, DeereModule, SaudeModule, MaquinasModule, TalhoesModule, LinhasModule, ImportacoesModule, PainelModule, RelatoriosModule, AjustesModule, EscalaModule, PlanosModule, AssistenteModule, AoVivoModule, WhatsappModule, NotificacoesModule, RegistrosModule, RelevoModule, ImplementosModule, GestaoModule, ContaModule],
 })
 export class AppModule {}

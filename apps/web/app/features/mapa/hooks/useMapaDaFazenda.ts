@@ -10,6 +10,7 @@ import type { AreaFeitaGeo, Foco, Limites, MaquinasGeo, ParadasGeo, RastrosGeo, 
 import { maquinasApi } from "../api/maquinasApi";
 import { SEM_AREA, areaFeita } from "../areaFeita";
 import { mapaKeys } from "../mapa.keys";
+import { metros, useRelevo } from "./useRelevo";
 
 export const OPERACOES: { valor: OperacaoNoMapa; rotulo: string; cor: string }[] = [
   { valor: "plantio", rotulo: "Plantio", cor: "#F08A3C" },
@@ -95,6 +96,9 @@ export function useMapaDaFazenda() {
     return mapa;
   }, [andamento, filtros.operacoes]);
 
+  const relevo = useRelevo(talhoes);
+  const altitudes = relevo.cores ? relevo.altitudes : null;
+
   const talhoesGeo = useMemo<TalhoesGeo>(
     () => ({
       type: "FeatureCollection",
@@ -114,9 +118,10 @@ export function useMapaDaFazenda() {
         .flatMap((t) => {
           const caixa = limitesDe(t.contorno.coordinates[0] ?? []);
           const feito = feitoPorTalhao.get(t.id);
-          return caixa ? [{ id: t.id, texto: feito ? `${sigla(t.nome)} · ${feito.pct}%` : sigla(t.nome), centro: [(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2] as [number, number] }] : [];
+          const altitude = altitudes?.get(t.id);
+          return caixa ? [{ id: t.id, texto: altitude ? `${sigla(t.nome)} · ${metros(altitude.mediaM)}` : feito && !altitudes ? `${sigla(t.nome)} · ${feito.pct}%` : sigla(t.nome), centro: [(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2] as [number, number] }] : [];
         }),
-    [talhoes, feitoPorTalhao],
+    [talhoes, feitoPorTalhao, altitudes],
   );
   const maquinasGeo = useMemo<MaquinasGeo>(
     () => ({ type: "FeatureCollection", features: maquinas.flatMap((m) => (m.posicao ? [{ type: "Feature" as const, id: m.id, properties: { id: m.id, nome: m.nome, status: m.status, desenho: m.tipo === "trator" && m.operacaoDoImplemento === "plantio" ? "trator-plantadeira" : m.tipo }, geometry: { type: "Point" as const, coordinates: [m.posicao.lng, m.posicao.lat] } }] : [])) }),
@@ -163,6 +168,7 @@ export function useMapaDaFazenda() {
     rotulos,
     limites,
     foco,
+    relevo,
     grupos,
     filtros,
     /** Quantas coisas os filtros estão escondendo (para o botão "Filtros · N"). */
@@ -190,6 +196,7 @@ export function useMapaDaFazenda() {
       ? {
           ...talhaoSelecionado,
           onde: situacao(talhaoSelecionado).texto,
+          altitude: relevo.altitudes?.get(talhaoSelecionado.id) ?? null,
           maquinas: todasAsMaquinas.filter((m) => m.talhaoId === talhaoSelecionado.id),
           /** Quanto de cada operação cobriu o talhão. `medido` falso = só o rastro (falta a largura do implemento): sem porcentagem. */
           feito: (cobertura?.porOperacao ?? []).map((o) => ({ operacao: o.operacao, medido: o.medido, pct: Math.round(o.cobertaPct), ate: o.ate, oculto: !filtros.operacoes.has(o.operacao) })),
@@ -199,6 +206,12 @@ export function useMapaDaFazenda() {
     maquinaSelecionada,
     talhaoSelecionadoId: talhaoSelecionado?.id ?? null,
     maquinaSelecionadaId,
+    /** Leva a câmera a um conjunto de talhões (um potreiro); sendo um só, seleciona ele. */
+    irParaTalhoes: (ids: string[]) => {
+      const caixa = limitesDe(talhoes.filter((t) => ids.includes(t.id)).flatMap((t) => t.contorno.coordinates[0] ?? []));
+      setSelecao(ids.length === 1 ? { tipo: "talhao", id: ids[0]! } : null);
+      if (caixa) setFoco({ limites: caixa });
+    },
     /** Clicar no talhão seleciona e leva a câmera até ele. */
     selecionarTalhao: (id: string | null) => {
       setSelecao(id ? { tipo: "talhao", id } : null);

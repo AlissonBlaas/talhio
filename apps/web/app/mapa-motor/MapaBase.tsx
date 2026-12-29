@@ -15,7 +15,10 @@ import grupo8 from "./imagens/grupo-8.png";
 import grupo9 from "./imagens/grupo-9.png";
 import grupoMais from "./imagens/grupo-mais.png";
 import "maplibre-gl/dist/maplibre-gl.css";
+import type { Poligono, Relevo } from "@talhio/shared";
 import { memo, useEffect, useRef } from "react";
+
+import { prepararRelevo } from "./relevo";
 
 /**
  * O mapa do Talhio na web. É o ÚNICO lugar do app web que conhece a biblioteca de mapas (`scripts/verificar-mapa.mjs`
@@ -113,16 +116,26 @@ type Props = {
   registros?: RegistrosGeo;
   registroSelecionadoId?: string | null;
   aoTocarRegistro?: (id: string) => void;
+  /** Relevo: o terreno em 3D e/ou as cores de altitude. Nulo = mapa plano de sempre. */
+  relevo?: RelevoNoMapa | null;
 };
 
+/** O terreno: os dados do servidor, os contornos onde a cor entra e o que está ligado. */
+export type RelevoNoMapa = { dados: Relevo; contornos: Poligono[]; tresD: boolean; cores: boolean; /** Quantas vezes a altura é aumentada no 3D (1 = tamanho real). */ aumento: number; /** O aumento que faz o relevo desta fazenda aparecer: vale para a sombra. */ aumentoSugerido: number };
+const INCLINACAO = 66;
+const INCLINACAO_MAXIMA = 75;
+/** O horizonte do 3D: a foto se desfaz numa névoa clara, sem borda. */
+const CEU: maplibregl.SkySpecification = { "sky-color": "#A9C4D6", "horizon-color": "#DCE5E2", "fog-color": "#DCE5E2", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.2 };
+
 /** Pintura dos talhões: o selecionado fica neutro, de contorno branco (para a área feita aparecer); os outros, na cor da operação, mais fortes quanto mais feito. */
-function pinturaDosTalhoes(selecionadoId: string | null) {
+function pinturaDosTalhoes(selecionadoId: string | null, comRelevo: boolean) {
   const ativo: maplibregl.ExpressionSpecification = ["==", ["get", "id"], selecionadoId ?? ""];
   const temFeita: maplibregl.ExpressionSpecification = ["has", "feita"];
   return {
     fundoCor: ["case", ativo, CORES.neutro, temFeita, COR_DA_OPERACAO, CORES.contorno] as maplibregl.ExpressionSpecification,
-    fundoOpacidade: ["case", ativo, 0.06, temFeita, ["interpolate", ["linear"], ["coalesce", ["get", "feito"], 0], 0, 0.08, 100, 0.7], 0.06] as maplibregl.ExpressionSpecification,
-    linhaCor: ["case", ativo, CORES.neutro, CORES.contorno] as maplibregl.ExpressionSpecification,
+    // Com as cores do relevo, o que já foi feito sai da frente (uma cor por cima da outra não diria nada).
+    fundoOpacidade: comRelevo ? 0 : ["case", ativo, 0.06, temFeita, ["interpolate", ["linear"], ["coalesce", ["get", "feito"], 0], 0, 0.08, 100, 0.7], 0.06] as unknown as maplibregl.ExpressionSpecification,
+    linhaCor: ["case", ativo, comRelevo ? CORES.selecionado : CORES.neutro, comRelevo ? CORES.neutro : CORES.contorno] as maplibregl.ExpressionSpecification,
     // `interpolate` pelo zoom tem de ser a expressão de fora.
     linhaLargura: ["interpolate", ["linear"], ["zoom"], 11, ["case", ativo, 3, 0.8], 14, ["case", ativo, 4, 2]] as maplibregl.ExpressionSpecification,
   };
@@ -143,23 +156,24 @@ async function abrirGrupo(m: maplibregl.Map, grupo: maplibregl.MapGeoJSONFeature
   if (primeira?.properties?.id) abrir(String(primeira.properties.id));
 }
 
-export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, paradas, areaFeita, rotulos, limites, foco, talhaoSelecionadoId, maquinaSelecionadaId = null, aoTocarTalhao, aoTocarMaquina, registros, registroSelecionadoId = null, aoTocarRegistro }: Props) {
+export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, paradas, areaFeita, rotulos, limites, foco, talhaoSelecionadoId, maquinaSelecionadaId = null, aoTocarTalhao, aoTocarMaquina, registros, registroSelecionadoId = null, aoTocarRegistro, relevo = null }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const mapa = useRef<maplibregl.Map | null>(null);
   const pronto = useRef(false);
   // Os manipuladores podem ser recriados à vontade: o mapa sempre chama o mais novo.
   const tocar = useRef({ aoTocarTalhao, aoTocarMaquina, aoTocarRegistro });
   tocar.current = { aoTocarTalhao, aoTocarMaquina, aoTocarRegistro };
-  const dados = useRef({ talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId });
-  dados.current = { talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId };
+  const comRelevo = relevo?.cores === true;
+  const dados = useRef({ talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId, comRelevo });
+  dados.current = { talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId, comRelevo };
 
   useEffect(() => {
     if (!caixa.current) return;
-    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO_SATELITE, center: [-52.3, -31.7], zoom: 9, maxZoom: 21, maxPitch: 0, pitchWithRotate: false, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: caixa.current, style: ESTILO_SATELITE, center: [-52.3, -31.7], zoom: 9, maxZoom: 21, maxPitch: 0, attributionControl: { compact: true } });
     mapa.current = m;
     // Girar: botão direito (ou Ctrl) + arrastar, dois dedos no toque, ou arrastar a bússola; um clique nela volta o norte
-    // para cima. O mapa não inclina (não há relevo para ver).
-    m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "top-right");
+    // para cima. Só inclina no 3D (fora dele o limite de inclinação é zero).
+    m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
     m.on("load", () => {
       const d = dados.current;
       // Os desenhos das máquinas (o mapa redesenha quando cada um chega); se um não carregar, a máquina fica só com o pontinho do estado.
@@ -176,7 +190,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.addSource("paradas", { type: "geojson", data: d.paradas ?? VAZIO });
       m.addSource("maquinas", { type: "geojson", data: d.maquinas, cluster: true, clusterRadius: RAIO_DO_GRUPO, clusterMaxZoom: ZOOM_MAXIMO_DO_GRUPO, clusterProperties: SOMAS_DO_GRUPO });
       m.addSource("registros", { type: "geojson", data: d.registros ?? VAZIO });
-      const p = pinturaDosTalhoes(d.talhaoSelecionadoId);
+      const p = pinturaDosTalhoes(d.talhaoSelecionadoId, d.comRelevo);
       m.addLayer({ id: "talhoes-fundo", type: "fill", source: "talhoes", paint: { "fill-color": p.fundoCor, "fill-opacity": p.fundoOpacidade } });
       // Sem contorno em cada retângulo: senão a área vira uma grade.
       m.addLayer({ id: "area-feita", type: "fill", source: "area-feita", paint: { "fill-color": COR_DA_AREA, "fill-opacity": ["case", ["boolean", ["get", "rastro"], false], 0.28, 0.65], "fill-antialias": false } });
@@ -323,12 +337,75 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
   useEffect(() => {
     const m = mapa.current;
     if (!m || !pronto.current) return;
-    const p = pinturaDosTalhoes(talhaoSelecionadoId);
+    const p = pinturaDosTalhoes(talhaoSelecionadoId, comRelevo);
     m.setPaintProperty("talhoes-fundo", "fill-color", p.fundoCor);
     m.setPaintProperty("talhoes-fundo", "fill-opacity", p.fundoOpacidade);
     m.setPaintProperty("talhoes-contorno", "line-color", p.linhaCor);
     m.setPaintProperty("talhoes-contorno", "line-width", p.linhaLargura);
-  }, [talhaoSelecionadoId]);
+    m.setLayoutProperty("area-feita", "visibility", comRelevo ? "none" : "visible");
+  }, [talhaoSelecionadoId, comRelevo]);
+
+  // Relevo. As fontes nascem quando ele é ligado e saem quando é desligado; os efeitos seguintes só ligam e desligam
+  // o terreno e as cores. `quandoPronto` cobre o relevo ligado antes de o mapa abrir.
+  const quandoPronto = (fazer: (m: maplibregl.Map) => void) => {
+    const m = mapa.current;
+    if (!m) return;
+    if (pronto.current) return fazer(m);
+    const depois = () => fazer(m);
+    m.once("load", depois);
+    return () => void m.off("load", depois);
+  };
+  const dadosDoRelevo = relevo?.dados;
+  const contornosDoRelevo = relevo?.contornos;
+  const aumentoSugerido = relevo?.aumentoSugerido ?? 1;
+  const tresD = relevo?.tresD === true;
+  const aumento = relevo?.aumento ?? 1;
+  const ligarTerreno = useRef((_: maplibregl.Map) => {});
+  ligarTerreno.current = (m) => {
+    m.setTerrain(tresD && m.getSource("relevo-terreno") ? { source: "relevo-terreno", exaggeration: aumento } : null);
+    if (m.getLayer("relevo-cor")) m.setLayoutProperty("relevo-cor", "visibility", comRelevo ? "visible" : "none");
+  };
+  useEffect(() => {
+    if (!dadosDoRelevo || !contornosDoRelevo) return;
+    const preparado = prepararRelevo(dadosDoRelevo, contornosDoRelevo, aumentoSugerido);
+    const cancelar = quandoPronto((m) => {
+      m.addSource("relevo-terreno", preparado.terreno);
+      m.addSource("relevo-sombra", preparado.sombra);
+      m.addSource("relevo-cor", preparado.cor);
+      m.addLayer({ id: "relevo-cor", type: "raster", source: "relevo-cor", paint: { "raster-opacity": 0.92, "raster-fade-duration": 0 } }, "talhoes-fundo");
+      m.addLayer({ id: "relevo-sombra", type: "hillshade", source: "relevo-sombra", paint: { "hillshade-exaggeration": 0.5, "hillshade-shadow-color": "#0C1410", "hillshade-highlight-color": "#FFFFFF", "hillshade-accent-color": "#0C1410" } }, "talhoes-fundo");
+      ligarTerreno.current(m);
+    });
+    return () => {
+      cancelar?.();
+      const m = mapa.current;
+      if (m && pronto.current) {
+        m.setTerrain(null);
+        for (const camada of ["relevo-cor", "relevo-sombra"]) if (m.getLayer(camada)) m.removeLayer(camada);
+        for (const fonte of ["relevo-terreno", "relevo-sombra", "relevo-cor"]) if (m.getSource(fonte)) m.removeSource(fonte);
+      }
+      preparado.soltar();
+    };
+  }, [dadosDoRelevo, contornosDoRelevo, aumentoSugerido]);
+  useEffect(() => quandoPronto((m) => ligarTerreno.current(m)), [tresD, comRelevo, aumento]);
+  // Entrar no 3D inclina a câmera; sair endireita e só então trava a inclinação.
+  const estavaEm3D = useRef(false);
+  useEffect(() => {
+    if (tresD === estavaEm3D.current) return;
+    estavaEm3D.current = tresD;
+    return quandoPronto((m) => {
+      if (tresD) {
+        m.setMaxPitch(INCLINACAO_MAXIMA);
+        m.setSky(CEU);
+        m.easeTo({ pitch: INCLINACAO, duration: 900 });
+      } else {
+        m.once("moveend", () => {
+          if (!estavaEm3D.current) m.setMaxPitch(0);
+        });
+        m.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+      }
+    });
+  }, [tresD]);
   useEffect(() => {
     const m = mapa.current;
     if (!m || !pronto.current) return;

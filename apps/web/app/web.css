@@ -2617,3 +2617,118 @@ button.registro__foto--vazia {
   background: #ff5a4f;
   box-shadow: 0 0 0 2px #fff inset;
 }
+
+/* Mapa em 3D e relevo: os botões e a legenda por cima do mapa. */
+.quadro-3d {
+  position: relative;
+  min-height: 320px;
+  min-width: 0;
+}
+.quadro-3d > .mapa {
+  height: 100%;
+}
+.mapa-botoes {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 2;
+  display: flex;
+  gap: 10px;
+}
+.mapa-botoes__par,
+.mapa-botoes__um {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--papel);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.5);
+}
+.mapa-botoes__par button,
+.mapa-botoes__um {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tinta);
+  font: 600 0.92rem var(--titulo);
+  cursor: pointer;
+  align-items: center;
+}
+.mapa-botoes__um {
+  min-height: 44px;
+  padding: 0 18px;
+  background: var(--papel);
+}
+.mapa-botoes__par button[aria-pressed="true"],
+.mapa-botoes__um[aria-pressed="true"] {
+  background: var(--mata);
+  color: #fff;
+}
+.legenda-do-relevo {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 2;
+  width: min(300px, calc(100% - 28px));
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 14px 16px;
+  border-radius: var(--raio);
+  background: var(--papel);
+  box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+  font-size: 0.92rem;
+}
+.legenda-do-relevo > div {
+  width: 100%;
+}
+.legenda-do-relevo p {
+  margin: 0;
+}
+.legenda-do-relevo__barra {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+}
+.legenda-do-relevo__pontas,
+.legenda-do-relevo__linha {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-weight: 700;
+}
+.legenda-do-relevo .mapa-botoes__par {
+  background: var(--neutro-fundo);
+  box-shadow: none;
+}
+.legenda-do-relevo .mapa-botoes__par button {
+  min-height: 34px;
+  padding: 0 14px;
+}
+.lista-do-relevo {
+  max-height: 300px;
+  overflow-y: auto;
+}
+.lista-do-relevo button {
+  justify-content: space-between;
+}
+.lista-do-relevo strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 860px) {
+  .quadro-3d > .mapa {
+    height: 70vh;
+  }
+}
+.legenda-do-relevo__sobre summary {
+  cursor: pointer;
+  color: var(--tinta-suave);
+  font-weight: 600;
+}
+.legenda-do-relevo__sobre .nota {
+  margin-top: 6px;
+}

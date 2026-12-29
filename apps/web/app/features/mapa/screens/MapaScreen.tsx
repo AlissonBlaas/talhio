@@ -5,10 +5,13 @@ import { SeloDeStatus, oQueFazAgora } from "~/features/maquinas";
 import { CartaoDoRegistro } from "~/features/registros";
 import { MapaBase } from "~/mapa-motor";
 import { Carregando, ErroComTentarDeNovo } from "~/shared/components/EstadoTela";
-import { diaPorExtenso, hectares, quantos } from "~/shared/lib/formato";
+import { decimal, diaPorExtenso, hectares, quantos } from "~/shared/lib/formato";
 import { useSouAdmin } from "~/shared/lib/sessao";
 import { horasMinutos } from "~/shared/lib/tempo";
 
+import { ControlesDoRelevo } from "../components/ControlesDoRelevo";
+import { RelevoDosPotreiros } from "../components/RelevoDosPotreiros";
+import { metros } from "../hooks/useRelevo";
 import { OPERACOES, useMapaDaFazenda } from "../hooks/useMapaDaFazenda";
 
 const ESTADO: Record<StatusMaquina, string> = { trabalhando: "Trabalhando", parada: "Parada", "sem-sinal": "Sem sinal" };
@@ -47,6 +50,16 @@ export function MapaScreen() {
             <dl className="dados">
               <dt>Área</dt>
               <dd>{hectares(talhao.areaHa)}</dd>
+              {talhao.altitude ? (
+                <>
+                  <dt>Altitude média</dt>
+                  <dd>{metros(talhao.altitude.mediaM)}</dd>
+                  <dt>Do baixo ao alto</dt>
+                  <dd>
+                    {decimal(talhao.altitude.minM)} a {metros(talhao.altitude.maxM)}
+                  </dd>
+                </>
+              ) : null}
               <dt>Grupo</dt>
               <dd>{talhao.grupo ?? "—"}</dd>
               <dt>Onde está</dt>
@@ -140,6 +153,8 @@ export function MapaScreen() {
 
         {!talhao && !maquina && !registro ? <p className="apoio">Clique num talhão para ver o que já foi feito nele, numa máquina para ir até ela, ou num ponto vermelho para ler o registro de campo.</p> : null}
 
+        {mapa.relevo.cores ? <RelevoDosPotreiros potreiros={mapa.relevo.ordem} aoEscolher={mapa.irParaTalhoes} /> : null}
+
         <details className="filtros-do-mapa">
           <summary>Filtros{mapa.escondido > 0 ? ` · ${mapa.escondido}` : ""}</summary>
           <fieldset className="grupo-de-opcoes">
@@ -221,23 +236,27 @@ export function MapaScreen() {
           </ul>
         )}
       </aside>
-      <MapaBase
-        talhoes={mapa.talhoesGeo}
-        maquinas={mapa.maquinasGeo}
-        rastros={mapa.rastrosGeo}
-        paradas={mapa.paradasGeo}
-        areaFeita={mapa.areaFeitaGeo}
-        rotulos={mapa.rotulos}
-        limites={mapa.limites}
-        foco={mapa.foco}
-        talhaoSelecionadoId={mapa.talhaoSelecionadoId}
-        maquinaSelecionadaId={mapa.maquinaSelecionadaId}
-        aoTocarTalhao={mapa.selecionarTalhao}
-        aoTocarMaquina={mapa.selecionarMaquina}
-        registros={mapa.registrosGeo}
-        registroSelecionadoId={mapa.registroSelecionadoId}
-        aoTocarRegistro={mapa.selecionarRegistro}
-      />
+      <div className="quadro-3d">
+        <MapaBase
+          talhoes={mapa.talhoesGeo}
+          maquinas={mapa.maquinasGeo}
+          rastros={mapa.rastrosGeo}
+          paradas={mapa.paradasGeo}
+          areaFeita={mapa.areaFeitaGeo}
+          rotulos={mapa.rotulos}
+          limites={mapa.limites}
+          foco={mapa.foco}
+          talhaoSelecionadoId={mapa.talhaoSelecionadoId}
+          maquinaSelecionadaId={mapa.maquinaSelecionadaId}
+          aoTocarTalhao={mapa.selecionarTalhao}
+          aoTocarMaquina={mapa.selecionarMaquina}
+          registros={mapa.registrosGeo}
+          registroSelecionadoId={mapa.registroSelecionadoId}
+          aoTocarRegistro={mapa.selecionarRegistro}
+          relevo={mapa.relevo.noMapa}
+        />
+        <ControlesDoRelevo relevo={mapa.relevo} />
+      </div>
     </section>
   );
 }
