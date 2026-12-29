@@ -362,7 +362,14 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
   const aumento = relevo?.aumento ?? 1;
   const ligarTerreno = useRef((_: maplibregl.Map) => {});
   ligarTerreno.current = (m) => {
-    m.setTerrain(tresD && m.getSource("relevo-terreno") ? { source: "relevo-terreno", exaggeration: aumento } : null);
+    const terreno = tresD && m.getSource("relevo-terreno") ? { source: "relevo-terreno", exaggeration: aumento } : null;
+    const atual = m.getTerrain();
+    // Só troca o terreno quando ele muda. O mapa mede de novo o que está atrás de um morro só quando a câmera anda: sem o
+    // empurrãozinho (imperceptível), as máquinas ficavam escondidas até alguém mexer no mapa.
+    if (terreno?.exaggeration !== atual?.exaggeration || !terreno !== !atual) {
+      m.setTerrain(terreno);
+      if (terreno) m.once("idle", () => mapa.current === m && !m.isMoving() && m.jumpTo({ bearing: m.getBearing() + 0.001 }));
+    }
     if (m.getLayer("relevo-cor")) m.setLayoutProperty("relevo-cor", "visibility", comRelevo ? "visible" : "none");
   };
   useEffect(() => {
@@ -448,7 +455,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       elemento.className = "rotulo-do-talhao";
       elemento.textContent = rotulo.texto;
       elemento.hidden = true;
-      return { id: rotulo.id, elemento, centro: rotulo.centro, marca: new maplibregl.Marker({ element: elemento }).setLngLat(rotulo.centro).addTo(m) };
+      return { id: rotulo.id, elemento, centro: rotulo.centro, marca: new maplibregl.Marker({ element: elemento, opacityWhenCovered: "1" }).setLngLat(rotulo.centro).addTo(m) };
     });
     nomes.current = marcas;
     const arrumar = () => arrumarNomes.current();
@@ -466,12 +473,13 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
     arrumarNomes.current();
   }, [talhaoSelecionadoId]);
 
-  // A câmera só anda quando a área a enquadrar muda de verdade.
+  // A câmera só anda quando a área a enquadrar muda de verdade. Aberto já no 3D, este movimento leva a inclinação junto
+  // (ele cancela o que inclina a câmera).
   const chave = limites ? limites.join(",") : null;
   useEffect(() => {
     const m = mapa.current;
     if (!m || !limites) return;
-    const enquadrar = () => m.fitBounds([limites[0], limites[1], limites[2], limites[3]], { padding: 60, duration: pronto.current ? 600 : 0, maxZoom: 16 });
+    const enquadrar = () => m.fitBounds([limites[0], limites[1], limites[2], limites[3]], { padding: Math.min(60, m.getContainer().clientWidth * 0.06), duration: pronto.current ? 600 : 0, maxZoom: 16, ...(estavaEm3D.current ? { pitch: INCLINACAO } : {}) });
     if (pronto.current) enquadrar();
     else m.once("load", enquadrar);
     // `limites` entra pela chave: o mesmo retângulo num objeto novo não move a câmera.

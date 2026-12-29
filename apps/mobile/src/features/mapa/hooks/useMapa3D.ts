@@ -1,0 +1,108 @@
+import { AvisoDoMapa3DSchema, CAMINHO_DO_MAPA_3D, type DadosDoMapa3D } from '@talhio/shared';
+import { File, Paths } from 'expo-file-system';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Share } from 'react-native';
+import type { WebView, WebViewMessageEvent } from 'react-native-webview';
+
+import { useRelevo } from '@/features/talhoes';
+import { siglaTalhao } from '@/shared/lib/format';
+
+import { nomeCurtoDoTalhao } from '../rotulos';
+import { useMapaDaFazenda } from './useMapaDaFazenda';
+
+const PAINEL = process.env.EXPO_PUBLIC_URL_DO_PAINEL ?? 'https://app.talhio.com.br';
+const ENDERECO = `${PAINEL}${CAMINHO_DO_MAPA_3D}`;
+/** A página que não abriu neste tempo não vai abrir: sinal fraco ou painel fora do ar. */
+const PRAZO_PARA_ABRIR_MS = 25_000;
+
+/** Grava a imagem no cache e abre o compartilhar do aparelho. */
+async function compartilhar(base64: string) {
+  const arquivo = new File(Paths.cache, 'relevo-dos-talhoes.png');
+  if (arquivo.exists) arquivo.delete();
+  arquivo.create();
+  await arquivo.write(base64, { encoding: 'base64' });
+  const { isAvailableAsync, shareAsync } = await import('expo-sharing');
+  if (await isAvailableAsync()) await shareAsync(arquivo.uri, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Relevo dos talhões' });
+  else await Share.share({ url: arquivo.uri });
+}
+
+/**
+ * O mapa em 3D: uma página do painel web desenha o terreno (a biblioteca de mapas do celular não sabe), e daqui saem
+ * os dados. A página não recebe login nem token, só o que vai desenhado: talhões, máquinas e relevo.
+ */
+export function useMapa3D() {
+  const mapa = useMapaDaFazenda();
+  const { relevo, erro: erroDoRelevo, atualizar: relerRelevo } = useRelevo();
+  const pagina = useRef<WebView<object>>(null);
+  /** Quantas vezes a página avisou que abriu: cada aviso (ela pode se recarregar sozinha) recebe tudo de novo. */
+  const [aberturas, setAberturas] = useState(0);
+  const pronta = aberturas > 0;
+  const [falhou, setFalhou] = useState(false);
+  /** Muda para montar a página de novo (tentar de novo, ou o sistema matou o processo dela). */
+  const [vez, setVez] = useState(0);
+
+  const { talhoes, talhoesGeo, maquinas, maquinasGeo } = mapa;
+  const dosTalhoes = useMemo<DadosDoMapa3D['talhoes']>(() => {
+    const feito = new Map(talhoesGeo.features.map((f) => [f.properties.id, f.properties]));
+    return talhoes.map((t) => ({ id: t.id, nome: t.nome, curto: siglaTalhao(nomeCurtoDoTalhao(t.nome, t.grupo)), grupo: t.grupo, areaHa: t.areaHa, contorno: t.contorno, feita: feito.get(t.id)?.feita, feito: feito.get(t.id)?.feito }));
+  }, [talhoes, talhoesGeo]);
+  const dasMaquinas = useMemo<DadosDoMapa3D['maquinas']>(() => {
+    const nomes = new Map(maquinas.map((m) => [m.id, m.nome]));
+    return maquinasGeo.features.map((f) => ({ id: f.properties.id, nome: nomes.get(f.properties.id) ?? 'Máquina', status: f.properties.status, desenho: f.properties.desenho, lng: f.geometry.coordinates[0]!, lat: f.geometry.coordinates[1]! }));
+  }, [maquinas, maquinasGeo]);
+
+  // Cada parte vai quando muda: a posição nova de um trator não leva os contornos nem o terreno junto.
+  const entregar = (dados: DadosDoMapa3D) => pagina.current?.injectJavaScript(`window.receberDoApp && window.receberDoApp(${JSON.stringify(dados)}); true;`);
+  useEffect(() => {
+    if (aberturas && !mapa.carregando) entregar({ talhoes: dosTalhoes });
+  }, [aberturas, mapa.carregando, dosTalhoes]);
+  useEffect(() => {
+    if (aberturas) entregar({ maquinas: dasMaquinas });
+  }, [aberturas, dasMaquinas]);
+  useEffect(() => {
+    if (aberturas && relevo) entregar({ relevo });
+  }, [aberturas, relevo]);
+
+  useEffect(() => {
+    if (pronta || falhou) return;
+    const relogio = setTimeout(() => setFalhou(true), PRAZO_PARA_ABRIR_MS);
+    return () => clearTimeout(relogio);
+  }, [pronta, falhou, vez]);
+
+  const abrirDeNovo = () => {
+    setAberturas(0);
+    setFalhou(false);
+    setVez((v) => v + 1);
+  };
+
+  return {
+    pagina,
+    vez,
+    endereco: ENDERECO,
+    /** Só a página do mapa abre aqui dentro. */
+    podeAbrir: (url: string) => url.split(/[?#]/)[0] === ENDERECO || url === 'about:blank',
+    carregando: !falhou && !erroDoRelevo && (!pronta || !relevo || mapa.carregando),
+    erro: falhou ? 'Não foi possível abrir o mapa em 3D. Confira a internet.' : (erroDoRelevo?.message ?? mapa.erro?.message ?? null),
+    tentarDeNovo: () => {
+      if (erroDoRelevo) relerRelevo();
+      if (mapa.erro) mapa.atualizar();
+      if (falhou) abrirDeNovo();
+    },
+    aoFalhar: () => setFalhou(true),
+    abrirDeNovo,
+    aoReceber: (evento: WebViewMessageEvent) => {
+      let bruto: unknown = null;
+      try {
+        bruto = JSON.parse(evento.nativeEvent.data);
+      } catch {
+        return;
+      }
+      const aviso = AvisoDoMapa3DSchema.safeParse(bruto);
+      if (!aviso.success) return;
+      if (aviso.data.tipo === 'pronto') {
+        setFalhou(false);
+        setAberturas((n) => n + 1);
+      } else compartilhar(aviso.data.base64).catch(() => Alert.alert('Não foi possível compartilhar', 'Tente de novo.'));
+    },
+  };
+}

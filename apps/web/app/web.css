@@ -2732,3 +2732,47 @@ button.registro__foto--vazia {
 .legenda-do-relevo__sobre .nota {
   margin-top: 6px;
 }
+
+/* O mapa 3D dentro do aplicativo do celular: a tela inteira, com a legenda baixa para o mapa aparecer. */
+.mapa-no-aplicativo {
+  height: 100dvh;
+  overflow: hidden;
+  background: #22301f;
+}
+.mapa-no-aplicativo.quadro-3d > .mapa {
+  height: 100%;
+}
+.mapa-no-aplicativo .legenda-do-relevo {
+  bottom: calc(62px + env(safe-area-inset-bottom));
+  gap: 8px;
+  padding: 12px 14px;
+}
+.mapa-no-aplicativo .legenda-do-relevo .mapa-botoes__par button {
+  min-height: 40px;
+}
+/* Com a ficha do talhão ou da máquina aberta, a legenda sai da frente. */
+.mapa-no-aplicativo--com-ficha .legenda-do-relevo {
+  display: none;
+}
+.ficha-no-aplicativo {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: calc(62px + env(safe-area-inset-bottom));
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--raio);
+  background: var(--papel);
+  box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+}
+.ficha-no-aplicativo h2,
+.ficha-no-aplicativo p {
+  margin: 0;
+}
+.ficha-no-aplicativo .elo {
+  min-height: 44px;
+}

@@ -75,7 +75,7 @@ export function MapaScreen() {
     // O que sobra do mapa entre as contagens do topo e o painel de baixo (mais alto quando há algo selecionado).
     { esquerda: 0, topo: top + 160, direita: largura, baixo: altura - (mapa.selecao?.tipo === 'maquina' ? 300 : mapa.selecao ? 340 : 140) },
     // Botões de zoom e "Novo plano", no canto direito.
-    { esquerda: largura - 135, topo: top + 105, direita: largura, baixo: top + 280 },
+    { esquerda: largura - 135, topo: top + 105, direita: largura, baixo: top + 340 },
   );
   // Com muitos talhões, só os nomes que cabem na tela sem se cobrir; a conta é refeita quando a câmera para.
   const nomes = useRotulosQueCabem(controle, mapa.rotulos, mapa.talhaoSelecionadoId, mapa.rotulosDeGrupo);
@@ -191,6 +191,9 @@ export function MapaScreen() {
         <BotoesDeZoom controle={controle} />
         <BotaoDeRumo controle={controle} />
         <BotaoOndeEstou controle={controle} onde={onde} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Ver a fazenda em 3D, com o relevo" onPress={() => router.navigate('/mapa-3d')} style={styles.tresD}>
+          <Text style={styles.tresDTexto}>3D</Text>
+        </Pressable>
         {/* Com um cartão ou um painel aberto, os atalhos saem da frente (o painel já tem "Planejar e enviar"). */}
         {admin && !registroAberto && !mapa.selecao ? (
           <Pressable accessibilityRole="button" onPress={() => router.navigate('/novo-plano')} style={styles.novoTalhao}>
@@ -242,6 +245,8 @@ const styles = StyleSheet.create({
   tituloPill: { height: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: cores.controleMapa },
   titulo: { fontFamily: fontes.semi, fontSize: 14, color: cores.sobreEscuro },
   lateral: { position: 'absolute', right: 16, alignItems: 'flex-end', gap: 14 },
+  tresD: { width: 44, height: 44, borderRadius: 14, backgroundColor: cores.controleMapa, alignItems: 'center', justifyContent: 'center' },
+  tresDTexto: { fontFamily: fontes.rotulo, fontSize: 15, color: cores.sobreEscuro },
   novoTalhao: {
     height: 44,
     paddingHorizontal: 14,

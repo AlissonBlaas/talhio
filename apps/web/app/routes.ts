@@ -6,6 +6,8 @@ export default [
   // Tela cheia, fora da casca: a volta do login da John Deere e a importação que vem depois.
   route("conexao-deere", "routes/conexao-deere.tsx"),
   route("importando", "routes/importando.tsx"),
+  // Mostrada DENTRO do aplicativo do celular: sem login e sem API (os dados vêm do aplicativo).
+  route("mapa-3d-do-aplicativo", "routes/mapa-do-aplicativo.tsx"),
   layout("routes/painel.tsx", [
     index("routes/inicio.tsx"),
     route("maquinas", "routes/maquinas.tsx"),

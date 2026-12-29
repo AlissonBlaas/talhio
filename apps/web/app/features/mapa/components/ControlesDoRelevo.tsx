@@ -5,7 +5,7 @@ import type { RelevoDaTela } from "../hooks/useRelevo";
 const DEGRADE = `linear-gradient(90deg, ${CORES_DO_RELEVO.map((c) => `rgb(${c.join(",")})`).join(", ")})`;
 
 /** Por cima do mapa: 2D ou 3D, a camada de relevo e, com ela ligada, a legenda e a imagem para baixar. */
-export function ControlesDoRelevo({ relevo }: { relevo: RelevoDaTela }) {
+export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: RelevoDaTela; noCelular?: boolean }) {
   return (
     <>
       <div className="mapa-botoes">
@@ -56,11 +56,11 @@ export function ControlesDoRelevo({ relevo }: { relevo: RelevoDaTela }) {
               </div>
             </div>
           ) : null}
-          {relevo.noMapa && relevo.tresD ? <p className="nota">Arraste com o botão direito para girar e inclinar.</p> : null}
+          {relevo.noMapa && relevo.tresD ? <p className="nota">{noCelular ? "Use dois dedos para girar e inclinar." : "Arraste com o botão direito para girar e inclinar."}</p> : null}
           {relevo.noMapa && relevo.cores ? (
             <>
               <button type="button" className="botao botao--neutro botao--pequeno" onClick={relevo.baixarImagem}>
-                Baixar imagem
+                {noCelular ? "Compartilhar imagem" : "Baixar imagem"}
               </button>
               {relevo.erroDaImagem ? <p>Não foi possível montar a imagem. Tente de novo.</p> : null}
             </>

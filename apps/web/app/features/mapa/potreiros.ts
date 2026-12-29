@@ -1,12 +1,14 @@
 import type { Talhao } from "@talhio/shared";
 
+/** O que o relevo precisa de um talhão (a página do aplicativo recebe só isso). */
+export type TalhaoDoRelevo = Pick<Talhao, "id" | "nome" | "areaHa" | "contorno" | "grupo">;
 export type Potreiro = { nome: string; ids: string[]; areaHa: number; mediaM: number };
 
 /**
  * Os talhões juntos por potreiro, do mais alto ao mais baixo, com a altitude média pesada pela área. O potreiro é o
  * grupo do talhão; sem grupo, o começo do nome ("POTREIRO 82 - Q3" é do "POTREIRO 82"); sem nenhum, o próprio talhão.
  */
-export function potreirosPorAltitude(talhoes: Talhao[], media: Map<string, number>): Potreiro[] {
+export function potreirosPorAltitude(talhoes: TalhaoDoRelevo[], media: Map<string, number>): Potreiro[] {
   const soma = new Map<string, { ids: string[]; areaHa: number; peso: number }>();
   for (const t of talhoes) {
     const m = media.get(t.id);

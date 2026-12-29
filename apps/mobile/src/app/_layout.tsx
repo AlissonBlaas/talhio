@@ -64,6 +64,8 @@ export default function RootLayout() {
         <Stack.Protected guard={logado}>
           <Stack.Screen name="(abas)" />
           <Stack.Screen name="mapa" />
+          {/* Girar o mapa com o dedo não pode fechar a tela. */}
+          <Stack.Screen name="mapa-3d" options={{ gestureEnabled: false }} />
           <Stack.Screen name="filtros-do-mapa" />
           <Stack.Screen name="novo-talhao" />
           <Stack.Screen name="linha-ab" />

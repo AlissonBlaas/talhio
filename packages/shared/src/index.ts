@@ -26,3 +26,4 @@ export * from './registros';
 export * from './implementos';
 export * from './gestao';
 export * from './relevo';
+export * from './mapa3d';

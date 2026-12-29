@@ -1,8 +1,8 @@
-import { CORES_DO_RELEVO, CREDITO_DO_RELEVO, abrirRegiao, altitudeEm, corDaAltitude, type Relevo, type Talhao } from "@talhio/shared";
+import { CORES_DO_RELEVO, CREDITO_DO_RELEVO, abrirRegiao, altitudeEm, corDaAltitude, type Relevo } from "@talhio/shared";
 
 import { decimal } from "~/shared/lib/formato";
 
-import { potreirosPorAltitude } from "./potreiros";
+import { potreirosPorAltitude, type TalhaoDoRelevo } from "./potreiros";
 
 const MAIOR_LADO = 3600;
 const MARGEM = 120;
@@ -36,7 +36,7 @@ function meioFolgado(anel: [number, number][], { x0, y0, x1, y1 }: Caixa, dentro
  * A fazenda inteira numa imagem só, vista de cima com o norte para cima: cada talhão na cor da altitude, com a
  * altitude média, e cada potreiro (grupo) com o nome e a média dele. Sem a foto de satélite, para imprimir e mandar no WhatsApp com leitura fácil.
  */
-export async function imagemDoRelevo(relevo: Relevo, talhoes: Talhao[]): Promise<Blob> {
+export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]): Promise<Blob> {
   await Promise.all([document.fonts.load(`700 40px Outfit`), document.fonts.load(`600 40px Outfit`)]).catch(() => {});
   const grades = relevo.regioes.map(abrirRegiao);
   const media = new Map(relevo.talhoes.map((t) => [t.talhaoId, t.mediaM]));

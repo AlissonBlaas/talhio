@@ -5,6 +5,7 @@ import {
   EnvioDosTalhoesSchema,
   ListaDeTalhoesArquivadosSchema,
   ListaTalhoesSchema,
+  RelevoSchema,
   TalhaoApagadoSchema,
   TalhaoSchema,
   type AndamentoDosTalhoes,
@@ -13,6 +14,7 @@ import {
   type EditarTalhao,
   type EnvioDosTalhoes,
   type NovoTalhao,
+  type Relevo,
   type Talhao,
   type TalhaoApagado,
   type TalhaoArquivado,
@@ -44,6 +46,8 @@ export const talhoesApi = {
   enviarTodosParaDeere: async (): Promise<EnvioDosTalhoes> => EnvioDosTalhoesSchema.parse(await apiClient.post('/talhoes/deere', {})),
   /** Põe os talhões num grupo (quarteirão, fazenda...) ou tira do grupo (`grupo: null`). */
   agrupar: (dados: { ids: string[]; grupo: string | null }) => apiClient.post('/talhoes/grupo', dados),
+  /** O terreno em volta dos talhões e a altitude de cada um. */
+  relevo: async (): Promise<Relevo> => RelevoSchema.parse(await apiClient.get('/relevo')),
   arquivados: async (): Promise<TalhaoArquivado[]> => ListaDeTalhoesArquivadosSchema.parse(await apiClient.get('/talhoes/arquivados')),
   arquivar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/arquivar`, {})),
   restaurar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/restaurar`, {})),
