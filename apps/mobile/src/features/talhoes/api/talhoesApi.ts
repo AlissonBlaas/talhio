@@ -48,6 +48,8 @@ export const talhoesApi = {
   agrupar: (dados: { ids: string[]; grupo: string | null }) => apiClient.post('/talhoes/grupo', dados),
   /** O terreno em volta dos talhões e a altitude de cada um. */
   relevo: async (): Promise<Relevo> => RelevoSchema.parse(await apiClient.get('/relevo')),
+  /** O mapa do relevo, os talhões do mais alto ao mais baixo e a água na última imagem de satélite, em PDF. */
+  relevoPdf: (): Promise<Uint8Array> => apiClient.baixar('/relevo/pdf'),
   arquivados: async (): Promise<TalhaoArquivado[]> => ListaDeTalhoesArquivadosSchema.parse(await apiClient.get('/talhoes/arquivados')),
   arquivar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/arquivar`, {})),
   restaurar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/restaurar`, {})),

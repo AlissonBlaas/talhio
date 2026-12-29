@@ -28,7 +28,7 @@ export function useMapaDoAplicativo() {
   const dados = useDadosDoAplicativo();
   const talhoes = dados.talhoes ?? NENHUM;
   const maquinas = dados.maquinas ?? NENHUM;
-  const relevo = useRelevo(talhoes, { dados: dados.relevo ?? null, comecaEm3D: true, salvar: entregarAoAplicativo });
+  const relevo = useRelevo(talhoes, { dados: dados.relevo ?? null, comecaEm3D: true, imagemEmPng: dados.selecao === undefined, salvar: entregarAoAplicativo });
   const [selecao, setSelecao] = useState<SelecaoNoMapa3D>(null);
   // O aplicativo novo mostra a ficha dele, a mesma do mapa normal: a página só avisa o toque e acompanha a escolha.
   const fichaNoAplicativo = dados.selecao !== undefined;

@@ -1,35 +1,13 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
 import { NOME_DA_OPERACAO_DO_PLANO, type Relatorio } from '@talhio/shared';
 import PDFDocument from 'pdfkit';
 import { FUSO } from '../shared/dia.js';
-
-/** Cores da marca, as mesmas do aplicativo e do site. */
-const COR = { mata: '#15321F', milho: '#E7B31F', folha: '#3F7A2C', algodao: '#F1F2EC', papel: '#FBFAF4', giz: '#D6D9CC', tinta: '#26201A', suave: '#5F564C', alerta: '#B42318' } as const;
+import { COR, desenharMarca, registrarFontes } from '../shared/pdf-da-marca.js';
 
 /**
  * Cor de cada operação na rosca: segue a operação, nunca a posição na lista, e lembra as cores do mapa (plantio laranja,
  * pulverização azul, colheita verde). Separáveis também para quem não distingue verde e vermelho; o nome vai sempre ao lado.
  */
 const COR_DA_OPERACAO = { preparo: '#94501A', adubacao: '#8E6BBF', plantio: '#E07B2A', pulverizacao: '#3F8FD0', colheita: COR.folha } as const;
-
-const require = createRequire(import.meta.url);
-const arquivoDeFonte = (pacote: string, nome: string) => join(dirname(require.resolve(`${pacote}/package.json`)), 'files', nome);
-
-/** Outfit nos títulos e Nunito Sans no texto. Se os arquivos faltarem, cai para a Helvetica embutida. */
-function registrarFontes(doc: PDFKit.PDFDocument) {
-  try {
-    doc.registerFont('titulo', arquivoDeFonte('@fontsource/outfit', 'outfit-latin-800-normal.woff'));
-    doc.registerFont('rotulo', arquivoDeFonte('@fontsource/outfit', 'outfit-latin-700-normal.woff'));
-    doc.registerFont('texto', arquivoDeFonte('@fontsource/nunito-sans', 'nunito-sans-latin-400-normal.woff'));
-    doc.registerFont('semi', arquivoDeFonte('@fontsource/nunito-sans', 'nunito-sans-latin-600-normal.woff'));
-  } catch {
-    doc.registerFont('titulo', 'Helvetica-Bold');
-    doc.registerFont('rotulo', 'Helvetica-Bold');
-    doc.registerFont('texto', 'Helvetica');
-    doc.registerFont('semi', 'Helvetica-Bold');
-  }
-}
 
 const numero = (v: number, casas = 0) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas });
 const ha = (v: number) => `${numero(v, v < 100 ? 1 : 0)} ha`;
@@ -95,22 +73,6 @@ export function rotuloDoPeriodoPdf(r: Pick<Relatorio, 'periodo' | 'inicio' | 'fi
   // Período livre que vira o ano mostra o ano nas duas pontas.
   const comeco = mesmoMes ? String(Number(r.inicio.slice(8))) : data(r.inicio, r.inicio.slice(0, 4) === r.fim.slice(0, 4) ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
   return `${comeco} a ${data(r.fim, { day: 'numeric', month: 'long', year: 'numeric' })}`;
-}
-
-/** Símbolo do Talhio: quatro passadas num quadrado de milho (três feitas, uma por fazer). */
-function desenharMarca(doc: PDFKit.PDFDocument, x: number, y: number, tamanho: number) {
-  const k = tamanho / 24;
-  const p = (a: number, b: number): [number, number] => [x + a * k, y + b * k];
-  doc.save();
-  doc.roundedRect(x + k, y + k, 22 * k, 22 * k, 7 * k).fill(COR.milho);
-  doc.lineWidth(2.2 * k).lineCap('round').strokeColor(COR.mata);
-  for (const [a, b, c, d] of [
-    [4.5, 19.5, 9, 4.5],
-    [8.5, 19.5, 13, 4.5],
-    [12.5, 19.5, 17, 4.5],
-  ] as const) doc.moveTo(...p(a, b)).lineTo(...p(c, d)).stroke();
-  doc.dash(0.1, { space: 3.6 * k }).moveTo(...p(16.5, 19.5)).lineTo(...p(20, 7.5)).stroke().undash();
-  doc.restore();
 }
 
 /** Um pedaço de círculo, de `de` a `ate` (0 a 1, a partir do alto, no sentido do relógio), pronto para o traço. */

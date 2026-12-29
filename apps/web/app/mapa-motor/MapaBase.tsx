@@ -66,7 +66,8 @@ export type RegistrosGeo = FeatureCollection<Point, { id: string; categoria: str
  * fornecedor contratado em VITE_SATELITE_TILES (endereço com {z}/{x}/{y}).
  */
 const TILES = (import.meta.env.VITE_SATELITE_TILES as string | undefined) ?? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
-const FOTO: maplibregl.RasterSourceSpecification = { type: "raster", tiles: [TILES], tileSize: 256, maxzoom: 17, attribution: "Imagem: Esri, Maxar, Earthstar Geographics" };
+export const CREDITO_DA_FOTO = "Imagem: Esri, Maxar, Earthstar Geographics";
+export const FOTO: maplibregl.RasterSourceSpecification = { type: "raster", tiles: [TILES], tileSize: 256, maxzoom: 17, attribution: CREDITO_DA_FOTO };
 export const ESTILO_SATELITE: StyleSpecification = {
   version: 8,
   sources: { satelite: FOTO },

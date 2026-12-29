@@ -1,10 +1,10 @@
 import { AvisoDoMapa3DSchema, CAMINHO_DO_MAPA_3D, type DadosDoMapa3D } from '@talhio/shared';
-import { File, Paths } from 'expo-file-system';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Share } from 'react-native';
+import { Alert } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
-import { useRelevo } from '@/features/talhoes';
+import { useRelevo, useRelevoEmPdf } from '@/features/talhoes';
+import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
 import { siglaTalhao } from '@/shared/lib/format';
 
 import { nomeCurtoDoTalhao } from '../rotulos';
@@ -15,16 +15,11 @@ const ENDERECO = `${PAINEL}${CAMINHO_DO_MAPA_3D}`;
 /** A página que não abriu neste tempo não vai abrir: sinal fraco ou painel fora do ar. */
 const PRAZO_PARA_ABRIR_MS = 25_000;
 
-/** Grava a imagem no cache e abre o compartilhar do aparelho. */
-async function compartilhar(base64: string) {
-  const arquivo = new File(Paths.cache, 'relevo-dos-talhoes.png');
-  if (arquivo.exists) arquivo.delete();
-  arquivo.create();
-  await arquivo.write(base64, { encoding: 'base64' });
-  const { isAvailableAsync, shareAsync } = await import('expo-sharing');
-  if (await isAvailableAsync()) await shareAsync(arquivo.uri, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Relevo dos talhões' });
-  else await Share.share({ url: arquivo.uri });
-}
+/** A página manda JPEG (com a foto de satélite) ou PNG; o começo do arquivo diz qual é. */
+const compartilhar = (base64: string) => {
+  const tipo = base64.startsWith('/9j/') ? 'jpg' : 'png';
+  return compartilharArquivo(base64, `relevo-dos-talhoes.${tipo}`, tipo, 'Relevo dos talhões');
+};
 
 /**
  * O mapa em 3D: uma página do painel web desenha o terreno (a biblioteca de mapas do celular não sabe), e daqui saem
@@ -33,6 +28,7 @@ async function compartilhar(base64: string) {
 export function useMapa3D() {
   const mapa = useMapaDaFazenda();
   const { relevo, erro: erroDoRelevo, atualizar: relerRelevo } = useRelevo();
+  const pdf = useRelevoEmPdf();
   const pagina = useRef<WebView<object>>(null);
   /** Quantas vezes a página avisou que abriu: cada aviso (ela pode se recarregar sozinha) recebe tudo de novo. */
   const [aberturas, setAberturas] = useState(0);
@@ -93,6 +89,8 @@ export function useMapa3D() {
     selecao,
     altitude: selecao?.tipo === 'talhao' ? (relevo?.talhoes.find((t) => t.talhaoId === selecao.talhao.id) ?? null) : null,
     limparSelecao: mapa.limparSelecao,
+    baixandoPdf: pdf.baixando,
+    baixarPdf: () => pdf.baixar(undefined, { onError: (erro) => Alert.alert('Não foi possível gerar o PDF', erro.message) }),
     pagina,
     vez,
     endereco: ENDERECO,

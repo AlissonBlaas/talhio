@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 
+import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
 import { erroSemDados } from '@/shared/lib/consulta';
 
 import { talhoesApi } from '../api/talhoesApi';
@@ -9,4 +10,10 @@ import { talhoesKeys } from '../talhoes.keys';
 export function useRelevo() {
   const query = useQuery({ queryKey: talhoesKeys.relevo(), queryFn: talhoesApi.relevo, staleTime: 5 * 60_000 });
   return { relevo: query.data ?? null, erro: erroSemDados(query), atualizar: () => void query.refetch() };
+}
+
+/** Baixa o PDF do relevo e da água e abre o compartilhar do aparelho. */
+export function useRelevoEmPdf() {
+  const mutacao = useMutation({ mutationFn: async () => compartilharArquivo(await talhoesApi.relevoPdf(), 'relevo-e-agua.pdf', 'pdf', 'Relevo e água dos talhões') });
+  return { baixar: mutacao.mutate, baixando: mutacao.isPending, erro: mutacao.error };
 }

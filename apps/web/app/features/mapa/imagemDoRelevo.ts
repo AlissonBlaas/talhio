@@ -1,42 +1,25 @@
-import { CORES_DO_RELEVO, CREDITO_DO_RELEVO, abrirRegiao, altitudeEm, corDaAltitude, type Relevo } from "@talhio/shared";
+import { CORES_DO_RELEVO, CREDITO_DO_RELEVO, abrirRegiao, altitudeEm, corDaAltitude, lugarLivre, meioFolgado, potreirosPorAltitude, type Relevo, type TalhaoDoRelevo } from "@talhio/shared";
 
+import { CREDITO_DA_FOTO, lerFotoDeSatelite } from "~/mapa-motor";
 import { decimal } from "~/shared/lib/formato";
-
-import { potreirosPorAltitude, type TalhaoDoRelevo } from "./potreiros";
 
 const MAIOR_LADO = 3600;
 const MARGEM = 120;
 const TOPO = 330;
 const PE = 130;
+/** O iPhone não desenha imagem com mais pontos que isto. */
+const PONTOS_MAXIMOS = 16_000_000;
+/** A cor do relevo deixa a foto aparecer um pouco por baixo; em volta, a foto escurece para os talhões se destacarem. */
+const FORCA_DA_COR = 0.8;
+const ESCURO_EM_VOLTA = 0.35;
 const LETRA = 'Outfit, "Nunito Sans", sans-serif';
-
-type Caixa = { x0: number; y0: number; x1: number; y1: number };
-const sePegam = (a: Caixa, b: Caixa) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
-
-/** O ponto mais folgado dentro do talhão (o mais longe da borda, numa malha de 16 x 16) e essa folga, em pixels. */
-function meioFolgado(anel: [number, number][], { x0, y0, x1, y1 }: Caixa, dentro: (x: number, y: number) => boolean) {
-  const melhor = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, folga: 0 };
-  for (let l = 0; l < 16; l++)
-    for (let k = 0; k < 16; k++) {
-      const [px, py] = [x0 + ((k + 0.5) / 16) * (x1 - x0), y0 + ((l + 0.5) / 16) * (y1 - y0)];
-      if (!dentro(px, py)) continue;
-      let folga = Infinity;
-      for (let i = 1; i < anel.length; i++) {
-        const [ax, ay] = anel[i - 1]!;
-        const [bx, by] = anel[i]!;
-        const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
-        folga = Math.min(folga, Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)));
-      }
-      if (folga > melhor.folga) Object.assign(melhor, { x: px, y: py, folga });
-    }
-  return melhor;
-}
 
 /**
  * A fazenda inteira numa imagem só, vista de cima com o norte para cima: cada talhão na cor da altitude, com a
- * altitude média, e cada potreiro (grupo) com o nome e a média dele. Sem a foto de satélite, para imprimir e mandar no WhatsApp com leitura fácil.
+ * altitude média, e cada potreiro (grupo) com o nome e a média dele, sobre a foto de satélite do mapa. Sai em JPEG (em
+ * PNG a foto passaria de 20 MB); `emPng` é para o aplicativo que só sabe compartilhar PNG, com metade do tamanho.
  */
-export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]): Promise<Blob> {
+export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[], { emPng = false } = {}): Promise<Blob> {
   await Promise.all([document.fonts.load(`700 40px Outfit`), document.fonts.load(`600 40px Outfit`)]).catch(() => {});
   const grades = relevo.regioes.map(abrirRegiao);
   const media = new Map(relevo.talhoes.map((t) => [t.talhaoId, t.mediaM]));
@@ -53,13 +36,14 @@ export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]):
 
   // Grau de longitude mais curto que o de latitude, pela posição da fazenda.
   const achatar = Math.cos((((sul + norte) / 2) * Math.PI) / 180);
-  const escala = MAIOR_LADO / Math.max((leste - oeste) * achatar, norte - sul);
+  const medidas = (e: number) => [Math.round(Math.max(1900, (leste - oeste) * achatar * e + MARGEM * 2)), Math.round((norte - sul) * e + MARGEM * 2 + TOPO + PE)] as const;
+  let escala = MAIOR_LADO / Math.max((leste - oeste) * achatar, norte - sul);
+  while (medidas(escala)[0] * medidas(escala)[1] > PONTOS_MAXIMOS) escala *= 0.97;
   const desenhoLargura = (leste - oeste) * achatar * escala;
-  const largura = Math.round(Math.max(1900, desenhoLargura + MARGEM * 2));
-  const altura = Math.round((norte - sul) * escala + TOPO + PE);
+  const [largura, altura] = medidas(escala);
   const esquerda = (largura - desenhoLargura) / 2;
   const x = (lng: number) => esquerda + (lng - oeste) * achatar * escala;
-  const y = (lat: number) => TOPO + (norte - lat) * escala;
+  const y = (lat: number) => TOPO + MARGEM + (norte - lat) * escala;
 
   const canvas = document.createElement("canvas");
   canvas.width = largura;
@@ -67,6 +51,20 @@ export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]):
   const c = canvas.getContext("2d")!;
   c.fillStyle = "#FBFAF4";
   c.fillRect(0, 0, largura, altura);
+
+  // A foto ocupa a faixa entre o título e o rodapé, de lado a lado.
+  const lngEm = (px: number) => oeste + (px - esquerda) / (achatar * escala);
+  const latEm = (py: number) => norte - (py - TOPO - MARGEM) / escala;
+  c.save();
+  c.beginPath();
+  c.rect(0, TOPO, largura, altura - TOPO - PE);
+  c.clip();
+  await lerFotoDeSatelite([lngEm(0), latEm(altura - PE), lngEm(largura), latEm(TOPO)], achatar * escala, (q) => {
+    // Cantos em pixels inteiros: senão aparece uma linha clara entre um quadro e outro.
+    const [x0, y0] = [Math.floor(x(q.oeste)), Math.floor(y(q.norte))];
+    c.drawImage(q.foto, x0, y0, Math.floor(x(q.leste)) - x0, Math.floor(y(q.sul)) - y0);
+  });
+  c.restore();
 
   const caminhos = comLeitura.map((t) => {
     const caminho = new Path2D();
@@ -86,6 +84,9 @@ export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]):
     return { talhao: t, caminho, x0, y0, x1, y1 };
   });
 
+  c.fillStyle = `rgba(12,20,16,${ESCURO_EM_VOLTA})`;
+  c.fillRect(0, TOPO, largura, altura - TOPO - PE);
+
   // A cor de cada talhão: um quadro pequeno (um ponto a cada 6 px) ampliado e recortado no contorno.
   const PASSO = 6;
   for (const { caminho, x0, y0, x1, y1 } of caminhos) {
@@ -94,8 +95,8 @@ export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]):
     const pontos = new ImageData(w, h);
     for (let l = 0; l < h; l++)
       for (let k = 0; k < w; k++) {
-        const lng = oeste + (x0 + (k + 0.5) * PASSO - esquerda) / (achatar * escala);
-        const lat = norte - (y0 + (l + 0.5) * PASSO - TOPO) / escala;
+        const lng = lngEm(x0 + (k + 0.5) * PASSO);
+        const lat = latEm(y0 + (l + 0.5) * PASSO);
         for (const g of grades) {
           const a = altitudeEm(g, lng, lat);
           if (a !== null) pontos.data.set([...corDaAltitude(a, relevo.escala), 255], (l * w + k) * 4);
@@ -107,6 +108,7 @@ export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]):
     quadro.getContext("2d")!.putImageData(pontos, 0, 0);
     c.save();
     c.clip(caminho);
+    c.globalAlpha = FORCA_DA_COR;
     c.drawImage(quadro, x0, y0, w * PASSO, h * PASSO);
     c.restore();
   }
@@ -118,13 +120,7 @@ export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]):
   // Primeiro a etiqueta de cada potreiro, depois a altitude de cada talhão onde sobra lugar: nada fica por cima de nada.
   c.textAlign = "center";
   c.textBaseline = "middle";
-  const ocupados: Caixa[] = [];
-  const reservar = (px: number, py: number, w: number, h: number) => {
-    const caixa = { x0: px - w / 2, y0: py - h / 2, x1: px + w / 2, y1: py + h / 2 };
-    if (caixa.x0 < 0 || caixa.x1 > largura || ocupados.some((o) => sePegam(o, caixa))) return false;
-    ocupados.push(caixa);
-    return true;
-  };
+  const reservar = lugarLivre(largura);
   const porId = new Map(caminhos.map((k) => [k.talhao.id, k]));
   const potreiros = potreirosPorAltitude(comLeitura, media).filter((p) => p.ids.length > 1);
   for (const p of [...potreiros].sort((a, b) => b.areaHa - a.areaHa)) {
@@ -180,7 +176,16 @@ export async function imagemDoRelevo(relevo: Relevo, talhoes: TalhaoDoRelevo[]):
   c.fillStyle = "#5F564C";
   c.font = `400 24px ${LETRA}`;
   c.fillText("Um ponto a cada 30 m, com erro de alguns metros: serve para comparar talhões, não para nivelar. Feito no Talhio.", MARGEM, altura - 68);
-  c.fillText(CREDITO_DO_RELEVO, MARGEM, altura - 32, largura - MARGEM * 2);
+  c.fillText(`${CREDITO_DO_RELEVO}. ${CREDITO_DA_FOTO}`, MARGEM, altura - 32, largura - MARGEM * 2);
 
-  return new Promise((certo, falha) => canvas.toBlob((b) => (b ? certo(b) : falha(new Error("imagem vazia"))), "image/png"));
+  let pronta = canvas;
+  if (emPng) {
+    pronta = document.createElement("canvas");
+    pronta.width = Math.round(largura / 2);
+    pronta.height = Math.round(altura / 2);
+    const menor = pronta.getContext("2d")!;
+    menor.imageSmoothingQuality = "high";
+    menor.drawImage(canvas, 0, 0, pronta.width, pronta.height);
+  }
+  return new Promise((certo, falha) => pronta.toBlob((b) => (b ? certo(b) : falha(new Error("imagem vazia"))), emPng ? "image/png" : "image/jpeg", 0.88));
 }

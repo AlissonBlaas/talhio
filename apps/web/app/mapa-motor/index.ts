@@ -1,3 +1,4 @@
 // Único lugar do app web que importa a biblioteca de mapas. De fora, importe só daqui.
-export { MapaBase, type AreaFeitaGeo, type Foco, type Limites, type MaquinasGeo, type ParadasGeo, type RastrosGeo, type RegistrosGeo, type RelevoNoMapa, type Rotulo, type TalhoesGeo } from "./MapaBase";
+export { CREDITO_DA_FOTO, MapaBase, type AreaFeitaGeo, type Foco, type Limites, type MaquinasGeo, type ParadasGeo, type RastrosGeo, type RegistrosGeo, type RelevoNoMapa, type Rotulo, type TalhoesGeo } from "./MapaBase";
+export { lerFotoDeSatelite } from "./fotoDeSatelite";
 export { MapaDeDesenho, type Canto } from "./MapaDeDesenho";

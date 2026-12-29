@@ -1,7 +1,8 @@
+import type { Potreiro } from "@talhio/shared";
+
 import { quantos } from "~/shared/lib/formato";
 
 import { metros } from "../hooks/useRelevo";
-import type { Potreiro } from "../potreiros";
 
 type Props = { potreiros: Potreiro[]; aoEscolher: (ids: string[]) => void };
 

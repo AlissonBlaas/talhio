@@ -4,7 +4,7 @@ import type { RelevoDaTela } from "../hooks/useRelevo";
 
 const DEGRADE = `linear-gradient(90deg, ${CORES_DO_RELEVO.map((c) => `rgb(${c.join(",")})`).join(", ")})`;
 
-/** Por cima do mapa: 2D ou 3D, a camada de relevo e, com ela ligada, a legenda e a imagem para baixar. */
+/** Por cima do mapa: 2D ou 3D, a camada de relevo e, com um dos dois ligado, a legenda, a imagem e o PDF (no aplicativo o PDF fica no topo da tela dele). */
 export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: RelevoDaTela; noCelular?: boolean }) {
   return (
     <>
@@ -57,10 +57,16 @@ export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: Relev
             </div>
           ) : null}
           {relevo.noMapa && relevo.tresD ? <p className="nota">{noCelular ? "Use dois dedos para girar e inclinar." : "Arraste com o botão direito para girar e inclinar."}</p> : null}
-          {relevo.noMapa && relevo.cores ? (
+          {relevo.noMapa ? (
             <>
-              <button type="button" className="botao botao--neutro botao--pequeno" onClick={relevo.baixarImagem}>
-                {noCelular ? "Compartilhar imagem" : "Baixar imagem"}
+              {noCelular ? null : (
+                <button type="button" className="botao botao--principal botao--pequeno" disabled={relevo.baixandoPdf} onClick={relevo.baixarPdf}>
+                  {relevo.baixandoPdf ? "Montando o PDF…" : "PDF do relevo e da água"}
+                </button>
+              )}
+              {relevo.erroDoPdf ? <p>{relevo.erroDoPdf.message}</p> : null}
+              <button type="button" className="botao botao--neutro botao--pequeno" disabled={relevo.montandoImagem} onClick={relevo.baixarImagem}>
+                {relevo.montandoImagem ? "Montando a imagem…" : noCelular ? "Compartilhar imagem" : "Baixar imagem"}
               </button>
               {relevo.erroDaImagem ? <p>Não foi possível montar a imagem. Tente de novo.</p> : null}
             </>
