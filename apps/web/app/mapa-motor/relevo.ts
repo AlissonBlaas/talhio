@@ -174,9 +174,12 @@ function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: 
     f.clip();
     f.drawImage(menor, 0, 0, LADO_DA_COR, LADO_DA_COR);
     f.restore();
-    m.putImageData(escuro, 0, 0);
+    // Numa tela só dela, nunca na mesma `menor`: o Safari guarda o desenho acima para depois, e escrever por cima dela
+    // antes disso apagava as cores (só no iPhone; o Chrome desenha na hora).
+    const [emVolta, v] = tela(PONTOS_DE_COR);
+    v.putImageData(escuro, 0, 0);
     f.globalCompositeOperation = "destination-over";
-    f.drawImage(menor, 0, 0, LADO_DA_COR, LADO_DA_COR);
+    f.drawImage(emVolta, 0, 0, LADO_DA_COR, LADO_DA_COR);
   }
   return createImageBitmap(final);
 }
