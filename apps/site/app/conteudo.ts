@@ -103,7 +103,7 @@ export const perguntas = [
   { pergunta: "Preciso trocar o monitor ou instalar algum aparelho na máquina?", resposta: "Não. O Talhio usa o que a máquina já envia para o John Deere Operations Center e os arquivos do próprio monitor." },
   { pergunta: "O Talhio fica com a minha senha da John Deere?", resposta: "Não. A fazenda autoriza o acesso na página da própria John Deere e pode cancelar essa autorização quando quiser. O Talhio nunca vê a senha." },
   { pergunta: "E quando a máquina fica sem sinal no campo?", resposta: "Ela aparece como “sem sinal” no mapa e no relatório, com o horário do último dado. As informações entram quando a máquina volta a se conectar." },
-  { pergunta: "Tem para iPhone e Android?", resposta: "Sim. O aplicativo está na App Store e no Google Play: procure por Talhio ou use os botões no começo desta página." },
+  { pergunta: "Tem para iPhone e Android?", resposta: "Sim. O aplicativo está na App Store e no Google Play: procure por Talhio ou use os botões no fim desta página." },
   { pergunta: "Dá para usar no computador?", resposta: "Sim. O painel abre no navegador com o mesmo e-mail e a mesma senha do aplicativo: mapa, máquinas, talhões, relatórios e escala. A IA, a conexão do WhatsApp e o envio do plano ficam no aplicativo." },
   { pergunta: "Quem vê os registros de campo e as fotos?", resposta: "Só as pessoas da sua fazenda. O registro guarda o lugar, o talhão, quem anotou e quando; quem registrou ou o administrador pode apagar, e a foto é apagada junto." },
   { pergunta: "Quanto custa?", resposta: "Ainda estamos definindo os planos. Fale com a gente e conte o tamanho da sua operação." },

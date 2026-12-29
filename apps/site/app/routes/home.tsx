@@ -155,7 +155,6 @@ export default function Home() {
                 <i style={v({ "--i": 2 })} />
               </span>
             </h1>
-            <Lojas />
           </div>
         </section>
 
