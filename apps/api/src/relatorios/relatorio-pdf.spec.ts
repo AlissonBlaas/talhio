@@ -11,6 +11,7 @@ import { MaquinasService } from '../maquinas/maquinas.service.js';
 import { TalhoesRepository } from '../talhoes/talhoes.repository.js';
 import { TalhoesService } from '../talhoes/talhoes.service.js';
 import { gerarPdfDoRelatorio, nomeDoArquivoPdf } from './relatorio-pdf.js';
+import { relatorioDeExemplo } from './relatorio-exemplo.js';
 import { RelatoriosService } from './relatorios.service.js';
 
 const AGORA = new Date('2026-11-10T15:00:00.000Z');
@@ -46,5 +47,21 @@ describe('PDF do relatório', () => {
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(nomeDoArquivoPdf(relatorio)).toBe('relatorio-talhio-periodo-2026-11-01-a-2026-11-10.pdf');
     if (process.env.SALVAR_PDF) await writeFile(`${process.env.SALVAR_PDF}/talhoes.pdf`, pdf);
+  });
+
+  it('desenha todos os gráficos, também sem leitura e com fatias de 0%, 100% e muito pequenas', async () => {
+    const r = relatorioDeExemplo();
+    const comDiesel = (pct: number | null, fora: number) => ({ ...r, indicadores: { ...r.indicadores, areaForaDosTalhoesHa: fora, marchaLenta: { ...r.indicadores.marchaLenta, parteDoConsumoPct: pct } } });
+    const casos = {
+      exemplo: r,
+      cheio: { ...comDiesel(100, r.indicadores.areaHa.valor), porOperacao: r.porOperacao.slice(0, 1), porTurno: r.porTurno.slice(0, 1).map((t) => ({ ...t, trabalhandoH: 0, ociosoH: 0, transporteH: 0 })) },
+      pequeno: { ...comDiesel(0.4, 1), porMaquina: r.porMaquina.slice(0, 1) },
+      semLeitura: { ...comDiesel(null, 0), porMaquina: Array.from({ length: 22 }, (_, i) => ({ ...r.porMaquina[i % 8]!, maquinaId: `x${i}`, nome: `Trator de nome bem comprido ${i}` })) },
+    };
+    for (const [nome, caso] of Object.entries(casos)) {
+      const pdf = await gerarPdfDoRelatorio(caso, new Date('2026-12-01T12:00:00Z'));
+      expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+      if (process.env.SALVAR_PDF) await writeFile(`${process.env.SALVAR_PDF}/${nome}.pdf`, pdf);
+    }
   });
 });

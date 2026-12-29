@@ -7,6 +7,12 @@ import { FUSO } from '../shared/dia.js';
 /** Cores da marca, as mesmas do aplicativo e do site. */
 const COR = { mata: '#15321F', milho: '#E7B31F', folha: '#3F7A2C', algodao: '#F1F2EC', papel: '#FBFAF4', giz: '#D6D9CC', tinta: '#26201A', suave: '#5F564C', alerta: '#B42318' } as const;
 
+/**
+ * Cor de cada operação na rosca: segue a operação, nunca a posição na lista, e lembra as cores do mapa (plantio laranja,
+ * pulverização azul, colheita verde). Separáveis também para quem não distingue verde e vermelho; o nome vai sempre ao lado.
+ */
+const COR_DA_OPERACAO = { preparo: '#94501A', adubacao: '#8E6BBF', plantio: '#E07B2A', pulverizacao: '#3F8FD0', colheita: COR.folha } as const;
+
 const require = createRequire(import.meta.url);
 const arquivoDeFonte = (pacote: string, nome: string) => join(dirname(require.resolve(`${pacote}/package.json`)), 'files', nome);
 
@@ -104,6 +110,54 @@ function desenharMarca(doc: PDFKit.PDFDocument, x: number, y: number, tamanho: n
     [12.5, 19.5, 17, 4.5],
   ] as const) doc.moveTo(...p(a, b)).lineTo(...p(c, d)).stroke();
   doc.dash(0.1, { space: 3.6 * k }).moveTo(...p(16.5, 19.5)).lineTo(...p(20, 7.5)).stroke().undash();
+  doc.restore();
+}
+
+/** Um pedaço de círculo, de `de` a `ate` (0 a 1, a partir do alto, no sentido do relógio), pronto para o traço. */
+function arco(doc: PDFKit.PDFDocument, cx: number, cy: number, raio: number, de: number, ate: number) {
+  const ponto = (t: number) => `${(cx + raio * Math.sin(t * 2 * Math.PI)).toFixed(3)} ${(cy - raio * Math.cos(t * 2 * Math.PI)).toFixed(3)}`;
+  return doc.path(`M ${ponto(de)} A ${raio} ${raio} 0 ${ate - de > 0.5 ? 1 : 0} 1 ${ponto(ate)}`);
+}
+
+/** Anel com a fatia de um total e o número no meio, o mesmo desenho do aplicativo e do painel. `pct` nulo = sem leitura. */
+function desenharAnel(doc: PDFKit.PDFDocument, cx: number, cy: number, raio: number, pct: number | null, cor: string) {
+  const traco = raio * 0.32;
+  const meio = raio - traco / 2;
+  const fatia = Math.min(100, Math.max(0, pct ?? 0)) / 100;
+  doc.save();
+  doc.lineWidth(traco).circle(cx, cy, meio).strokeColor(COR.giz).stroke();
+  if (fatia >= 0.995) doc.circle(cx, cy, meio).strokeColor(cor).stroke();
+  // As pontas redondas somam meio traço de cada lado: a fatia é encurtada para o anel não parecer mais cheio do que é.
+  else if (fatia > 0) {
+    const ponta = traco / 2 / (2 * Math.PI * meio);
+    const redonda = fatia > ponta * 2;
+    arco(doc, cx, cy, meio, redonda ? ponta : 0, redonda ? fatia - ponta : fatia).lineCap(redonda ? 'round' : 'butt').strokeColor(cor).stroke();
+  }
+  doc.restore();
+  const texto = pct === null ? '—' : pct > 0 && pct < 1 ? '<1%' : `${numero(pct)}%`;
+  const corpo = raio * 0.5;
+  doc.font('titulo').fontSize(corpo).fillColor(COR.tinta).text(texto, cx - raio, cy - corpo * 0.62, { width: raio * 2, align: 'center', lineBreak: false });
+}
+
+/** Rosca dividida em partes, com um respiro entre elas. O texto do meio (o total) fica com quem chama. */
+function desenharRosca(doc: PDFKit.PDFDocument, cx: number, cy: number, raio: number, partes: { valor: number; cor: string }[]) {
+  const traco = raio * 0.32;
+  const meio = raio - traco / 2;
+  const visiveis = partes.filter((p) => p.valor > 0);
+  const total = visiveis.reduce((soma, p) => soma + p.valor, 0);
+  doc.save();
+  doc.lineWidth(traco).lineCap('butt');
+  if (visiveis.length <= 1) doc.circle(cx, cy, meio).strokeColor(visiveis[0]?.cor ?? COR.giz).stroke();
+  else {
+    const respiro = 1 / (2 * Math.PI * meio);
+    let de = 0;
+    for (const p of visiveis) {
+      const ate = de + p.valor / total;
+      if (ate - de > respiro * 2) arco(doc, cx, cy, meio, de + respiro, ate - respiro).strokeColor(p.cor).stroke();
+      else arco(doc, cx, cy, meio, de, ate).strokeColor(p.cor).stroke();
+      de = ate;
+    }
+  }
   doc.restore();
 }
 
@@ -207,7 +261,7 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
       doc.font('texto').fontSize(10.5).fillColor(COR.tinta).text(d.texto, M + 32, y, { width: largura - 48, lineGap: 2 });
       y += altura + 8;
     });
-    y = y0 + alturaDoCartao + 8;
+    y = y0 + alturaDoCartao + 18;
   }
 
   // Indicadores: quatro blocos lado a lado.
@@ -246,6 +300,67 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
     umaLinha(item.texto, 'semi', 8.5, item.bom ? COR.folha : COR.alerta, x + 12, y0 + 56, larguraBloco - 24);
   });
   y += 78 * 2 + gap + 16;
+
+  // Tempo e área em rosca: do total, quanto foi trabalho e quanto foi parada; quanto caiu dentro e fora dos talhões.
+  const paradoH = paradoMin.valor / 60;
+  const parteDe = (v: number, total: number) => {
+    const p = (v / total) * 100;
+    return p > 0 && p < 1 ? '<1%' : `${numero(p)}%`;
+  };
+  const roscas = [
+    // Se a parada passa do total de horas, as duas vieram de leituras diferentes: melhor não desenhar.
+    ...(horas.valor > 0 && paradoH <= horas.valor
+      ? [
+          {
+            nome: 'Tempo de máquina',
+            centro: `${numero(horas.valor, horas.valor < 100 ? 1 : 0)} h`,
+            total: horas.valor,
+            partes: [
+              // Não é "trabalhando": inclui transporte e horas ligadas sem posição lida.
+              { nome: 'Demais horas ligada', valor: horas.valor - paradoH, texto: duracao(Math.round((horas.valor - paradoH) * 60)), cor: COR.folha },
+              { nome: 'Parada, motor ligado', valor: paradoH, texto: duracao(paradoMin.valor), cor: COR.milho },
+            ],
+          },
+        ]
+      : []),
+    ...(areaHa.valor > 0
+      ? [
+          {
+            nome: 'Onde foi o trabalho',
+            centro: ha(areaHa.valor),
+            total: areaHa.valor,
+            partes: [
+              { nome: 'Dentro dos talhões', valor: areaHa.valor - foraHa, texto: ha(areaHa.valor - foraHa), cor: COR.folha },
+              { nome: 'Fora dos talhões', valor: foraHa, texto: ha(foraHa), cor: COR.milho },
+            ],
+          },
+        ]
+      : []),
+  ];
+  if (roscas.length > 0) {
+    const ALTURA_DA_ROSCA = 124;
+    cabe(ALTURA_DA_ROSCA);
+    const w = (largura - gap) / 2;
+    roscas.forEach((g, i) => {
+      const x = M + i * (w + gap);
+      cartao(x, w, ALTURA_DA_ROSCA);
+      doc.font('rotulo').fontSize(11.5).fillColor(COR.tinta).text(g.nome, x + 16, y + 14, { lineBreak: false });
+      const raio = 37;
+      const cx = x + 16 + raio;
+      const cy = y + 36 + raio;
+      desenharRosca(doc, cx, cy, raio, g.partes);
+      const larguraDoCentro = doc.font('titulo').fontSize(10.5).widthOfString(g.centro);
+      umaLinha(g.centro, 'titulo', 10.5, COR.tinta, cx - Math.min(larguraDoCentro, 40) / 2, cy - 6.5, 40);
+      g.partes.forEach((p, n) => {
+        const tx = cx + raio + 16;
+        const ty = y + 42 + n * 36;
+        doc.roundedRect(tx, ty + 1.5, 8, 8, 2.5).fill(p.cor);
+        umaLinha(p.nome, 'texto', 9, COR.suave, tx + 14, ty, x + w - tx - 26);
+        umaLinha(`${p.texto} · ${parteDe(p.valor, g.total)}`, 'rotulo', 11.5, COR.tinta, tx + 14, ty + 12, x + w - tx - 26);
+      });
+    });
+    y += ALTURA_DA_ROSCA + 16;
+  }
 
   // Custo e rendimento: o que custou em reais (em destaque) e a medida embaixo. Só as caixas que têm número.
   const { marchaLenta, custo, rendimento } = r.indicadores;
@@ -288,10 +403,22 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
     y += alturaDaCaixa + 16;
   }
 
-  // Medidas das barras horizontais, usadas por mais de uma seção.
+  // Espaço do nome antes das barras dos turnos.
   const colunaNome = 120;
-  const colunaValor = 120;
-  const trilho = largura - colunaNome - colunaValor - 16;
+
+  /**
+   * Uma linha de ranking: nome, trilho e barra, número. A maior da lista sai em milho e as outras em folha, como no
+   * aplicativo. `x` e `w` dizem onde cabe a linha inteira; não mexe no `y`.
+   */
+  const linhaDeBarra = (b: { nome: string; valor: number; maior: number; texto: string; primeira: boolean; x: number; w: number; wNome: number; wValor: number; grossura: number }) => {
+    const xTrilho = b.x + b.wNome;
+    const wTrilho = b.w - b.wNome - b.wValor;
+    doc.font('semi').fontSize(9.5).fillColor(COR.tinta).text(b.nome, b.x, y + 1, { width: b.wNome - 8, height: 12, lineBreak: false, ellipsis: true });
+    const yBarra = y + 7 - b.grossura / 2;
+    doc.roundedRect(xTrilho, yBarra, wTrilho, b.grossura, b.grossura / 2).fill(COR.giz);
+    if (b.valor > 0) doc.roundedRect(xTrilho, yBarra, Math.max(b.grossura, (b.valor / b.maior) * wTrilho), b.grossura, b.grossura / 2).fill(b.primeira ? COR.milho : COR.folha);
+    doc.font('rotulo').fontSize(9.5).fillColor(COR.tinta).text(b.texto, xTrilho + wTrilho, y + 1, { width: b.wValor, align: 'right', lineBreak: false });
+  };
 
   // Bloco "Dia a dia": um cartão por medida, todos com a mesma cara (escala à esquerda, dias embaixo, legenda no pé).
   type GraficoPorDia = { x: number; w: number; nome: string; nota: string; valores: (number | null)[]; cor: string; topoDe: (maximo: number) => number; formata: (v: number) => string; altura: number; ultimoEmDestaque?: boolean };
@@ -355,39 +482,50 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   }
 
   // Bloco "Máquinas": as barras num cartão, depois a tabela com tudo e o diesel gasto parada.
-  secao('Máquinas', `${r.porMaquina.length} ${r.porMaquina.length === 1 ? 'máquina' : 'máquinas'} no período`, 46 + 60 + Math.min(r.porMaquina.length, 6) * 22);
+  type RankingDeMaquinas = { nome: string; itens: { nome: string; valor: number; texto: string }[] };
+  const ranking = (nome: string, valor: (m: Relatorio['porMaquina'][number]) => number | null, texto: (m: Relatorio['porMaquina'][number]) => string): RankingDeMaquinas => ({
+    nome,
+    itens: r.porMaquina
+      .map((m) => ({ nome: semTipo(m.nome), valor: valor(m) ?? 0, texto: texto(m) }))
+      .filter((m) => m.valor > 0)
+      .sort((a, b) => b.valor - a.valor),
+  });
+  // Com uma máquina só não há o que comparar: vale a tabela.
+  const rankings =
+    r.porMaquina.length < 2
+      ? []
+      : [
+          ranking('Hectares', (m) => m.areaHa, (m) => ha(m.areaHa)),
+          ranking('Horas', (m) => m.horas, (m) => `${numero(m.horas, 1)} h`),
+          ranking('Diesel', (m) => m.litros, (m) => `${numero(m.litros ?? 0)} L${m.litrosEstimados ? '*' : ''}`),
+          ranking('Tempo parada, motor ligado', (m) => m.paradoMin, (m) => duracao(m.paradoMin)),
+        ].filter((g) => g.itens.length > 0);
+  const NO_RANKING = 6;
+  const alturaDoRanking = 14 + 24 + Math.min(NO_RANKING, Math.max(0, ...rankings.map((g) => g.itens.length))) * 20 + (rankings.some((g) => g.itens.length > NO_RANKING) ? 14 : 0) + 8;
+  secao('Máquinas', `${r.porMaquina.length} ${r.porMaquina.length === 1 ? 'máquina' : 'máquinas'} no período`, 46 + (rankings.length > 0 ? alturaDoRanking : 90));
   if (r.porMaquina.length === 0) {
     doc.font('texto').fontSize(10.5).fillColor(COR.suave).text('Nenhuma máquina trabalhou no período.', M, y, { lineBreak: false });
     y += 24;
-  } else {
-    const temDestaque = r.porMaquina.some((m) => m.destaque);
-    const alturaDasBarras = 14 + 26 + r.porMaquina.length * 22 + (temDestaque ? 18 : 0) + 8;
-    // Com máquinas demais para uma página, as barras seguem soltas (sem o cartão), quebrando de página linha a linha.
-    const emCartao = alturaDasBarras <= doc.page.height - 120;
-    const dentro = emCartao ? 16 : 0;
+  }
+  // Um cartão por medida, dois por linha: quem fez mais em cima. O que não couber está na tabela logo abaixo.
+  for (let i = 0; i < rankings.length; i += 2) {
+    cabe(alturaDoRanking);
     const inicio = y;
-    if (emCartao) {
-      cabe(alturaDasBarras);
-      cartao(M, largura, alturaDasBarras);
-      doc.font('rotulo').fontSize(11.5).fillColor(COR.tinta).text('Hectares e horas por máquina', M + 16, y + 14, { lineBreak: false });
-      y += 40;
-    } else titulo('Hectares e horas por máquina');
-    const trilhoDaqui = trilho - dentro * 2;
-    const maior = Math.max(1, ...r.porMaquina.map((m) => m.areaHa));
-    r.porMaquina.forEach((m) => {
-      if (!emCartao) cabe(22);
-      doc.font('semi').fontSize(10).fillColor(COR.tinta).text(semTipo(m.nome), M + dentro, y + 2, { width: colunaNome - 8, lineBreak: false, ellipsis: true });
-      doc.roundedRect(M + dentro + colunaNome, y + 1, trilhoDaqui, 11, 5.5).fill(COR.giz);
-      if (m.areaHa > 0) doc.roundedRect(M + dentro + colunaNome, y + 1, Math.max(11, (m.areaHa / maior) * trilhoDaqui), 11, 5.5).fill(m.destaque ? COR.milho : COR.folha);
-      doc.font('semi').fontSize(10).fillColor(COR.tinta).text(`${ha(m.areaHa)} · ${numero(m.horas, 1)} h`, M + dentro + colunaNome + trilhoDaqui + 10, y + 2, { width: colunaValor, align: 'right', lineBreak: false });
-      y += 22;
+    const par = rankings.slice(i, i + 2);
+    const w = par.length === 2 ? (largura - 12) / 2 : largura;
+    par.forEach((g, n) => {
+      const x = M + n * (w + 12);
+      y = inicio;
+      cartao(x, w, alturaDoRanking);
+      doc.font('rotulo').fontSize(11.5).fillColor(COR.tinta).text(g.nome, x + 16, y + 14, { lineBreak: false });
+      y += 38;
+      g.itens.slice(0, NO_RANKING).forEach((m, k) => {
+        linhaDeBarra({ ...m, maior: g.itens[0]!.valor, primeira: k === 0, x: x + 16, w: w - 32, wNome: 78, wValor: 54, grossura: 7 });
+        y += 20;
+      });
+      if (g.itens.length > NO_RANKING) doc.font('texto').fontSize(8).fillColor(COR.suave).text(`Mais ${g.itens.length - NO_RANKING} na tabela abaixo.`, x + 16, y + 1, { lineBreak: false });
     });
-    if (temDestaque) {
-      if (!emCartao) cabe(30);
-      doc.font('texto').fontSize(8).fillColor(COR.suave).text('Em amarelo: a máquina que mais ficou parada no período.', M + dentro, y + 2, { lineBreak: false });
-      y += 18;
-    }
-    y = emCartao ? inicio + alturaDasBarras + 12 : y + 6;
+    y = inicio + alturaDoRanking + 12;
   }
 
   // Tabela completa por máquina: tudo que o servidor sabe de cada uma no período.
@@ -425,7 +563,7 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
       cabecalhoDaTabela();
     }
     if (i % 2 === 0) doc.roundedRect(M, y - 2, largura, 18, 9).fill(COR.papel);
-    celulas(m).forEach((texto, c) => doc.font(c === 0 ? 'semi' : 'texto').fontSize(9.5).fillColor(COR.tinta).text(texto, M + col[c]!.x + (c === 0 ? 12 : 0), y + 2, { width: col[c]!.w - (c === 0 ? 12 : 10), align: col[c]!.alinha, lineBreak: false, ellipsis: true }));
+    celulas(m).forEach((texto, c) => doc.font(c === 0 ? 'semi' : 'texto').fontSize(9.5).fillColor(COR.tinta).text(texto, M + col[c]!.x + (c === 0 ? 12 : 0), y + 2, { width: col[c]!.w - (c === 0 ? 12 : 10), align: col[c]!.alinha, height: 12, lineBreak: false, ellipsis: true }));
     y += 18;
   });
   const total = r.indicadores;
@@ -458,31 +596,41 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   // Diesel com a máquina parada: uma frase e, depois, quem mais gastou assim. Só quando o motor separa o consumo por estado.
   const paradas = r.porMaquina.filter((m) => (m.litrosOciosos ?? 0) > 0).sort((a, b) => (b.litrosOciosos ?? 0) - (a.litrosOciosos ?? 0));
   if (marchaLenta.litrosOciosos !== null) {
+    const NAS_BARRAS = 12;
+    const mostradas = paradas.slice(0, NAS_BARRAS);
+    const outras = paradas.slice(NAS_BARRAS);
+    const pctParado = marchaLenta.parteDoConsumoPct;
+    const altura = 14 + 24 + 98 + (paradas.length > 0 ? 24 + mostradas.length * 20 + (outras.length > 0 ? 16 : 0) : 0) + (pctParado !== null ? 18 : 0) + 8;
     y += 6;
-    titulo('Diesel com a máquina parada', 110 + Math.min(paradas.length, 6) * 22);
-    doc.font('titulo').fontSize(26).fillColor(COR.tinta).text(`${numero(marchaLenta.litrosOciosos)} L`, M, y, { lineBreak: false });
-    doc.font('texto').fontSize(10).fillColor(COR.suave).text('queimados com o motor ligado e a máquina parada, no período', M + 120, y + 12, { width: largura - 120, lineBreak: false });
-    y += 36;
-    const frase = [custo.marchaLenta !== null ? `Custo: ${reais(custo.marchaLenta)}.` : null, marchaLenta.horasOciosas !== null ? `Foram ${duracao(Math.round(marchaLenta.horasOciosas * 60))} de motor ligado sem trabalhar.` : null, marchaLenta.parteDoConsumoPct !== null ? `É ${numero(marchaLenta.parteDoConsumoPct)}% do diesel.` : null].filter(Boolean).join(' ') || 'Sem trabalho registrado com a máquina parada.';
-    doc.font('texto').fontSize(11).fillColor(COR.tinta).text(frase, M, y, { width: largura });
-    y += doc.heightOfString(frase, { width: largura }) + 10;
+    cabe(altura);
+    const inicio = y;
+    cartao(M, largura, altura);
+    doc.font('rotulo').fontSize(13).fillColor(COR.tinta).text('Diesel com a máquina parada', M + 18, y + 14, { lineBreak: false });
+    y += 38;
+    const xTexto = pctParado !== null ? M + 18 + 72 + 22 : M + 18;
+    if (pctParado !== null) {
+      desenharAnel(doc, M + 18 + 36, y + 36, 36, pctParado, COR.milho);
+      doc.font('texto').fontSize(8.5).fillColor(COR.suave).text('do diesel', M + 18, y + 75, { width: 72, align: 'center', lineBreak: false });
+    }
+    doc.font('titulo').fontSize(24).fillColor(COR.tinta).text(`${numero(marchaLenta.litrosOciosos)} L`, xTexto, y + 10, { lineBreak: false });
+    const emReais = custo.marchaLenta !== null ? ` (${reais(custo.marchaLenta)})` : '';
+    const emHoras = marchaLenta.horasOciosas !== null ? `, em ${duracao(Math.round(marchaLenta.horasOciosas * 60))}` : '';
+    umaLinha(`gastos com o motor ligado e a máquina parada${emHoras}${emReais}.`, 'texto', 11, COR.tinta, xTexto, y + 42, M + largura - 18 - xTexto);
+    y += 98;
     if (paradas.length > 0) {
-      const maiorOcioso = Math.max(1, ...paradas.map((m) => m.litrosOciosos ?? 0));
-      paradas.forEach((m) => {
-        cabe(22);
-        doc.font('semi').fontSize(10).fillColor(COR.tinta).text(semTipo(m.nome), M, y + 2, { width: colunaNome - 8, lineBreak: false, ellipsis: true });
-        doc.roundedRect(M + colunaNome, y + 1, trilho, 11, 5.5).fill(COR.giz);
-        doc.roundedRect(M + colunaNome, y + 1, Math.max(11, ((m.litrosOciosos ?? 0) / maiorOcioso) * trilho), 11, 5.5).fill(COR.milho);
-        doc.font('semi').fontSize(10).fillColor(COR.tinta).text(`${numero(m.litrosOciosos ?? 0)} L`, M + colunaNome + trilho + 10, y + 2, { width: colunaValor, align: 'right', lineBreak: false });
-        y += 22;
+      doc.font('rotulo').fontSize(10.5).fillColor(COR.tinta).text('Quem mais gastou assim', M + 18, y + 4, { lineBreak: false });
+      y += 24;
+      mostradas.forEach((m, k) => {
+        linhaDeBarra({ nome: semTipo(m.nome), valor: m.litrosOciosos ?? 0, maior: paradas[0]!.litrosOciosos ?? 1, texto: `${numero(m.litrosOciosos ?? 0)} L`, primeira: k === 0, x: M + 18, w: largura - 36, wNome: 130, wValor: 60, grossura: 9 });
+        y += 20;
       });
+      if (outras.length > 0) {
+        doc.font('texto').fontSize(8.5).fillColor(COR.suave).text(`Outras ${outras.length}: ${numero(outras.reduce((soma, m) => soma + (m.litrosOciosos ?? 0), 0))} L somadas.`, M + 18, y + 1, { lineBreak: false });
+        y += 16;
+      }
     }
-    if (marchaLenta.parteDoConsumoPct !== null) {
-      cabe(30);
-      doc.font('texto').fontSize(8).fillColor(COR.suave).text('A porcentagem considera só os dias em que o motor informou o consumo separado por estado.', M, y + 2, { width: largura });
-      y += 16;
-    }
-    y += 10;
+    if (pctParado !== null) doc.font('texto').fontSize(8).fillColor(COR.suave).text('A porcentagem vale para os dias em que a máquina informou o consumo separado por estado.', M + 18, y + 3, { lineBreak: false });
+    y = inicio + altura + 14;
   }
 
   // Bloco "Equipe e turnos".
@@ -534,8 +682,46 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   // Por turno: manhã, tarde e noite lado a lado, pelos dias que têm o caminho separado por turno.
   if (r.porTurno.length > 0) {
     y += 4;
-    titulo('Por turno', 24 + r.porTurno.length * 18 + 50);
     const NOME_DO_TURNO = { manha: 'Manhã (5h às 12h)', tarde: 'Tarde (12h às 18h)', noite: 'Noite (18h às 5h)' } as const;
+    // Uma barra por turno, dividida pelo que a máquina fazia; todas na mesma escala, para comparar o tamanho também.
+    const ESTADOS = [
+      { nome: 'Trabalhando', cor: COR.folha, h: (t: Relatorio['porTurno'][number]) => t.trabalhandoH },
+      { nome: 'Parada, motor ligado', cor: COR.milho, h: (t: Relatorio['porTurno'][number]) => t.ociosoH },
+      { nome: 'Transporte', cor: '#3F8FD0', h: (t: Relatorio['porTurno'][number]) => t.transporteH },
+    ];
+    const horasDoTurno = (t: Relatorio['porTurno'][number]) => t.trabalhandoH + t.ociosoH + t.transporteH;
+    const maiorTurno = Math.max(0.1, ...r.porTurno.map(horasDoTurno));
+    const alturaDosTurnos = 14 + 24 + r.porTurno.length * 24 + 20 + 8;
+    cabe(alturaDosTurnos + 24 + r.porTurno.length * 18 + 40);
+    const inicioDosTurnos = y;
+    cartao(M, largura, alturaDosTurnos);
+    doc.font('rotulo').fontSize(11.5).fillColor(COR.tinta).text('Horas por turno', M + 16, y + 14, { lineBreak: false });
+    y += 38;
+    r.porTurno.forEach((t) => {
+      doc.font('semi').fontSize(9.5).fillColor(COR.tinta).text(NOME_DO_TURNO[t.turno], M + 16, y + 2, { lineBreak: false });
+      const wTrilho = largura - 32 - colunaNome - 56;
+      const wBarra = (horasDoTurno(t) / maiorTurno) * wTrilho;
+      if (wBarra > 0) {
+        let x = M + 16 + colunaNome;
+        doc.save();
+        doc.roundedRect(x, y + 1, wBarra, 13, Math.min(5, wBarra / 2)).clip();
+        for (const e of ESTADOS) {
+          const w = (e.h(t) / horasDoTurno(t)) * wBarra;
+          doc.rect(x, y + 1, Math.max(0, w - 1.5), 13).fill(e.cor);
+          x += w;
+        }
+        doc.restore();
+      }
+      doc.font('rotulo').fontSize(9.5).fillColor(COR.tinta).text(`${numero(horasDoTurno(t), 1)} h`, M + largura - 16 - 56, y + 2, { width: 56, align: 'right', lineBreak: false });
+      y += 24;
+    });
+    let xLegenda = M + 16 + colunaNome;
+    for (const e of ESTADOS) {
+      doc.roundedRect(xLegenda, y + 3, 8, 8, 2.5).fill(e.cor);
+      doc.font('texto').fontSize(8.5).fillColor(COR.suave).text(e.nome, xLegenda + 12, y + 1.5, { lineBreak: false });
+      xLegenda += 12 + doc.widthOfString(e.nome) + 16;
+    }
+    y = inicioDosTurnos + alturaDosTurnos + 12;
     const colT = [
       { nome: 'Turno', x: 0, w: 130, alinha: 'left' as const },
       { nome: 'Trabalhando', x: 130, w: 76, alinha: 'right' as const },
@@ -565,39 +751,26 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   if (planosDoRelatorio.length > 0 || r.porOperacao.length > 0) secao('Planos e operações', 'O planejado contra o que as máquinas fizeram', 160);
   if (planosDoRelatorio.length > 0) {
     y += 4;
-    titulo('Planejado e realizado', Math.min(24 + planosDoRelatorio.length * 18 + 50, 330));
-    const OPERACAO = NOME_DA_OPERACAO_DO_PLANO;
+    const ALTURA_DO_PLANO = 84;
+    titulo('Planejado e realizado', 22 + ALTURA_DO_PLANO);
     const diaCurto = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-    const colP = [
-      { nome: 'Plano', x: 0, w: 190, alinha: 'left' as const },
-      { nome: 'Planejado', x: 190, w: 62, alinha: 'right' as const },
-      { nome: 'Feito', x: 252, w: 92, alinha: 'right' as const },
-      { nome: 'Dias', x: 344, w: 36, alinha: 'right' as const },
-      { nome: 'ha/dia', x: 380, w: 50, alinha: 'right' as const },
-      { nome: 'Previsão', x: 430, w: largura - 430, alinha: 'right' as const },
-    ];
-    doc.roundedRect(M, y, largura, 20, 10).fill(COR.mata);
-    colP.forEach((c) => doc.font('rotulo').fontSize(9).fillColor(COR.algodao).text(c.nome, M + c.x + (c.alinha === 'left' ? 12 : 0), y + 6, { width: c.w - (c.alinha === 'left' ? 12 : 10), align: c.alinha, lineBreak: false }));
-    y += 24;
+    const w = (largura - 12) / 2;
     planosDoRelatorio.forEach((p, i) => {
-      if (y + 20 > doc.page.height - 60) {
-        doc.addPage();
-        y = 40;
-      }
-      if (i % 2 === 0) doc.roundedRect(M, y - 2, largura, 18, 9).fill(COR.papel);
-      [
-        `${OPERACAO[p.operacao]} · ${p.talhoes.join(', ')}`,
-        ha(p.planejadaHa),
-        p.feitaHa === null ? '—' : `${ha(p.feitaHa)} (${p.feitoPct}%)`,
-        p.feitaHa === null ? '—' : String(p.diasTrabalhados),
-        p.ritmoDiarioHa === null ? '—' : numero(p.ritmoDiarioHa, 1),
-        p.previsaoDeTermino ? diaCurto(p.previsaoDeTermino) : '—',
-      ].forEach((texto, c) =>
-        doc.font(c === 0 ? 'semi' : 'texto').fontSize(9.5).fillColor(COR.tinta).text(texto, M + colP[c]!.x + (c === 0 ? 12 : 0), y + 2, { width: colP[c]!.w - (c === 0 ? 12 : 10), align: colP[c]!.alinha, height: 12, ellipsis: true }),
-      );
-      y += 18;
+      const naEsquerda = i % 2 === 0;
+      if (naEsquerda) cabe(ALTURA_DO_PLANO);
+      const x = M + (naEsquerda ? 0 : w + 12);
+      cartao(x, w, ALTURA_DO_PLANO);
+      desenharAnel(doc, x + 14 + 27, y + ALTURA_DO_PLANO / 2, 27, p.feitaHa === null ? null : p.feitoPct, COR.folha);
+      const tx = x + 14 + 54 + 14;
+      const tw = x + w - 12 - tx;
+      const linhaDoPlano = (texto: string, fonte: string, corpo: number, cor: string, dy: number) => umaLinha(texto, fonte, corpo, cor, tx, y + dy, tw);
+      linhaDoPlano(NOME_DA_OPERACAO_DO_PLANO[p.operacao] + (p.cultura ? ` · ${p.cultura}` : ''), 'rotulo', 11, COR.tinta, 12);
+      doc.font('texto').fontSize(9).fillColor(COR.suave).text(p.talhoes.join(', '), tx, y + 27, { width: tw, height: 12, lineBreak: false, ellipsis: true });
+      linhaDoPlano(p.feitaHa === null ? `${ha(p.planejadaHa)} planejados · sem medida` : `${ha(p.feitaHa)} de ${ha(p.planejadaHa)}`, 'semi', 9.5, COR.tinta, 42);
+      const ritmo = p.feitaHa === null ? [] : [`${p.diasTrabalhados} ${p.diasTrabalhados === 1 ? 'dia' : 'dias'}`, ...(p.ritmoDiarioHa !== null ? [`${numero(p.ritmoDiarioHa, 1)} ha/dia`] : []), ...(p.previsaoDeTermino ? [`termina em ${diaCurto(p.previsaoDeTermino)}`] : [])];
+      linhaDoPlano(ritmo.length > 0 ? ritmo.join(' · ') : `Começou em ${diaCurto(p.dataInicio)}`, 'texto', 9, COR.suave, 57);
+      if (!naEsquerda || i === planosDoRelatorio.length - 1) y += ALTURA_DO_PLANO + 10;
     });
-    y += 6;
     const nota1 = 'Feito: chão que as máquinas do plano cobriram nos talhões dele desde o começo do plano (caminho x largura do implemento). "—" = sem passada registrada ou sem largura informada. Previsão: o que falta dividido pela média dos dias trabalhados, supondo trabalho todo dia.';
     cabe(30);
     doc.font('texto').fontSize(8).fillColor(COR.suave).text(nota1, M, y, { width: largura });
@@ -607,19 +780,37 @@ export function gerarPdfDoRelatorio(r: Relatorio, agora = new Date()): Promise<B
   // Hectares por operação, a partir dos planos salvos.
   const nomeDaOperacao = NOME_DA_OPERACAO_DO_PLANO;
   if (r.porOperacao.length > 0) {
-    titulo('Hectares por operação', Math.min(26 + r.porOperacao.length * 22 + 24, 330));
-    const maiorOp = Math.max(1, ...r.porOperacao.map((o) => o.areaHa));
-    r.porOperacao.forEach((o) => {
-      cabe(22);
-      doc.font('semi').fontSize(10).fillColor(COR.tinta).text((o.tipo ?? o.operacao) ? nomeDaOperacao[(o.tipo ?? o.operacao)!] : 'Máquinas sem plano', M, y + 2, { width: colunaNome - 8, lineBreak: false });
-      doc.roundedRect(M + colunaNome, y + 1, trilho, 11, 5.5).fill(COR.giz);
-      if (o.areaHa > 0) doc.roundedRect(M + colunaNome, y + 1, Math.max(11, (o.areaHa / maiorOp) * trilho), 11, 5.5).fill(o.operacao ? COR.folha : COR.giz);
-      doc.font('semi').fontSize(10).fillColor(COR.tinta).text(ha(o.areaHa), M + colunaNome + trilho + 10, y + 2, { width: colunaValor, align: 'right', lineBreak: false });
-      y += 22;
+    const totalDasOperacoes = r.porOperacao.reduce((soma, o) => soma + o.areaHa, 0);
+    const operacoes = r.porOperacao.map((o) => {
+      const tipo = o.tipo ?? o.operacao;
+      const apoio = [...(o.consumoLPorHa !== null ? [`${numero(o.consumoLPorHa, 1)} L/ha`] : []), ...(o.custoPorHectare !== null ? [`${reais(o.custoPorHectare, 2)}/ha`] : [])].join(' · ');
+      return { nome: tipo ? nomeDaOperacao[tipo] : 'Máquinas sem plano', valor: o.areaHa, cor: tipo ? COR_DA_OPERACAO[tipo] : '#A9AE9F', apoio };
     });
-    cabe(30);
-    doc.font('texto').fontSize(8).fillColor(COR.suave).text('Pela operação do plano salvo para cada máquina em cada dia.', M, y + 2, { lineBreak: false });
-    y += 22;
+    const altura = 14 + 24 + Math.max(104, operacoes.length * 22) + 22 + 6;
+    cabe(altura);
+    const inicio = y;
+    cartao(M, largura, altura);
+    doc.font('rotulo').fontSize(11.5).fillColor(COR.tinta).text('Hectares por operação', M + 16, y + 14, { lineBreak: false });
+    y += 38;
+    const RAIO = 50;
+    const cx = M + 24 + RAIO;
+    const cy = y + RAIO;
+    desenharRosca(doc, cx, cy, RAIO, operacoes);
+    const centro = ha(totalDasOperacoes);
+    const wCentro = Math.min(60, doc.font('titulo').fontSize(13).widthOfString(centro));
+    umaLinha(centro, 'titulo', 13, COR.tinta, cx - wCentro / 2, cy - 8, 60);
+    const xLista = cx + RAIO + 28;
+    const wLista = M + largura - 18 - xLista;
+    let yLinha = y + Math.max(0, (100 - operacoes.length * 22) / 2);
+    operacoes.forEach((o) => {
+      doc.roundedRect(xLista, yLinha + 3, 9, 9, 3).fill(o.cor);
+      doc.font('semi').fontSize(10).fillColor(COR.tinta).text(o.nome, xLista + 16, yLinha + 1, { lineBreak: false });
+      if (o.apoio) umaLinha(o.apoio, 'texto', 8.5, COR.suave, xLista + 130, yLinha + 2, wLista - 130 - 96);
+      doc.font('rotulo').fontSize(10).fillColor(COR.tinta).text(`${ha(o.valor)}${totalDasOperacoes > 0 ? ` · ${parteDe(o.valor, totalDasOperacoes)}` : ''}`, xLista, yLinha + 1, { width: wLista, align: 'right', lineBreak: false });
+      yLinha += 22;
+    });
+    doc.font('texto').fontSize(8).fillColor(COR.suave).text('Pela operação do plano salvo para cada máquina em cada dia.', M + 16, inicio + altura - 18, { lineBreak: false });
+    y = inicio + altura + 14;
   }
 
   if (r.talhoesTrabalhados.length > 0 || r.coberturaDosTalhoes.length > 0) secao('Talhões', 'Por onde as máquinas passaram no período', 170);
