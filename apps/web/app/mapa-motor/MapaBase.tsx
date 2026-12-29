@@ -18,7 +18,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { Poligono, Relevo } from "@talhio/shared";
 import { memo, useEffect, useRef } from "react";
 
-import { prepararRelevo } from "./relevo";
+import { COR_DA_NEVOA, FAIXA_DA_BORDA, prepararRelevo } from "./relevo";
 
 /**
  * O mapa do Talhio na web. É o ÚNICO lugar do app web que conhece a biblioteca de mapas (`scripts/verificar-mapa.mjs`
@@ -66,9 +66,10 @@ export type RegistrosGeo = FeatureCollection<Point, { id: string; categoria: str
  * fornecedor contratado em VITE_SATELITE_TILES (endereço com {z}/{x}/{y}).
  */
 const TILES = (import.meta.env.VITE_SATELITE_TILES as string | undefined) ?? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const FOTO: maplibregl.RasterSourceSpecification = { type: "raster", tiles: [TILES], tileSize: 256, maxzoom: 17, attribution: "Imagem: Esri, Maxar, Earthstar Geographics" };
 export const ESTILO_SATELITE: StyleSpecification = {
   version: 8,
-  sources: { satelite: { type: "raster", tiles: [TILES], tileSize: 256, maxzoom: 17, attribution: "Imagem: Esri, Maxar, Earthstar Geographics" } },
+  sources: { satelite: FOTO },
   layers: [{ id: "satelite", type: "raster", source: "satelite" }],
 };
 const VAZIO: FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -123,11 +124,11 @@ type Props = {
 /** O terreno: os dados do servidor, os contornos onde a cor entra e o que está ligado. */
 export type RelevoNoMapa = { dados: Relevo; contornos: Poligono[]; tresD: boolean; cores: boolean; /** Quantas vezes a altura é aumentada no 3D (1 = tamanho real). */ aumento: number; /** O aumento que faz o relevo desta fazenda aparecer: vale para a sombra. */ aumentoSugerido: number };
 const INCLINACAO = 66;
-const INCLINACAO_MAXIMA = 75;
+const INCLINACAO_MAXIMA = 70;
 /** No 3D o mapa desenha menos pontos em tela retina (o terreno inteiro é redesenhado a cada quadro); no 2D, todos. */
 const NITIDEZ_NO_3D = 1.25;
 /** O horizonte do 3D: a foto se desfaz numa névoa clara, sem borda. */
-const CEU: maplibregl.SkySpecification = { "sky-color": "#A9C4D6", "horizon-color": "#DCE5E2", "fog-color": "#DCE5E2", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.2 };
+const CEU: maplibregl.SkySpecification = { "sky-color": "#A9C4D6", "horizon-color": COR_DA_NEVOA, "fog-color": COR_DA_NEVOA, "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.2 };
 
 /** Pintura dos talhões: o selecionado fica neutro, de contorno branco (para a área feita aparecer); os outros, na cor da operação, mais fortes quanto mais feito. */
 function pinturaDosTalhoes(selecionadoId: string | null, comRelevo: boolean) {
@@ -378,7 +379,12 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.setTerrain(terreno);
       if (terreno) m.once("idle", () => mapa.current === m && !m.isMoving() && m.jumpTo({ bearing: m.getBearing() + 0.001 }));
     }
-    if (m.getLayer("relevo-cor")) m.setLayoutProperty("relevo-cor", "visibility", comRelevo ? "visible" : "none");
+    if (!m.getLayer("relevo-cor")) return;
+    const mostrar = (camada: string, sim: boolean) => m.setLayoutProperty(camada, "visibility", sim ? "visible" : "none");
+    mostrar("relevo-cor", comRelevo);
+    // No 3D a foto do mundo inteiro dá lugar à da fazenda, que termina na névoa.
+    for (const camada of ["limite-fundo", "limite-foto", "limite-nevoa"]) mostrar(camada, tresD);
+    mostrar("satelite", !tresD);
   };
   useEffect(() => {
     if (!dadosDoRelevo || !contornosDoRelevo) return;
@@ -389,6 +395,11 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       m.addSource("relevo-cor", preparado.cor);
       m.addLayer({ id: "relevo-cor", type: "raster", source: "relevo-cor", paint: { "raster-opacity": 0.92, "raster-fade-duration": 0 } }, "talhoes-fundo");
       m.addLayer({ id: "relevo-sombra", type: "hillshade", source: "relevo-sombra", paint: { "hillshade-exaggeration": 0.5, "hillshade-shadow-color": "#0C1410", "hillshade-highlight-color": "#FFFFFF", "hillshade-accent-color": "#0C1410" } }, "talhoes-fundo");
+      m.addSource("limite-foto", { ...FOTO, bounds: preparado.limites });
+      m.addSource("limite-nevoa", preparado.nevoa);
+      m.addLayer({ id: "limite-fundo", type: "background", paint: { "background-color": COR_DA_NEVOA } }, "relevo-cor");
+      m.addLayer({ id: "limite-foto", type: "raster", source: "limite-foto" }, "relevo-cor");
+      m.addLayer({ id: "limite-nevoa", type: "raster", source: "limite-nevoa", paint: { "raster-fade-duration": 0 } }, "talhoes-fundo");
       ligarTerreno.current(m);
     });
     return () => {
@@ -396,13 +407,35 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       const m = mapa.current;
       if (m && pronto.current) {
         m.setTerrain(null);
-        for (const camada of ["relevo-cor", "relevo-sombra"]) if (m.getLayer(camada)) m.removeLayer(camada);
-        for (const fonte of ["relevo-terreno", "relevo-sombra", "relevo-cor"]) if (m.getSource(fonte)) m.removeSource(fonte);
+        m.setLayoutProperty("satelite", "visibility", "visible");
+        for (const camada of ["relevo-cor", "relevo-sombra", "limite-fundo", "limite-foto", "limite-nevoa"]) if (m.getLayer(camada)) m.removeLayer(camada);
+        for (const fonte of ["relevo-terreno", "relevo-sombra", "relevo-cor", "limite-foto", "limite-nevoa"]) if (m.getSource(fonte)) m.removeSource(fonte);
       }
       preparado.soltar();
     };
   }, [dadosDoRelevo, contornosDoRelevo, aumentoSugerido]);
   useEffect(() => quandoPronto((m) => ligarTerreno.current(m)), [tresD, comRelevo, aumento]);
+  // O limite do 3D: a câmera não sai da fazenda nem se afasta além de ela caber na tela. No 2D o mapa continua livre.
+  useEffect(() => {
+    if (!tresD || !dadosDoRelevo) return;
+    const folga = FAIXA_DA_BORDA * 0.8;
+    const oeste = Math.min(...dadosDoRelevo.regioes.map((r) => r.oeste)) + folga;
+    const leste = Math.max(...dadosDoRelevo.regioes.map((r) => r.oeste + r.colunas * r.passoLng)) - folga;
+    const sul = Math.min(...dadosDoRelevo.regioes.map((r) => r.norte - r.linhas * r.passoLat)) + folga;
+    const norte = Math.max(...dadosDoRelevo.regioes.map((r) => r.norte)) - folga;
+    const cancelar = quandoPronto((m) => {
+      const inteira = m.cameraForBounds([oeste, sul, leste, norte], { bearing: 0 })?.zoom;
+      if (inteira !== undefined) m.setMinZoom(Math.max(0, inteira - 0.4));
+      m.transformCameraUpdate = ({ center }) => ({ center: new maplibregl.LngLat(Math.min(leste, Math.max(oeste, center.lng)), Math.min(norte, Math.max(sul, center.lat))) });
+    });
+    return () => {
+      cancelar?.();
+      const m = mapa.current;
+      if (!m) return;
+      m.transformCameraUpdate = null;
+      m.setMinZoom(null);
+    };
+  }, [tresD, dadosDoRelevo]);
   // Entrar no 3D inclina a câmera; sair endireita e só então trava a inclinação.
   const estavaEm3D = useRef(false);
   useEffect(() => {

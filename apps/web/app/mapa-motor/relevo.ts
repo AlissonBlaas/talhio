@@ -7,6 +7,7 @@ import maplibregl from "maplibre-gl";
  * - `altura`: a altitude de cada ponto, para o terreno em 3D. Vai como a diferença para a altitude típica da região e
  *   se desfaz até zero na borda: o terreno acaba aos poucos, sem degrau, e fazenda alta não sai voando ao aumentar.
  * - `cor`: azul no baixo e vermelho no alto, só dentro dos talhões; em volta, a foto escurece e volta ao normal aos poucos.
+ * - `nevoa`: o limite do 3D. Transparente na fazenda e fechando até a cor do horizonte na borda da região.
  */
 type Regiao = GradeDeAltitude & {
   /** Em cada ponto da grade: a diferença para a altitude típica, já desfeita até zero na borda, e o peso da borda. */
@@ -19,7 +20,7 @@ const guardados = new Map<string, Dados>();
 let proximo = 1;
 
 /** Largura, em graus, da faixa em que o relevo se desfaz (a folga que o servidor deixa em volta dos talhões). */
-const FAIXA_DA_BORDA = 0.03;
+export const FAIXA_DA_BORDA = 0.03;
 const LADO_DA_ALTURA = 256;
 const LADO_DA_COR = 512;
 /** Pontos de cor calculados por quadro: o resto é interpolado (a altitude muda devagar). */
@@ -33,6 +34,12 @@ const TONS = 256;
  */
 const ZOOM_DA_ALTURA = 12;
 const ZOOM_DA_COR = 15;
+/** A cor em que o 3D termina: a do horizonte. */
+export const COR_DA_NEVOA = "#DCE5E2";
+const NEVOA = [0xdc, 0xe5, 0xe2] as const;
+const ZOOM_DA_NEVOA = 12;
+/** Peso da borda a partir do qual a foto aparece inteira (abaixo dele a névoa vai fechando). */
+const PESO_SEM_NEVOA = 0.6;
 const ESCURO_EM_VOLTA = 0.6;
 
 const lngDe = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
@@ -149,12 +156,26 @@ function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: 
   return createImageBitmap(final);
 }
 
+function quadroDeNevoa({ grades }: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
+  const imagem = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
+  const d = imagem.data;
+  for (let i = 0; i < d.length; i += 4) d.set([...NEVOA, 255], i);
+  for (const g of gradesDoQuadro(grades, z, x, y))
+    percorrer(g, PONTOS_DE_COR, z, x, y, (ponto, i, fx, fy) => {
+      const t = Math.min(1, entre(g.pesos, i, g.colunas, fx, fy) / PESO_SEM_NEVOA);
+      // Com duas regiões perto uma da outra, vale a mais aberta.
+      d[ponto * 4 + 3] = Math.min(d[ponto * 4 + 3]!, 255 * (1 - t * t * (3 - 2 * t)));
+    });
+  return createImageBitmap(imagem);
+}
+
 maplibregl.addProtocol("relevo", async ({ url }) => {
   // relevo://altura/<versão>/<fator>/<z>/<x>/<y> ou relevo://cor/<versão>/1/<z>/<x>/<y>
   const [tipo, versao, fator, z, x, y] = url.slice("relevo://".length).split("/");
   const dados = guardados.get(versao!);
   if (!dados) throw new Error("relevo antigo");
-  return { data: tipo === "altura" ? await quadroDeAltura(dados, Number(fator), Number(z), Number(x), Number(y)) : await quadroDeCor(dados, Number(z), Number(x), Number(y)) };
+  const quadro = [Number(z), Number(x), Number(y)] as const;
+  return { data: await (tipo === "altura" ? quadroDeAltura(dados, Number(fator), ...quadro) : tipo === "nevoa" ? quadroDeNevoa(dados, ...quadro) : quadroDeCor(dados, ...quadro)) };
 });
 
 /** Guarda o relevo para o mapa pedir os quadros e devolve as fontes prontas. `soltar` libera a memória. */
@@ -172,12 +193,21 @@ export function prepararRelevo(relevo: Relevo, contornos: Poligono[], fatorDaSom
       return { poligono, oeste: Math.min(...lngs), leste: Math.max(...lngs), sul: Math.min(...lats), norte: Math.max(...lats) };
     }),
   });
-  const altura = (fator: number): maplibregl.RasterDEMSourceSpecification => ({ type: "raster-dem", encoding: "terrarium", tiles: [`relevo://altura/${versao}/${fator}/{z}/{x}/{y}`], tileSize: LADO_DA_ALTURA, maxzoom: ZOOM_DA_ALTURA, attribution: "Relevo: Copernicus DEM" });
+  // Tudo termina na região: fora dela nenhum quadro é pedido, nem os nossos nem os da foto de satélite do 3D.
+  const bounds: [number, number, number, number] = [
+    Math.min(...relevo.regioes.map((r) => r.oeste)),
+    Math.min(...relevo.regioes.map((r) => r.norte - (r.linhas - 1) * r.passoLat)),
+    Math.max(...relevo.regioes.map((r) => r.oeste + (r.colunas - 1) * r.passoLng)),
+    Math.max(...relevo.regioes.map((r) => r.norte)),
+  ];
+  const altura = (fator: number): maplibregl.RasterDEMSourceSpecification => ({ type: "raster-dem", encoding: "terrarium", tiles: [`relevo://altura/${versao}/${fator}/{z}/{x}/{y}`], tileSize: LADO_DA_ALTURA, maxzoom: ZOOM_DA_ALTURA, bounds, attribution: "Relevo: Copernicus DEM" });
   return {
     terreno: altura(1),
     /** O mesmo relevo já aumentado, só para a sombra: numa fazenda plana a sombra do relevo real não aparece. */
     sombra: altura(fatorDaSombra),
-    cor: { type: "raster", tiles: [`relevo://cor/${versao}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: ZOOM_DA_COR } satisfies maplibregl.RasterSourceSpecification,
+    cor: { type: "raster", tiles: [`relevo://cor/${versao}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: ZOOM_DA_COR, bounds } satisfies maplibregl.RasterSourceSpecification,
+    nevoa: { type: "raster", tiles: [`relevo://nevoa/${versao}/1/{z}/{x}/{y}`], tileSize: 256, maxzoom: ZOOM_DA_NEVOA, bounds } satisfies maplibregl.RasterSourceSpecification,
+    limites: bounds,
     soltar: () => void guardados.delete(versao),
   };
 }
