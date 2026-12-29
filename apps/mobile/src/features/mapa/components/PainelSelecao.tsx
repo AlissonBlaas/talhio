@@ -1,4 +1,4 @@
-import type { Operacao } from '@talhio/shared';
+import type { Operacao, RelevoDoTalhao } from '@talhio/shared';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,8 +27,12 @@ const OPERACAO: Record<Operacao, { rotulo: string; texto: string; fundo: string;
   colheita: { rotulo: 'Colheita', texto: cores.sucesso, fundo: cores.sucessoFundo, cor: cores.sucesso },
 };
 
+const metros = (m: number) => `${m.toFixed(1).replace('.', ',')} m`;
+
 type Props = {
   selecao: Selecao;
+  /** Só no mapa em 3D: a altitude do talhão, junto com o resto da ficha. */
+  altitude?: RelevoDoTalhao | null;
   aoFechar: () => void;
   aoVerMaquina: (maquinaId: string) => void;
   aoPlanejar: (talhaoId: string) => void;
@@ -38,7 +42,7 @@ type Props = {
 };
 
 /** Painel inferior do mapa: legenda quando nada está selecionado, detalhes quando há seleção. */
-export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoLinhaAb, aoEditarTalhao }: Props) {
+export function PainelSelecao({ selecao, altitude = null, aoFechar, aoVerMaquina, aoPlanejar, aoLinhaAb, aoEditarTalhao }: Props) {
   const { bottom } = useSafeAreaInsets();
   // Com o teclado aberto (largura do implemento), o painel sobe junto: senão o campo ficaria atrás do teclado.
   const teclado = useAlturaDoTeclado();
@@ -107,6 +111,13 @@ export function PainelSelecao({ selecao, aoFechar, aoVerMaquina, aoPlanejar, aoL
               <View style={styles.trilho}>
                 <View style={[styles.barra, { width: `${selecao.talhao.percentualFeito}%`, backgroundColor: OPERACAO[selecao.talhao.operacao].cor }]} />
               </View>
+            </View>
+          ) : null}
+          {altitude ? (
+            <View style={styles.dados}>
+              <Dado rotulo="Altitude média" valor={metros(altitude.mediaM)} />
+              <Dado rotulo="Mais baixo" valor={metros(altitude.minM)} />
+              <Dado rotulo="Mais alto" valor={metros(altitude.maxM)} />
             </View>
           ) : null}
           {/* Legenda e andamento por operação: a cor de cada linha do mapa e quanto do talhão ela já cobriu. */}

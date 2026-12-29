@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
@@ -5,11 +6,13 @@ import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { cores } from '@/shared/theme/tokens';
 
+import { PainelSelecao } from '../components/PainelSelecao';
 import { useMapa3D } from '../hooks/useMapa3D';
 
-/** A fazenda em 3D, com a camada de relevo (azul no baixo, vermelho no alto) e a imagem para compartilhar. */
+/** A fazenda em 3D, com a camada de relevo. Tocar num talhão ou máquina abre a mesma ficha do mapa normal, com a altitude junto. */
 export function Mapa3DScreen() {
   const mapa = useMapa3D();
+  const router = useRouter();
   return (
     <View style={styles.tela}>
       <CabecalhoTela voltar titulo="Mapa em 3D" subtitulo="Terreno e altitude dos talhões" />
@@ -40,6 +43,16 @@ export function Mapa3DScreen() {
           <View style={styles.porCima}>
             <Carregando />
           </View>
+        ) : mapa.selecao ? (
+          <PainelSelecao
+            selecao={mapa.selecao}
+            altitude={mapa.altitude}
+            aoFechar={mapa.limparSelecao}
+            aoVerMaquina={(id) => router.navigate({ pathname: '/maquina/[id]', params: { id } })}
+            aoPlanejar={(talhaoId) => router.navigate({ pathname: '/planejar', params: { talhaoId } })}
+            aoLinhaAb={(talhaoId) => router.navigate({ pathname: '/linha-ab', params: { talhaoId } })}
+            aoEditarTalhao={(id) => router.navigate({ pathname: '/novo-talhao', params: { id } })}
+          />
         ) : null}
       </View>
     </View>
@@ -49,6 +62,6 @@ export function Mapa3DScreen() {
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   mapa: { flex: 1 },
-  pagina: { flex: 1, backgroundColor: cores.mapaFundo },
+  pagina: { flex: 1, backgroundColor: '#000000' },
   porCima: { ...StyleSheet.absoluteFill, backgroundColor: cores.fundo },
 });

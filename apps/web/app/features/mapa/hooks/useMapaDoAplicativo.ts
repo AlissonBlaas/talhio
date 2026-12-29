@@ -1,13 +1,15 @@
-import type { StatusMaquina } from "@talhio/shared";
-import { useMemo, useState } from "react";
+import type { SelecaoNoMapa3D, StatusMaquina } from "@talhio/shared";
+import { useEffect, useMemo, useState } from "react";
 
-import type { Foco, Limites, MaquinasGeo, Rotulo, TalhoesGeo } from "~/mapa-motor";
+import type { AreaFeitaGeo, Foco, Limites, MaquinasGeo, Rotulo, TalhoesGeo } from "~/mapa-motor";
 
-import { entregarAoAplicativo, useDadosDoAplicativo } from "./useDadosDoAplicativo";
+import { avisarAoAplicativo, entregarAoAplicativo, useDadosDoAplicativo } from "./useDadosDoAplicativo";
 import { metros, useRelevo } from "./useRelevo";
 
 const NENHUM: never[] = [];
 const ZOOM_NA_MAQUINA = 15;
+/** Quanto da altura da tela a ficha do aplicativo cobre: o que foi tocado vai para a parte livre. */
+const PARTE_DA_FICHA = 0.5;
 
 const limitesDe = (contornos: { coordinates: number[][][] }[]): Limites | null => {
   let [oeste, sul, leste, norte] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -27,7 +29,16 @@ export function useMapaDoAplicativo() {
   const talhoes = dados.talhoes ?? NENHUM;
   const maquinas = dados.maquinas ?? NENHUM;
   const relevo = useRelevo(talhoes, { dados: dados.relevo ?? null, comecaEm3D: true, salvar: entregarAoAplicativo });
-  const [selecao, setSelecao] = useState<{ tipo: "talhao" | "maquina"; id: string } | null>(null);
+  const [selecao, setSelecao] = useState<SelecaoNoMapa3D>(null);
+  // O aplicativo novo mostra a ficha dele, a mesma do mapa normal: a página só avisa o toque e acompanha a escolha.
+  const fichaNoAplicativo = dados.selecao !== undefined;
+  useEffect(() => {
+    if (dados.selecao !== undefined) setSelecao(dados.selecao);
+  }, [dados.selecao]);
+  const escolher = (nova: SelecaoNoMapa3D) => {
+    setSelecao(nova);
+    avisarAoAplicativo({ tipo: "toque", selecao: nova });
+  };
   const [foco, setFoco] = useState<Foco | null>(null);
   const altitudes = relevo.altitudes;
 
@@ -51,6 +62,10 @@ export function useMapaDoAplicativo() {
     () => ({ type: "FeatureCollection", features: maquinas.map((m) => ({ type: "Feature", id: m.id, properties: { id: m.id, nome: m.nome, status: m.status, desenho: m.desenho }, geometry: { type: "Point", coordinates: [m.lng, m.lat] } })) }),
     [maquinas],
   );
+  const areaFeitaGeo = useMemo<AreaFeitaGeo>(
+    () => ({ type: "FeatureCollection", features: (dados.areaFeita ?? NENHUM).map(({ operacao, rastro, retangulos }) => ({ type: "Feature", properties: { operacao, rastro }, geometry: { type: "MultiPolygon", coordinates: retangulos } })) }),
+    [dados.areaFeita],
+  );
   const limites = useMemo(() => limitesDe(talhoes.map((t) => t.contorno)), [talhoes]);
 
   const talhao = selecao?.tipo === "talhao" ? talhoes.find((t) => t.id === selecao.id) : undefined;
@@ -61,18 +76,24 @@ export function useMapaDoAplicativo() {
     relevo,
     talhoesGeo,
     maquinasGeo,
+    areaFeitaGeo,
+    fichaNoAplicativo,
     rotulos,
     limites,
     foco,
     talhao: talhao ? { ...talhao, altitude: altitudes?.get(talhao.id) ?? null } : null,
     maquina: (maquina ?? null) as { id: string; nome: string; status: StatusMaquina } | null,
-    selecionarTalhao: (id: string | null) => setSelecao(id ? { tipo: "talhao", id } : null),
+    selecionarTalhao: (id: string | null) => {
+      escolher(id ? { tipo: "talhao", id } : null);
+      const caixa = limitesDe(talhoes.filter((t) => t.id === id).map((t) => t.contorno));
+      if (caixa && fichaNoAplicativo) setFoco({ limites: caixa, livreEmbaixo: PARTE_DA_FICHA });
+    },
     selecionarMaquina: (id: string) => {
       const m = maquinas.find((x) => x.id === id);
       if (!m) return;
-      setSelecao({ tipo: "maquina", id });
-      setFoco({ centro: [m.lng, m.lat], zoom: ZOOM_NA_MAQUINA });
+      escolher({ tipo: "maquina", id });
+      setFoco({ centro: [m.lng, m.lat], zoom: ZOOM_NA_MAQUINA, livreEmbaixo: fichaNoAplicativo ? PARTE_DA_FICHA : 0 });
     },
-    fechar: () => setSelecao(null),
+    fechar: () => escolher(null),
   };
 }

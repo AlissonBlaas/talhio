@@ -37,7 +37,7 @@ export type ParadasGeo = FeatureCollection<Point, { minutos: number }>;
 export type AreaFeitaGeo = FeatureCollection<MultiPolygon, { operacao: string; /** Só o rastro (sem área medida): sai mais apagado. */ rastro?: boolean }>;
 export type Rotulo = { id: string; texto: string; centro: [number, number] };
 /** Para onde a câmera vai agora. Objeto novo = vai de novo. */
-export type Foco = { centro: [number, number]; zoom: number } | { limites: Limites };
+export type Foco = ({ centro: [number, number]; zoom: number } | { limites: Limites }) & { /** Parte de baixo do mapa (0 a 1) coberta por outra coisa: o lugar fica no que sobra. */ livreEmbaixo?: number };
 /** `desenho` (trator, trator-plantadeira, colheitadeira, pulverizador) escolhe o desenho da máquina, como no aplicativo. */
 export type MaquinasGeo = FeatureCollection<Point, { id: string; nome: string; status: string; desenho?: string }>;
 /** Os mesmos desenhos das máquinas do mapa do aplicativo (PNG de 128 px, coloridos, vistos de cima). Mudou lá, mude aqui. */
@@ -124,11 +124,13 @@ type Props = {
 /** O terreno: os dados do servidor, os contornos onde a cor entra e o que está ligado. */
 export type RelevoNoMapa = { dados: Relevo; contornos: Poligono[]; tresD: boolean; cores: boolean; /** Quantas vezes a altura é aumentada no 3D (1 = tamanho real). */ aumento: number; /** O aumento que faz o relevo desta fazenda aparecer: vale para a sombra. */ aumentoSugerido: number };
 const INCLINACAO = 66;
+/** Tela em pé (celular): menos inclinado, senão metade dela seria céu. */
+const INCLINACAO_EM_PE = 50;
 const INCLINACAO_MAXIMA = 70;
 /** No 3D o mapa desenha menos pontos em tela retina (o terreno inteiro é redesenhado a cada quadro); no 2D, todos. */
 const NITIDEZ_NO_3D = 1.25;
-/** O horizonte do 3D: a foto se desfaz numa névoa clara, sem borda. */
-const CEU: maplibregl.SkySpecification = { "sky-color": "#A9C4D6", "horizon-color": COR_DA_NEVOA, "fog-color": COR_DA_NEVOA, "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.2 };
+/** O horizonte do 3D: tudo preto, da mesma cor em que a foto termina, para não aparecer borda nenhuma. */
+const CEU: maplibregl.SkySpecification = { "sky-color": COR_DA_NEVOA, "horizon-color": COR_DA_NEVOA, "fog-color": COR_DA_NEVOA, "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.2 };
 
 /** Pintura dos talhões: o selecionado fica neutro, de contorno branco (para a área feita aparecer); os outros, na cor da operação, mais fortes quanto mais feito. */
 function pinturaDosTalhoes(selecionadoId: string | null, comRelevo: boolean) {
@@ -446,7 +448,8 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
         m.setMaxPitch(INCLINACAO_MAXIMA);
         m.setSky(CEU);
         m.setPixelRatio(Math.min(window.devicePixelRatio, NITIDEZ_NO_3D));
-        m.easeTo({ pitch: INCLINACAO, duration: 900 });
+        const { clientWidth, clientHeight } = m.getContainer();
+        m.easeTo({ pitch: clientHeight > clientWidth ? INCLINACAO_EM_PE : INCLINACAO, duration: 900 });
       } else {
         m.once("moveend", () => {
           if (estavaEm3D.current) return;
@@ -552,8 +555,9 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
     const m = mapa.current;
     if (!m || !foco) return;
     const ir = () => {
-      if ("limites" in foco) m.fitBounds([foco.limites[0], foco.limites[1], foco.limites[2], foco.limites[3]], { padding: 80, duration: 700, maxZoom: 16 });
-      else m.flyTo({ center: foco.centro, zoom: Math.max(m.getZoom(), foco.zoom), duration: 900 });
+      const coberto = m.getContainer().clientHeight * (foco.livreEmbaixo ?? 0);
+      if ("limites" in foco) m.fitBounds([foco.limites[0], foco.limites[1], foco.limites[2], foco.limites[3]], { padding: coberto ? { top: 70, right: 50, bottom: coberto + 20, left: 50 } : 80, bearing: m.getBearing(), duration: 700, maxZoom: 16 });
+      else m.flyTo({ center: foco.centro, offset: [0, -coberto / 2], zoom: Math.max(m.getZoom(), foco.zoom), duration: 900 });
     };
     // Pedido que chega antes de o mapa abrir (o "Ver no mapa" de um registro) vai depois do enquadramento inicial.
     if (pronto.current) ir();

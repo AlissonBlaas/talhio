@@ -8,7 +8,8 @@ import { metros } from "../hooks/useRelevo";
 
 /**
  * O mapa 3D mostrado DENTRO do aplicativo do celular (a biblioteca de mapas de lá não desenha terreno). Não pede login
- * nem fala com a API: aberta num navegador comum, fica vazia.
+ * nem fala com a API: aberta num navegador comum, fica vazia. A ficha do que foi tocado é a do aplicativo, por cima da
+ * página; a daqui só aparece nos aplicativos que ainda não a mostram.
  */
 export function MapaDoAplicativoScreen() {
   const mapa = useMapaDoAplicativo();
@@ -18,6 +19,7 @@ export function MapaDoAplicativoScreen() {
       <MapaBase
         talhoes={mapa.talhoesGeo}
         maquinas={mapa.maquinasGeo}
+        areaFeita={mapa.areaFeitaGeo}
         rotulos={mapa.rotulos}
         limites={mapa.limites}
         foco={mapa.foco}
@@ -28,7 +30,7 @@ export function MapaDoAplicativoScreen() {
         relevo={mapa.relevo.noMapa}
       />
       {mapa.esperando ? null : <ControlesDoRelevo relevo={mapa.relevo} noCelular />}
-      {talhao || maquina ? (
+      {(talhao || maquina) && !mapa.fichaNoAplicativo ? (
         <div className="ficha-no-aplicativo" aria-live="polite">
           <div>
             <h2>{(talhao ?? maquina)!.nome}</h2>

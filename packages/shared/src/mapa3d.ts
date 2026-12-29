@@ -28,10 +28,26 @@ export type TalhaoNoMapa3D = z.infer<typeof TalhaoNoMapa3DSchema>;
 export const MaquinaNoMapa3DSchema = z.object({ id: z.string(), nome: z.string(), status: StatusMaquinaSchema, desenho: z.string(), lng: z.number(), lat: z.number() });
 export type MaquinaNoMapa3D = z.infer<typeof MaquinaNoMapa3DSchema>;
 
+/** O que está selecionado no mapa: um talhão ou uma máquina. */
+export const SelecaoNoMapa3DSchema = z.object({ tipo: z.enum(['talhao', 'maquina']), id: z.string() }).nullable();
+export type SelecaoNoMapa3D = z.infer<typeof SelecaoNoMapa3DSchema>;
+
+/** O chão já coberto no talhão selecionado: os retângulos de cada operação (`rastro` = sem área medida, sai mais apagado). */
+export const AreaFeitaNoMapa3DSchema = z.object({ operacao: z.string(), rastro: z.boolean().optional(), retangulos: z.array(PoligonoSchema.shape.coordinates) });
+
 /** Do aplicativo para a página (`window.receberDoApp`). Vai só a parte que mudou: as posições não levam o terreno junto. */
-export const DadosDoMapa3DSchema = z.object({ talhoes: z.array(TalhaoNoMapa3DSchema), maquinas: z.array(MaquinaNoMapa3DSchema), relevo: RelevoSchema }).partial();
+export const DadosDoMapa3DSchema = z
+  .object({
+    talhoes: z.array(TalhaoNoMapa3DSchema),
+    maquinas: z.array(MaquinaNoMapa3DSchema),
+    relevo: RelevoSchema,
+    /** Aplicativo que manda isto (mesmo nulo) mostra a ficha dele por cima da página; sem isto, a página mostra a dela. */
+    selecao: SelecaoNoMapa3DSchema,
+    areaFeita: z.array(AreaFeitaNoMapa3DSchema),
+  })
+  .partial();
 export type DadosDoMapa3D = z.infer<typeof DadosDoMapa3DSchema>;
 
-/** Da página para o aplicativo: abriu e pode receber os dados; ou a imagem do relevo (PNG em base64) para compartilhar. */
-export const AvisoDoMapa3DSchema = z.discriminatedUnion('tipo', [z.object({ tipo: z.literal('pronto') }), z.object({ tipo: z.literal('imagem'), base64: z.string().min(1) })]);
+/** Da página para o aplicativo: abriu e pode receber os dados; a imagem do relevo (PNG em base64) para compartilhar; ou o que a pessoa tocou no mapa. Aplicativo antigo ignora aviso que não conhece. */
+export const AvisoDoMapa3DSchema = z.discriminatedUnion('tipo', [z.object({ tipo: z.literal('pronto') }), z.object({ tipo: z.literal('imagem'), base64: z.string().min(1) }), z.object({ tipo: z.literal('toque'), selecao: SelecaoNoMapa3DSchema })]);
 export type AvisoDoMapa3D = z.infer<typeof AvisoDoMapa3DSchema>;

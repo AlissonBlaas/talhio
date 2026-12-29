@@ -51,6 +51,10 @@ export function useMapa3D() {
     return maquinasGeo.features.map((f) => ({ id: f.properties.id, nome: nomes.get(f.properties.id) ?? 'Máquina', status: f.properties.status, desenho: f.properties.desenho, lng: f.geometry.coordinates[0]!, lat: f.geometry.coordinates[1]! }));
   }, [maquinas, maquinasGeo]);
 
+  // O chão já coberto no talhão escolhido, como no mapa normal.
+  const { areaFeitaGeo, talhaoSelecionadoId, maquinaSelecionadaId } = mapa;
+  const daAreaFeita = useMemo<DadosDoMapa3D['areaFeita']>(() => areaFeitaGeo.features.map((f) => ({ operacao: f.properties.operacao, rastro: f.properties.rastro, retangulos: f.geometry.coordinates as [number, number][][][] })), [areaFeitaGeo]);
+
   // Cada parte vai quando muda: a posição nova de um trator não leva os contornos nem o terreno junto.
   const entregar = (dados: DadosDoMapa3D) => pagina.current?.injectJavaScript(`window.receberDoApp && window.receberDoApp(${JSON.stringify(dados)}); true;`);
   useEffect(() => {
@@ -64,6 +68,14 @@ export function useMapa3D() {
   }, [aberturas, relevo]);
 
   useEffect(() => {
+    if (aberturas) entregar({ areaFeita: daAreaFeita });
+  }, [aberturas, daAreaFeita]);
+  // Quem guarda a escolha é o aplicativo: fechar a ficha aqui desmarca lá também.
+  useEffect(() => {
+    if (aberturas) entregar({ selecao: talhaoSelecionadoId ? { tipo: 'talhao', id: talhaoSelecionadoId } : maquinaSelecionadaId ? { tipo: 'maquina', id: maquinaSelecionadaId } : null });
+  }, [aberturas, talhaoSelecionadoId, maquinaSelecionadaId]);
+
+  useEffect(() => {
     if (pronta || falhou) return;
     const relogio = setTimeout(() => setFalhou(true), PRAZO_PARA_ABRIR_MS);
     return () => clearTimeout(relogio);
@@ -75,7 +87,12 @@ export function useMapa3D() {
     setVez((v) => v + 1);
   };
 
+  const { selecao } = mapa;
   return {
+    /** O que foi tocado, com a mesma ficha do mapa normal, e a altitude do talhão. */
+    selecao,
+    altitude: selecao?.tipo === 'talhao' ? (relevo?.talhoes.find((t) => t.talhaoId === selecao.talhao.id) ?? null) : null,
+    limparSelecao: mapa.limparSelecao,
     pagina,
     vez,
     endereco: ENDERECO,
@@ -102,6 +119,11 @@ export function useMapa3D() {
       if (aviso.data.tipo === 'pronto') {
         setFalhou(false);
         setAberturas((n) => n + 1);
+      } else if (aviso.data.tipo === 'toque') {
+        const tocado = aviso.data.selecao;
+        if (!tocado) mapa.limparSelecao();
+        else if (tocado.tipo === 'talhao') mapa.selecionarTalhao(tocado.id);
+        else mapa.selecionarMaquina(tocado.id);
       } else compartilhar(aviso.data.base64).catch(() => Alert.alert('Não foi possível compartilhar', 'Tente de novo.'));
     },
   };

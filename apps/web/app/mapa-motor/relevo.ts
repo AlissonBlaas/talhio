@@ -7,12 +7,13 @@ import maplibregl from "maplibre-gl";
  * - `altura`: a altitude de cada ponto, para o terreno em 3D. Vai como a diferença para a altitude típica da região e
  *   se desfaz até zero na borda: o terreno acaba aos poucos, sem degrau, e fazenda alta não sai voando ao aumentar.
  * - `cor`: azul no baixo e vermelho no alto, só dentro dos talhões; em volta, a foto escurece e volta ao normal aos poucos.
- * - `nevoa`: o limite do 3D. Transparente na fazenda e fechando até a cor do horizonte na borda da região.
+ * - `nevoa`: o limite do 3D. Transparente na fazenda e escurecendo devagar, por vários quilômetros, até o preto do céu.
  */
 type Regiao = GradeDeAltitude & {
-  /** Em cada ponto da grade: a diferença para a altitude típica, já desfeita até zero na borda, e o peso da borda. */
+  /** Em cada ponto da grade: a diferença para a altitude típica, já desfeita até zero na borda. */
   desvios: Float32Array;
-  pesos: Float32Array;
+  /** O retângulo dos talhões (a região sem a folga): dele para fora a névoa vai fechando. */
+  miolo: [oeste: number, sul: number, leste: number, norte: number];
 };
 type Contorno = { poligono: Poligono; oeste: number; sul: number; leste: number; norte: number };
 type Dados = { grades: Regiao[]; cores: Uint8ClampedArray; escala: Relevo["escala"]; contornos: Contorno[] };
@@ -34,12 +35,14 @@ const TONS = 256;
  */
 const ZOOM_DA_ALTURA = 12;
 const ZOOM_DA_COR = 15;
-/** A cor em que o 3D termina: a do horizonte. */
-export const COR_DA_NEVOA = "#DCE5E2";
-const NEVOA = [0xdc, 0xe5, 0xe2] as const;
+/** A cor em que o 3D termina: a do céu. */
+export const COR_DA_NEVOA = "#000000";
+/**
+ * Em quantos graus de latitude (uns 10 km) a névoa vai do nada ao preto. É bem mais que a folga do relevo de propósito:
+ * dali em diante o terreno já é plano, e a foto continua escurecendo devagar em vez de acabar numa faixa.
+ */
+const ALCANCE_DA_NEVOA = 0.09;
 const ZOOM_DA_NEVOA = 12;
-/** Peso da borda a partir do qual a foto aparece inteira (abaixo dele a névoa vai fechando). */
-const PESO_SEM_NEVOA = 0.6;
 const ESCURO_EM_VOLTA = 0.6;
 
 const lngDe = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
@@ -51,13 +54,37 @@ const gradesDoQuadro = (grades: Regiao[], z: number, x: number, y: number) =>
 
 function prepararRegiao(grade: GradeDeAltitude): Regiao {
   const desvios = new Float32Array(grade.alturas.length);
-  const pesos = new Float32Array(grade.alturas.length);
   for (let l = 0, i = 0; l < grade.linhas; l++)
     for (let c = 0; c < grade.colunas; c++, i++) {
-      pesos[i] = pesoNaBorda(grade, grade.oeste + c * grade.passoLng, grade.norte - l * grade.passoLat, FAIXA_DA_BORDA);
-      desvios[i] = (grade.alturas[i]! - grade.baseM) * pesos[i]!;
+      desvios[i] = (grade.alturas[i]! - grade.baseM) * pesoNaBorda(grade, grade.oeste + c * grade.passoLng, grade.norte - l * grade.passoLat, FAIXA_DA_BORDA);
     }
-  return { ...grade, desvios, pesos };
+  const leste = grade.oeste + (grade.colunas - 1) * grade.passoLng;
+  const sul = grade.norte - (grade.linhas - 1) * grade.passoLat;
+  return { ...grade, desvios, miolo: [grade.oeste + FAIXA_DA_BORDA, sul + FAIXA_DA_BORDA, leste - FAIXA_DA_BORDA, grade.norte - FAIXA_DA_BORDA] };
+}
+
+/**
+ * Quanto cada ponto do quadro já saiu da fazenda: 0 nos talhões, subindo devagar até 1 no fim da névoa. A distância é
+ * em linha reta até o retângulo dos talhões, então os cantos ficam redondos. Com duas regiões, vale a mais perto.
+ */
+function afastamento(grades: Regiao[], lado: number, z: number, x: number, y: number): Float32Array {
+  const saida = new Float32Array(lado * lado).fill(1);
+  for (const { miolo: [oeste, sul, leste, norte] } of grades) {
+    const encolhe = Math.cos((((sul + norte) / 2) * Math.PI) / 180);
+    const dx = Float32Array.from({ length: lado }, (_, c) => {
+      const lng = lngDe(x + (c + 0.5) / lado, z);
+      return Math.max(0, oeste - lng, lng - leste) * encolhe;
+    });
+    for (let l = 0, i = 0; l < lado; l++) {
+      const lat = latDe(y + (l + 0.5) / lado, z);
+      const dy = Math.max(0, sul - lat, lat - norte);
+      for (let c = 0; c < lado; c++, i++) {
+        const t = Math.min(1, Math.hypot(dx[c]!, dy) / ALCANCE_DA_NEVOA);
+        saida[i] = Math.min(saida[i]!, t * t * (3 - 2 * t));
+      }
+    }
+  }
+  return saida;
 }
 
 /**
@@ -110,7 +137,8 @@ function tela(lado: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
 function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
   const [final, f] = tela(LADO_DA_COR);
   const daqui = gradesDoQuadro(grades, z, x, y);
-  if (daqui.length > 0) {
+  const longe = afastamento(grades, PONTOS_DE_COR, z, x, y);
+  if (longe.some((v) => v < 1)) {
     const cor = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
     const escuro = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
     for (const g of daqui)
@@ -122,11 +150,8 @@ function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: 
         cor.data[p + 1] = cores[tom + 1]!;
         cor.data[p + 2] = cores[tom + 2]!;
         cor.data[p + 3] = 255;
-        escuro.data[p] = 12;
-        escuro.data[p + 1] = 20;
-        escuro.data[p + 2] = 16;
-        escuro.data[p + 3] = 255 * ESCURO_EM_VOLTA * entre(g.pesos, i, g.colunas, fx, fy);
       });
+    longe.forEach((v, i) => escuro.data.set([12, 20, 16, 255 * ESCURO_EM_VOLTA * (1 - v)], i * 4));
     const [menor, m] = tela(PONTOS_DE_COR);
     f.imageSmoothingQuality = "high";
     m.putImageData(cor, 0, 0);
@@ -158,14 +183,7 @@ function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: 
 
 function quadroDeNevoa({ grades }: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
   const imagem = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
-  const d = imagem.data;
-  for (let i = 0; i < d.length; i += 4) d.set([...NEVOA, 255], i);
-  for (const g of gradesDoQuadro(grades, z, x, y))
-    percorrer(g, PONTOS_DE_COR, z, x, y, (ponto, i, fx, fy) => {
-      const t = Math.min(1, entre(g.pesos, i, g.colunas, fx, fy) / PESO_SEM_NEVOA);
-      // Com duas regiões perto uma da outra, vale a mais aberta.
-      d[ponto * 4 + 3] = Math.min(d[ponto * 4 + 3]!, 255 * (1 - t * t * (3 - 2 * t)));
-    });
+  afastamento(grades, PONTOS_DE_COR, z, x, y).forEach((v, i) => (imagem.data[i * 4 + 3] = 255 * v));
   return createImageBitmap(imagem);
 }
 
@@ -200,14 +218,18 @@ export function prepararRelevo(relevo: Relevo, contornos: Poligono[], fatorDaSom
     Math.max(...relevo.regioes.map((r) => r.oeste + (r.colunas - 1) * r.passoLng)),
     Math.max(...relevo.regioes.map((r) => r.norte)),
   ];
+  // A foto e a névoa vão além do terreno, até o preto fechar.
+  const folga = ALCANCE_DA_NEVOA - FAIXA_DA_BORDA;
+  const folgaLng = ALCANCE_DA_NEVOA / Math.cos((bounds[1] * Math.PI) / 180) - FAIXA_DA_BORDA;
+  const visivel: typeof bounds = [bounds[0] - folgaLng, bounds[1] - folga, bounds[2] + folgaLng, bounds[3] + folga];
   const altura = (fator: number): maplibregl.RasterDEMSourceSpecification => ({ type: "raster-dem", encoding: "terrarium", tiles: [`relevo://altura/${versao}/${fator}/{z}/{x}/{y}`], tileSize: LADO_DA_ALTURA, maxzoom: ZOOM_DA_ALTURA, bounds, attribution: "Relevo: Copernicus DEM" });
   return {
     terreno: altura(1),
     /** O mesmo relevo já aumentado, só para a sombra: numa fazenda plana a sombra do relevo real não aparece. */
     sombra: altura(fatorDaSombra),
-    cor: { type: "raster", tiles: [`relevo://cor/${versao}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: ZOOM_DA_COR, bounds } satisfies maplibregl.RasterSourceSpecification,
-    nevoa: { type: "raster", tiles: [`relevo://nevoa/${versao}/1/{z}/{x}/{y}`], tileSize: 256, maxzoom: ZOOM_DA_NEVOA, bounds } satisfies maplibregl.RasterSourceSpecification,
-    limites: bounds,
+    cor: { type: "raster", tiles: [`relevo://cor/${versao}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: ZOOM_DA_COR, bounds: visivel } satisfies maplibregl.RasterSourceSpecification,
+    nevoa: { type: "raster", tiles: [`relevo://nevoa/${versao}/1/{z}/{x}/{y}`], tileSize: 256, maxzoom: ZOOM_DA_NEVOA, bounds: visivel } satisfies maplibregl.RasterSourceSpecification,
+    limites: visivel,
     soltar: () => void guardados.delete(versao),
   };
 }

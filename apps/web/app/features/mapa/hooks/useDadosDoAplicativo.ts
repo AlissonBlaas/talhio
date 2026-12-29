@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-const avisar = (aviso: AvisoDoMapa3D) => window.ReactNativeWebView?.postMessage(JSON.stringify(aviso));
+export const avisarAoAplicativo = (aviso: AvisoDoMapa3D) => window.ReactNativeWebView?.postMessage(JSON.stringify(aviso));
 
 /**
  * A conversa com o aplicativo: a página avisa que abriu e guarda o que ele entrega. Só o próprio aplicativo consegue
@@ -23,7 +23,7 @@ export function useDadosDoAplicativo() {
       const lido = DadosDoMapa3DSchema.safeParse(recebido);
       if (lido.success) setDados((antes) => ({ ...antes, ...lido.data }));
     };
-    avisar({ tipo: "pronto" });
+    avisarAoAplicativo({ tipo: "pronto" });
     return () => void delete window.receberDoApp;
   }, []);
   return dados;
@@ -37,5 +37,5 @@ export async function entregarAoAplicativo(arquivo: Blob) {
     leitor.onerror = () => falha(leitor.error ?? new Error("imagem não lida"));
     leitor.readAsDataURL(arquivo);
   });
-  avisar({ tipo: "imagem", base64: endereco.slice(endereco.indexOf(",") + 1) });
+  avisarAoAplicativo({ tipo: "imagem", base64: endereco.slice(endereco.indexOf(",") + 1) });
 }
