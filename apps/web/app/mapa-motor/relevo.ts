@@ -1,4 +1,4 @@
-import { abrirRegiao, altitudeEm, corDaAltitude, pesoNaBorda, type GradeDeAltitude, type Poligono, type Relevo } from "@talhio/shared";
+import { abrirRegiao, corDaAltitude, pesoNaBorda, type GradeDeAltitude, type Poligono, type Relevo } from "@talhio/shared";
 import maplibregl from "maplibre-gl";
 
 /**
@@ -8,7 +8,13 @@ import maplibregl from "maplibre-gl";
  *   se desfaz até zero na borda: o terreno acaba aos poucos, sem degrau, e fazenda alta não sai voando ao aumentar.
  * - `cor`: azul no baixo e vermelho no alto, só dentro dos talhões; em volta, a foto escurece e volta ao normal aos poucos.
  */
-type Dados = { grades: GradeDeAltitude[]; escala: Relevo["escala"]; contornos: Poligono[] };
+type Regiao = GradeDeAltitude & {
+  /** Em cada ponto da grade: a diferença para a altitude típica, já desfeita até zero na borda, e o peso da borda. */
+  desvios: Float32Array;
+  pesos: Float32Array;
+};
+type Contorno = { poligono: Poligono; oeste: number; sul: number; leste: number; norte: number };
+type Dados = { grades: Regiao[]; cores: Uint8ClampedArray; escala: Relevo["escala"]; contornos: Contorno[] };
 const guardados = new Map<string, Dados>();
 let proximo = 1;
 
@@ -18,36 +24,73 @@ const LADO_DA_ALTURA = 256;
 const LADO_DA_COR = 512;
 /** Pontos de cor calculados por quadro: o resto é interpolado (a altitude muda devagar). */
 const PONTOS_DE_COR = 128;
+/** Cores prontas, do mais baixo ao mais alto: escolher uma da lista é bem mais barato que calcular em cada ponto. */
+const TONS = 256;
+/**
+ * Até que zoom cada quadro é calculado; acima disso o mapa amplia. O dado tem um ponto a cada 30 m: no 12 o quadro já
+ * tem essa medida, e ir além só dava mais quadros iguais para calcular a cada aproximação. A cor vai até o 15 por causa
+ * do recorte no contorno do talhão.
+ */
+const ZOOM_DA_ALTURA = 12;
+const ZOOM_DA_COR = 15;
 const ESCURO_EM_VOLTA = 0.6;
 
 const lngDe = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
 const latDe = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
 const yDe = (lat: number, z: number) => ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z;
 
-const gradesDoQuadro = (grades: GradeDeAltitude[], z: number, x: number, y: number) =>
+const gradesDoQuadro = (grades: Regiao[], z: number, x: number, y: number) =>
   grades.filter((g) => g.oeste < lngDe(x + 1, z) && g.oeste + g.colunas * g.passoLng > lngDe(x, z) && g.norte > latDe(y + 1, z) && g.norte - g.linhas * g.passoLat < latDe(y, z));
+
+function prepararRegiao(grade: GradeDeAltitude): Regiao {
+  const desvios = new Float32Array(grade.alturas.length);
+  const pesos = new Float32Array(grade.alturas.length);
+  for (let l = 0, i = 0; l < grade.linhas; l++)
+    for (let c = 0; c < grade.colunas; c++, i++) {
+      pesos[i] = pesoNaBorda(grade, grade.oeste + c * grade.passoLng, grade.norte - l * grade.passoLat, FAIXA_DA_BORDA);
+      desvios[i] = (grade.alturas[i]! - grade.baseM) * pesos[i]!;
+    }
+  return { ...grade, desvios, pesos };
+}
+
+/**
+ * Passa por todos os pontos de um quadro que caem na grade, com o índice do ponto da grade logo acima e à esquerda e as
+ * frações até o próximo. A conta de cada coluna é feita uma vez só: é o que faz o quadro sair em poucos milissegundos.
+ */
+function percorrer(g: Regiao, lado: number, z: number, x: number, y: number, fazer: (ponto: number, i: number, fx: number, fy: number) => void) {
+  const colunas = new Int32Array(lado);
+  const fracoes = new Float32Array(lado);
+  for (let c = 0; c < lado; c++) {
+    const gx = (lngDe(x + (c + 0.5) / lado, z) - g.oeste) / g.passoLng;
+    const dentro = gx >= 0 && gx <= g.colunas - 1;
+    colunas[c] = dentro ? Math.min(Math.floor(gx), g.colunas - 2) : -1;
+    fracoes[c] = dentro ? gx - colunas[c]! : 0;
+  }
+  for (let l = 0; l < lado; l++) {
+    const gy = (g.norte - latDe(y + (l + 0.5) / lado, z)) / g.passoLat;
+    if (!(gy >= 0 && gy <= g.linhas - 1)) continue;
+    const linha = Math.min(Math.floor(gy), g.linhas - 2);
+    for (let c = 0; c < lado; c++) if (colunas[c]! >= 0) fazer(l * lado + c, linha * g.colunas + colunas[c]!, fracoes[c]!, gy - linha);
+  }
+}
+const entre = (v: Float32Array, i: number, colunas: number, fx: number, fy: number) =>
+  (v[i]! * (1 - fx) + v[i + 1]! * fx) * (1 - fy) + (v[i + colunas]! * (1 - fx) + v[i + colunas + 1]! * fx) * fy;
 
 function quadroDeAltura({ grades }: Dados, fator: number, z: number, x: number, y: number): Promise<ImageBitmap> {
   const imagem = new ImageData(LADO_DA_ALTURA, LADO_DA_ALTURA);
-  const daqui = gradesDoQuadro(grades, z, x, y);
-  let i = 0;
-  for (let l = 0; l < LADO_DA_ALTURA; l++) {
-    const lat = latDe(y + (l + 0.5) / LADO_DA_ALTURA, z);
-    for (let c = 0; c < LADO_DA_ALTURA; c++, i += 4) {
-      const lng = lngDe(x + (c + 0.5) / LADO_DA_ALTURA, z);
-      let altura = 0;
-      for (const g of daqui) {
-        const a = altitudeEm(g, lng, lat);
-        if (a !== null) altura = (a - g.baseM) * fator * pesoNaBorda(g, lng, lat, FAIXA_DA_BORDA);
-      }
-      // Formato "terrarium": metros + 32768, em três partes.
-      const v = altura + 32768;
-      imagem.data[i] = v >> 8;
-      imagem.data[i + 1] = v & 255;
-      imagem.data[i + 2] = (v - Math.floor(v)) * 256;
-      imagem.data[i + 3] = 255;
-    }
+  const d = imagem.data;
+  // Formato "terrarium": metros + 32768, em três partes. Fora da região, altura zero.
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = 128;
+    d[i + 3] = 255;
   }
+  for (const g of gradesDoQuadro(grades, z, x, y))
+    percorrer(g, LADO_DA_ALTURA, z, x, y, (ponto, i, fx, fy) => {
+      const v = entre(g.desvios, i, g.colunas, fx, fy) * fator + 32768;
+      d[ponto * 4] = v >> 8;
+      d[ponto * 4 + 1] = v & 255;
+      d[ponto * 4 + 2] = (v - Math.floor(v)) * 256;
+    });
   return createImageBitmap(imagem);
 }
 
@@ -57,33 +100,36 @@ function tela(lado: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   return [canvas, canvas.getContext("2d")!];
 }
 
-function quadroDeCor({ grades, escala, contornos }: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
+function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
   const [final, f] = tela(LADO_DA_COR);
   const daqui = gradesDoQuadro(grades, z, x, y);
   if (daqui.length > 0) {
     const cor = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
     const escuro = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
-    let i = 0;
-    for (let l = 0; l < PONTOS_DE_COR; l++) {
-      const lat = latDe(y + (l + 0.5) / PONTOS_DE_COR, z);
-      for (let c = 0; c < PONTOS_DE_COR; c++, i += 4) {
-        const lng = lngDe(x + (c + 0.5) / PONTOS_DE_COR, z);
-        for (const g of daqui) {
-          const a = altitudeEm(g, lng, lat);
-          if (a === null) continue;
-          cor.data.set([...corDaAltitude(a, escala), 255], i);
-          escuro.data.set([12, 20, 16, 255 * ESCURO_EM_VOLTA * pesoNaBorda(g, lng, lat, FAIXA_DA_BORDA)], i);
-        }
-      }
-    }
+    for (const g of daqui)
+      percorrer(g, PONTOS_DE_COR, z, x, y, (ponto, i, fx, fy) => {
+        const t = (entre(g.alturas, i, g.colunas, fx, fy) - escala.baixoM) / (escala.altoM - escala.baixoM);
+        const tom = Math.round(Math.max(0, Math.min(1, t)) * (TONS - 1)) * 3;
+        const p = ponto * 4;
+        cor.data[p] = cores[tom]!;
+        cor.data[p + 1] = cores[tom + 1]!;
+        cor.data[p + 2] = cores[tom + 2]!;
+        cor.data[p + 3] = 255;
+        escuro.data[p] = 12;
+        escuro.data[p + 1] = 20;
+        escuro.data[p + 2] = 16;
+        escuro.data[p + 3] = 255 * ESCURO_EM_VOLTA * entre(g.pesos, i, g.colunas, fx, fy);
+      });
     const [menor, m] = tela(PONTOS_DE_COR);
     f.imageSmoothingQuality = "high";
     m.putImageData(cor, 0, 0);
     // A cor só entra dentro dos talhões: o recorte segue o contorno de verdade em qualquer zoom.
     f.save();
     f.beginPath();
-    for (const contorno of contornos)
-      for (const anel of contorno.coordinates) {
+    const [oeste, leste, norte, sul] = [lngDe(x, z), lngDe(x + 1, z), latDe(y, z), latDe(y + 1, z)];
+    for (const c of contornos) {
+      if (c.oeste > leste || c.leste < oeste || c.sul > norte || c.norte < sul) continue;
+      for (const anel of c.poligono.coordinates) {
         anel.forEach(([lng, lat], n) => {
           const px = (((lng + 180) / 360) * 2 ** z - x) * LADO_DA_COR;
           const py = (yDe(lat, z) - y) * LADO_DA_COR;
@@ -92,6 +138,7 @@ function quadroDeCor({ grades, escala, contornos }: Dados, z: number, x: number,
         });
         f.closePath();
       }
+    }
     f.clip();
     f.drawImage(menor, 0, 0, LADO_DA_COR, LADO_DA_COR);
     f.restore();
@@ -113,13 +160,24 @@ maplibregl.addProtocol("relevo", async ({ url }) => {
 /** Guarda o relevo para o mapa pedir os quadros e devolve as fontes prontas. `soltar` libera a memória. */
 export function prepararRelevo(relevo: Relevo, contornos: Poligono[], fatorDaSombra: number) {
   const versao = String(proximo++);
-  guardados.set(versao, { grades: relevo.regioes.map(abrirRegiao), escala: relevo.escala, contornos });
-  const altura = (fator: number): maplibregl.RasterDEMSourceSpecification => ({ type: "raster-dem", encoding: "terrarium", tiles: [`relevo://altura/${versao}/${fator}/{z}/{x}/{y}`], tileSize: LADO_DA_ALTURA, maxzoom: 13, attribution: "Relevo: Copernicus DEM" });
+  const { baixoM, altoM } = relevo.escala;
+  guardados.set(versao, {
+    grades: relevo.regioes.map((r) => prepararRegiao(abrirRegiao(r))),
+    cores: Uint8ClampedArray.from(Array.from({ length: TONS }, (_, i) => corDaAltitude(baixoM + ((altoM - baixoM) * i) / (TONS - 1), relevo.escala)).flat()),
+    escala: relevo.escala,
+    contornos: contornos.map((poligono) => {
+      const anel = poligono.coordinates[0] ?? [];
+      const lngs = anel.map((p) => p[0]!);
+      const lats = anel.map((p) => p[1]!);
+      return { poligono, oeste: Math.min(...lngs), leste: Math.max(...lngs), sul: Math.min(...lats), norte: Math.max(...lats) };
+    }),
+  });
+  const altura = (fator: number): maplibregl.RasterDEMSourceSpecification => ({ type: "raster-dem", encoding: "terrarium", tiles: [`relevo://altura/${versao}/${fator}/{z}/{x}/{y}`], tileSize: LADO_DA_ALTURA, maxzoom: ZOOM_DA_ALTURA, attribution: "Relevo: Copernicus DEM" });
   return {
     terreno: altura(1),
     /** O mesmo relevo já aumentado, só para a sombra: numa fazenda plana a sombra do relevo real não aparece. */
     sombra: altura(fatorDaSombra),
-    cor: { type: "raster", tiles: [`relevo://cor/${versao}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: 17 } satisfies maplibregl.RasterSourceSpecification,
+    cor: { type: "raster", tiles: [`relevo://cor/${versao}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: ZOOM_DA_COR } satisfies maplibregl.RasterSourceSpecification,
     soltar: () => void guardados.delete(versao),
   };
 }

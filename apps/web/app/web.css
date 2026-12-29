@@ -1654,7 +1654,17 @@ input[type="date"] {
 }
 
 /* Mapa: o que já foi feito, filtros e nomes dos talhões */
+.rotulos-do-mapa {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 .rotulo-do-talhao {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(21, 50, 31, 0.78);

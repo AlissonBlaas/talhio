@@ -124,6 +124,8 @@ type Props = {
 export type RelevoNoMapa = { dados: Relevo; contornos: Poligono[]; tresD: boolean; cores: boolean; /** Quantas vezes a altura é aumentada no 3D (1 = tamanho real). */ aumento: number; /** O aumento que faz o relevo desta fazenda aparecer: vale para a sombra. */ aumentoSugerido: number };
 const INCLINACAO = 66;
 const INCLINACAO_MAXIMA = 75;
+/** No 3D o mapa desenha menos pontos em tela retina (o terreno inteiro é redesenhado a cada quadro); no 2D, todos. */
+const NITIDEZ_NO_3D = 1.25;
 /** O horizonte do 3D: a foto se desfaz numa névoa clara, sem borda. */
 const CEU: maplibregl.SkySpecification = { "sky-color": "#A9C4D6", "horizon-color": "#DCE5E2", "fog-color": "#DCE5E2", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.2 };
 
@@ -285,10 +287,16 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
         const [talhao] = m.queryRenderedFeatures(evento.point, { layers: ["talhoes-fundo"] });
         tocar.current.aoTocarTalhao(talhao ? String(talhao.properties.id) : null);
       });
-      for (const camada of ["talhoes-fundo", "maquinas", "maquinas-grupo", "registros"]) {
-        m.on("mouseenter", camada, () => (m.getCanvas().style.cursor = "pointer"));
-        m.on("mouseleave", camada, () => (m.getCanvas().style.cursor = ""));
-      }
+      // A mãozinha: UMA pergunta para as quatro camadas, com o mouse e o mapa parados. No 3D cada pergunta lê a placa de
+      // vídeo de volta; uma por camada a cada movimento do mouse deixava o mapa pesado.
+      let espera: ReturnType<typeof setTimeout> | undefined;
+      m.on("mousemove", ({ point }) => {
+        clearTimeout(espera);
+        espera = setTimeout(() => {
+          if (mapa.current !== m || m.isMoving()) return;
+          m.getCanvas().style.cursor = m.queryRenderedFeatures(point, { layers: ["talhoes-fundo", "maquinas", "maquinas-grupo", "registros"] }).length > 0 ? "pointer" : "";
+        }, 60);
+      });
       pronto.current = true;
     });
     // A caixa muda de tamanho (janela, painel ao lado): o mapa acompanha, senão desenha no tamanho antigo.
@@ -404,10 +412,13 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
       if (tresD) {
         m.setMaxPitch(INCLINACAO_MAXIMA);
         m.setSky(CEU);
+        m.setPixelRatio(Math.min(window.devicePixelRatio, NITIDEZ_NO_3D));
         m.easeTo({ pitch: INCLINACAO, duration: 900 });
       } else {
         m.once("moveend", () => {
-          if (!estavaEm3D.current) m.setMaxPitch(0);
+          if (estavaEm3D.current) return;
+          m.setMaxPitch(0);
+          m.setPixelRatio(window.devicePixelRatio);
         });
         m.easeTo({ pitch: 0, bearing: 0, duration: 700 });
       }
@@ -422,51 +433,68 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
 
   // Nomes dos talhões: elementos da página presos ao mapa. Só aparecem os que cabem sem um cobrir o outro (os
   // primeiros da lista têm a preferência, o selecionado sempre aparece), e a conta é refeita quando a câmera PARA.
-  const nomes = useRef<{ id: string; elemento: HTMLElement; centro: [number, number] }[]>([]);
+  // De propósito sem `maplibregl.Marker`: no 3D cada marcador lê a tela de volta da placa de vídeo a cada quadro para
+  // saber se um morro o cobre; com 227 talhões eram 460 leituras por quadro, e o mapa travava. Aqui só os nomes à
+  // vista (até 40) são movidos, com uma conta simples por nome.
+  const nomes = useRef<{ id: string; elemento: HTMLElement; centro: [number, number]; largura: number; altura: number }[]>([]);
+  const moverNomes = useRef(() => {});
+  moverNomes.current = () => {
+    const m = mapa.current;
+    if (!m) return;
+    for (const nome of nomes.current) {
+      if (nome.elemento.hidden) continue;
+      const ponto = m.project(nome.centro);
+      nome.elemento.style.transform = `translate(${ponto.x.toFixed(1)}px, ${ponto.y.toFixed(1)}px) translate(-50%, -50%)`;
+    }
+  };
   const arrumarNomes = useRef(() => {});
   arrumarNomes.current = () => {
     const m = mapa.current;
     if (!m) return;
-    const tela = m.getContainer().getBoundingClientRect();
+    const { clientWidth: larguraDaTela, clientHeight: alturaDaTela } = m.getContainer();
     const ocupados: { x0: number; y0: number; x1: number; y1: number }[] = [];
     const selecionado = dados.current.talhaoSelecionadoId;
     const naOrdem = [...nomes.current].sort((a, b) => Number(b.id === selecionado) - Number(a.id === selecionado));
     for (const nome of naOrdem) {
       const ponto = m.project(nome.centro);
-      // Mede com o nome visível (escondido, a largura é zero).
-      nome.elemento.style.visibility = "hidden";
-      nome.elemento.hidden = false;
-      const largura = nome.elemento.offsetWidth + FOLGA_ENTRE_NOMES;
-      const altura = nome.elemento.offsetHeight + FOLGA_ENTRE_NOMES;
+      const largura = nome.largura + FOLGA_ENTRE_NOMES;
+      const altura = nome.altura + FOLGA_ENTRE_NOMES;
       const caixaDoNome = { x0: ponto.x - largura / 2, y0: ponto.y - altura / 2, x1: ponto.x + largura / 2, y1: ponto.y + altura / 2 };
-      const naTela = caixaDoNome.x1 > 0 && caixaDoNome.y1 > 0 && caixaDoNome.x0 < tela.width && caixaDoNome.y0 < tela.height;
+      const naTela = caixaDoNome.x1 > 0 && caixaDoNome.y1 > 0 && caixaDoNome.x0 < larguraDaTela && caixaDoNome.y0 < alturaDaTela;
       const livre = !ocupados.some((o) => caixaDoNome.x0 < o.x1 && caixaDoNome.x1 > o.x0 && caixaDoNome.y0 < o.y1 && caixaDoNome.y1 > o.y0);
       const mostra = naTela && (nome.id === selecionado || (livre && ocupados.length < MAXIMO_DE_NOMES));
       nome.elemento.hidden = !mostra;
-      nome.elemento.style.visibility = "";
       if (mostra) ocupados.push(caixaDoNome);
     }
+    moverNomes.current();
   };
   useEffect(() => {
     const m = mapa.current;
     if (!m || !rotulos?.length) return;
-    const marcas = rotulos.map((rotulo) => {
+    const camada = document.createElement("div");
+    camada.className = "rotulos-do-mapa";
+    const elementos = rotulos.map((rotulo) => {
       const elemento = document.createElement("span");
       elemento.className = "rotulo-do-talhao";
       elemento.textContent = rotulo.texto;
-      elemento.hidden = true;
-      return { id: rotulo.id, elemento, centro: rotulo.centro, marca: new maplibregl.Marker({ element: elemento, opacityWhenCovered: "1" }).setLngLat(rotulo.centro).addTo(m) };
+      camada.append(elemento);
+      return elemento;
     });
-    nomes.current = marcas;
+    m.getCanvasContainer().append(camada);
+    // O tamanho de cada nome é medido uma vez só, todos juntos.
+    nomes.current = rotulos.map((rotulo, i) => ({ id: rotulo.id, elemento: elementos[i]!, centro: rotulo.centro, largura: elementos[i]!.offsetWidth, altura: elementos[i]!.offsetHeight }));
     const arrumar = () => arrumarNomes.current();
+    const mover = () => moverNomes.current();
     arrumar();
+    m.on("render", mover);
     m.on("moveend", arrumar);
     m.on("load", arrumar);
     return () => {
+      m.off("render", mover);
       m.off("moveend", arrumar);
       m.off("load", arrumar);
       nomes.current = [];
-      marcas.forEach(({ marca }) => marca.remove());
+      camada.remove();
     };
   }, [rotulos]);
   useEffect(() => {
