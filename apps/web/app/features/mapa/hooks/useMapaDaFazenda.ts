@@ -1,4 +1,4 @@
-import type { Maquina, OperacaoNoMapa, StatusMaquina } from "@talhio/shared";
+import { aguaPorExtenso, type Maquina, type OperacaoNoMapa, type StatusMaquina } from "@talhio/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -10,7 +10,7 @@ import type { AreaFeitaGeo, Foco, Limites, MaquinasGeo, ParadasGeo, RastrosGeo, 
 import { maquinasApi } from "../api/maquinasApi";
 import { SEM_AREA, areaFeita } from "../areaFeita";
 import { mapaKeys } from "../mapa.keys";
-import { metros, useRelevo } from "./useRelevo";
+import { useRelevo } from "./useRelevo";
 
 export const OPERACOES: { valor: OperacaoNoMapa; rotulo: string; cor: string }[] = [
   { valor: "plantio", rotulo: "Plantio", cor: "#F08A3C" },
@@ -97,7 +97,7 @@ export function useMapaDaFazenda() {
   }, [andamento, filtros.operacoes]);
 
   const relevo = useRelevo(talhoes);
-  const altitudes = relevo.cores ? relevo.altitudes : null;
+  const { textoNoNome } = relevo;
 
   const talhoesGeo = useMemo<TalhoesGeo>(
     () => ({
@@ -118,10 +118,10 @@ export function useMapaDaFazenda() {
         .flatMap((t) => {
           const caixa = limitesDe(t.contorno.coordinates[0] ?? []);
           const feito = feitoPorTalhao.get(t.id);
-          const altitude = altitudes?.get(t.id);
-          return caixa ? [{ id: t.id, texto: altitude ? `${sigla(t.nome)} · ${metros(altitude.mediaM)}` : feito && !altitudes ? `${sigla(t.nome)} · ${feito.pct}%` : sigla(t.nome), centro: [(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2] as [number, number] }] : [];
+          const daCamada = textoNoNome?.(t.id);
+          return caixa ? [{ id: t.id, texto: daCamada ? `${sigla(t.nome)} · ${daCamada}` : feito && !textoNoNome ? `${sigla(t.nome)} · ${feito.pct}%` : sigla(t.nome), centro: [(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2] as [number, number] }] : [];
         }),
-    [talhoes, feitoPorTalhao, altitudes],
+    [talhoes, feitoPorTalhao, textoNoNome],
   );
   const maquinasGeo = useMemo<MaquinasGeo>(
     () => ({ type: "FeatureCollection", features: maquinas.flatMap((m) => (m.posicao ? [{ type: "Feature" as const, id: m.id, properties: { id: m.id, nome: m.nome, status: m.status, desenho: m.tipo === "trator" && m.operacaoDoImplemento === "plantio" ? "trator-plantadeira" : m.tipo }, geometry: { type: "Point" as const, coordinates: [m.posicao.lng, m.posicao.lat] } }] : [])) }),
@@ -197,6 +197,8 @@ export function useMapaDaFazenda() {
           ...talhaoSelecionado,
           onde: situacao(talhaoSelecionado).texto,
           altitude: relevo.altitudes?.get(talhaoSelecionado.id) ?? null,
+          /** Só com a água lida: a parte do talhão com água à vista no dia da imagem. */
+          agua: relevo.agua.aguas?.has(talhaoSelecionado.id) ? aguaPorExtenso(relevo.agua.aguas.get(talhaoSelecionado.id)!) : null,
           maquinas: todasAsMaquinas.filter((m) => m.talhaoId === talhaoSelecionado.id),
           /** Quanto de cada operação cobriu o talhão. `medido` falso = só o rastro (falta a largura do implemento): sem porcentagem. */
           feito: (cobertura?.porOperacao ?? []).map((o) => ({ operacao: o.operacao, medido: o.medido, pct: Math.round(o.cobertaPct), ate: o.ate, oculto: !filtros.operacoes.has(o.operacao) })),

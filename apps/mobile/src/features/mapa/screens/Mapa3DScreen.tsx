@@ -18,7 +18,7 @@ export function Mapa3DScreen() {
       <CabecalhoTela
         voltar
         titulo="Mapa em 3D"
-        subtitulo={mapa.baixandoPdf ? 'Montando o PDF, leva uns segundos…' : 'Terreno e altitude dos talhões'}
+        subtitulo={mapa.baixandoPdf ? 'Montando o PDF, leva uns segundos…' : 'Relevo e água dos talhões'}
         direita={
           <Pressable accessibilityRole="button" accessibilityLabel="PDF do relevo e da água" accessibilityState={{ busy: mapa.baixandoPdf }} disabled={mapa.baixandoPdf} onPress={mapa.baixarPdf} style={styles.pdf}>
             {mapa.baixandoPdf ? <ActivityIndicator color={cores.sobreMilho} /> : <Text style={styles.pdfTexto}>PDF</Text>}
@@ -56,6 +56,7 @@ export function Mapa3DScreen() {
           <PainelSelecao
             selecao={mapa.selecao}
             altitude={mapa.altitude}
+            agua={mapa.agua}
             aoFechar={mapa.limparSelecao}
             aoVerMaquina={(id) => router.navigate({ pathname: '/maquina/[id]', params: { id } })}
             aoPlanejar={(talhaoId) => router.navigate({ pathname: '/planejar', params: { talhaoId } })}

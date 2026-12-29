@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { AguaSchema } from './agua';
 import { PoligonoSchema } from './geo';
 import { StatusMaquinaSchema } from './maquinas';
 import { RelevoSchema } from './relevo';
@@ -44,10 +45,14 @@ export const DadosDoMapa3DSchema = z
     /** Aplicativo que manda isto (mesmo nulo) mostra a ficha dele por cima da página; sem isto, a página mostra a dela. */
     selecao: SelecaoNoMapa3DSchema,
     areaFeita: z.array(AreaFeitaNoMapa3DSchema),
+    /** Aplicativo que manda isto (mesmo nulo) sabe buscar a água quando a página pede; sem isto, o botão não aparece. */
+    agua: AguaSchema.nullable(),
+    /** Por que a água não veio, para a página dizer; nulo = sem erro. */
+    erroDaAgua: z.string().nullable(),
   })
   .partial();
 export type DadosDoMapa3D = z.infer<typeof DadosDoMapa3DSchema>;
 
-/** Da página para o aplicativo: abriu e pode receber os dados; a imagem do relevo (JPEG em base64; PNG para o aplicativo que não manda `selecao`) para compartilhar; ou o que a pessoa tocou no mapa. Aplicativo antigo ignora aviso que não conhece. */
-export const AvisoDoMapa3DSchema = z.discriminatedUnion('tipo', [z.object({ tipo: z.literal('pronto') }), z.object({ tipo: z.literal('imagem'), base64: z.string().min(1) }), z.object({ tipo: z.literal('toque'), selecao: SelecaoNoMapa3DSchema })]);
+/** Da página para o aplicativo: abriu e pode receber os dados; a imagem do relevo (JPEG em base64; PNG para o aplicativo que não manda `selecao`) para compartilhar; o que a pessoa tocou no mapa; ou a pessoa ligou a água e a página precisa dela. Aplicativo antigo ignora aviso que não conhece. */
+export const AvisoDoMapa3DSchema = z.discriminatedUnion('tipo', [z.object({ tipo: z.literal('pronto') }), z.object({ tipo: z.literal('imagem'), base64: z.string().min(1) }), z.object({ tipo: z.literal('toque'), selecao: SelecaoNoMapa3DSchema }), z.object({ tipo: z.literal('agua') })]);
 export type AvisoDoMapa3D = z.infer<typeof AvisoDoMapa3DSchema>;

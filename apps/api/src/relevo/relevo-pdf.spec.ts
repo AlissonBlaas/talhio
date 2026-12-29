@@ -1,4 +1,4 @@
-import type { Talhao } from '@talhio/shared';
+import { abrirPontosDaAgua, AguaSchema, PONTO_DA_AGUA, textoDaAgua, type Talhao } from '@talhio/shared';
 
 import type { TalhoesService } from '../talhoes/talhoes.service.js';
 import { AGUA, AguaService, classificar, ESCONDIDO, FECHADO, MOLHADO, pontosEscondidos, SECO } from './agua.service.js';
@@ -103,6 +103,19 @@ describe('PDF do relevo e da água', () => {
     expect(paginas(completo)).toBe(3);
     const fora: ImagensDeSatelite = { passagens: () => Promise.reject(new Error('fora')), ler: () => Promise.reject(new Error('fora')) };
     expect(paginas(await montar([A, B], fora).gerar('org', HOJE))).toBe(2);
+  });
+
+  it('a camada da água leva só os pontos dentro dos talhões e os mesmos números do PDF', async () => {
+    const agua = AguaSchema.parse(await montar([A, B], satelite(['2026-12-26']).imagens).agua('org', HOJE));
+    const [regiao] = agua.regioes;
+    expect(regiao!.dia).toBe('2026-12-26');
+    const pontos = abrirPontosDaAgua(regiao!);
+    expect(new Set(pontos)).toEqual(new Set([PONTO_DA_AGUA.FORA, PONTO_DA_AGUA.AGUA, PONTO_DA_AGUA.FECHADO]));
+    expect(pontos[0]).toBe(PONTO_DA_AGUA.FORA);
+    expect(agua.talhoes.map((t) => [t.talhaoId, textoDaAgua(t.agua)])).toEqual([['a', '100%'], ['b', 'fechada']]);
+    expect((await montar([A], satelite([]).imagens).agua('org', HOJE)).regioes).toEqual([]);
+    const fora: ImagensDeSatelite = { passagens: () => Promise.reject(new Error('fora')), ler: () => Promise.reject(new Error('fora')) };
+    await expect(montar([A], fora).agua('org', HOJE)).rejects.toMatchObject({ response: { codigo: 'AGUA_INDISPONIVEL' } });
   });
 
   it('sem talhão e sem a foto de fundo responde com o motivo', async () => {

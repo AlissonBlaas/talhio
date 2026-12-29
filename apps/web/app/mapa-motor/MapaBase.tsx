@@ -15,10 +15,10 @@ import grupo8 from "./imagens/grupo-8.png";
 import grupo9 from "./imagens/grupo-9.png";
 import grupoMais from "./imagens/grupo-mais.png";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Poligono, Relevo } from "@talhio/shared";
+import type { Agua, Poligono, Relevo } from "@talhio/shared";
 import { memo, useEffect, useRef } from "react";
 
-import { COR_DA_NEVOA, FAIXA_DA_BORDA, prepararRelevo } from "./relevo";
+import { COR_DA_NEVOA, FAIXA_DA_BORDA, prepararRelevo, type RelevoPreparado } from "./relevo";
 
 /**
  * O mapa do Talhio na web. É o ÚNICO lugar do app web que conhece a biblioteca de mapas (`scripts/verificar-mapa.mjs`
@@ -123,10 +123,13 @@ type Props = {
 };
 
 /** O terreno: os dados do servidor, os contornos onde a cor entra e o que está ligado. */
-export type RelevoNoMapa = { dados: Relevo; contornos: Poligono[]; tresD: boolean; cores: boolean; /** Quantas vezes a altura é aumentada no 3D (1 = tamanho real). */ aumento: number; /** O aumento que faz o relevo desta fazenda aparecer: vale para a sombra. */ aumentoSugerido: number };
+export type RelevoNoMapa = { dados: Relevo; contornos: Poligono[]; tresD: boolean; cores: boolean; /** A água na imagem de satélite, no lugar das cores de altitude. */ agua?: Agua | null; /** Quantas vezes a altura é aumentada no 3D (1 = tamanho real). */ aumento: number; /** O aumento que faz o relevo desta fazenda aparecer: vale para a sombra. */ aumentoSugerido: number };
 const INCLINACAO = 66;
 /** Tela em pé (celular): menos inclinado, senão metade dela seria céu. */
-const INCLINACAO_EM_PE = 50;
+const INCLINACAO_EM_PE = 40;
+/** No 3D em pé a fazenda é larga e a tela estreita: chega mais perto que o quadro inteiro, senão metade da tela é céu. */
+const MAIS_PERTO_EM_PE = 0.5;
+const emPe = (m: maplibregl.Map) => m.getContainer().clientHeight > m.getContainer().clientWidth;
 const INCLINACAO_MAXIMA = 70;
 /** No 3D o mapa desenha menos pontos em tela retina (o terreno inteiro é redesenhado a cada quadro); no 2D, todos. */
 const NITIDEZ_NO_3D = 1.25;
@@ -169,7 +172,10 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
   // Os manipuladores podem ser recriados à vontade: o mapa sempre chama o mais novo.
   const tocar = useRef({ aoTocarTalhao, aoTocarMaquina, aoTocarRegistro });
   tocar.current = { aoTocarTalhao, aoTocarMaquina, aoTocarRegistro };
-  const comRelevo = relevo?.cores === true;
+  const comCores = relevo?.cores === true;
+  const agua = relevo?.agua ?? null;
+  // Altitude ou água pintando os talhões: o que já foi feito sai da frente.
+  const comRelevo = comCores || agua !== null;
   const dados = useRef({ talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId, comRelevo });
   dados.current = { talhoes, maquinas, rastros, paradas, areaFeita, registros, talhaoSelecionadoId, maquinaSelecionadaId, registroSelecionadoId, comRelevo };
 
@@ -384,14 +390,16 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
     }
     if (!m.getLayer("relevo-cor")) return;
     const mostrar = (camada: string, sim: boolean) => m.setLayoutProperty(camada, "visibility", sim ? "visible" : "none");
-    mostrar("relevo-cor", comRelevo);
+    mostrar("relevo-cor", comCores);
     // No 3D a foto do mundo inteiro dá lugar à da fazenda, que termina na névoa.
     for (const camada of ["limite-fundo", "limite-foto", "limite-nevoa"]) mostrar(camada, tresD);
     mostrar("satelite", !tresD);
   };
+  const terrenoPreparado = useRef<RelevoPreparado | null>(null);
   useEffect(() => {
     if (!dadosDoRelevo || !contornosDoRelevo) return;
     const preparado = prepararRelevo(dadosDoRelevo, contornosDoRelevo, aumentoSugerido);
+    terrenoPreparado.current = preparado;
     const cancelar = quandoPronto((m) => {
       m.addSource("relevo-terreno", preparado.terreno);
       m.addSource("relevo-sombra", preparado.sombra);
@@ -414,10 +422,29 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
         for (const camada of ["relevo-cor", "relevo-sombra", "limite-fundo", "limite-foto", "limite-nevoa"]) if (m.getLayer(camada)) m.removeLayer(camada);
         for (const fonte of ["relevo-terreno", "relevo-sombra", "relevo-cor", "limite-foto", "limite-nevoa"]) if (m.getSource(fonte)) m.removeSource(fonte);
       }
+      terrenoPreparado.current = null;
       preparado.soltar();
     };
   }, [dadosDoRelevo, contornosDoRelevo, aumentoSugerido]);
-  useEffect(() => quandoPronto((m) => ligarTerreno.current(m)), [tresD, comRelevo, aumento]);
+  // A água entra embaixo da sombra do terreno e da névoa. Vem depois do efeito de cima de propósito: precisa das camadas dele.
+  useEffect(() => {
+    if (!agua || !terrenoPreparado.current) return;
+    const preparada = terrenoPreparado.current.agua(agua);
+    const cancelar = quandoPronto((m) => {
+      m.addSource("agua", preparada.fonte);
+      m.addLayer({ id: "agua", type: "raster", source: "agua", paint: { "raster-fade-duration": 0 } }, "relevo-sombra");
+    });
+    return () => {
+      cancelar?.();
+      const m = mapa.current;
+      if (m && pronto.current) {
+        if (m.getLayer("agua")) m.removeLayer("agua");
+        if (m.getSource("agua")) m.removeSource("agua");
+      }
+      preparada.soltar();
+    };
+  }, [agua, dadosDoRelevo, contornosDoRelevo, aumentoSugerido]);
+  useEffect(() => quandoPronto((m) => ligarTerreno.current(m)), [tresD, comCores, aumento]);
   // O limite do 3D: a câmera não sai da fazenda nem se afasta além de ela caber na tela. No 2D o mapa continua livre.
   useEffect(() => {
     if (!tresD || !dadosDoRelevo) return;
@@ -449,8 +476,7 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
         m.setMaxPitch(INCLINACAO_MAXIMA);
         m.setSky(CEU);
         m.setPixelRatio(Math.min(window.devicePixelRatio, NITIDEZ_NO_3D));
-        const { clientWidth, clientHeight } = m.getContainer();
-        m.easeTo({ pitch: clientHeight > clientWidth ? INCLINACAO_EM_PE : INCLINACAO, duration: 900 });
+        m.easeTo({ pitch: emPe(m) ? INCLINACAO_EM_PE : INCLINACAO, duration: 900 });
       } else {
         m.once("moveend", () => {
           if (estavaEm3D.current) return;
@@ -544,7 +570,16 @@ export const MapaBase = memo(function MapaBase({ talhoes, maquinas, rastros, par
   useEffect(() => {
     const m = mapa.current;
     if (!m || !limites) return;
-    const enquadrar = () => m.fitBounds([limites[0], limites[1], limites[2], limites[3]], { padding: Math.min(60, m.getContainer().clientWidth * 0.06), duration: pronto.current ? 600 : 0, maxZoom: 16, ...(estavaEm3D.current ? { pitch: INCLINACAO } : {}) });
+    const enquadrar = () => {
+      const { clientWidth, clientHeight } = m.getContainer();
+      const folga = Math.min(60, clientWidth * 0.06);
+      const caixa: [number, number, number, number] = [limites[0], limites[1], limites[2], limites[3]];
+      const duration = pronto.current ? 600 : 0;
+      if (!estavaEm3D.current || !emPe(m)) return void m.fitBounds(caixa, { padding: folga, duration, maxZoom: 16, ...(estavaEm3D.current ? { pitch: INCLINACAO } : {}) });
+      // Em pé: a fazenda na parte de cima da tela, que a legenda não cobre.
+      const camera = m.cameraForBounds(caixa, { padding: folga, maxZoom: 16 });
+      if (camera) m.easeTo({ ...camera, zoom: Math.min(16, (camera.zoom ?? m.getZoom()) + MAIS_PERTO_EM_PE), pitch: INCLINACAO_EM_PE, offset: [0, -clientHeight * 0.12], duration });
+    };
     if (pronto.current) enquadrar();
     else m.once("load", enquadrar);
     // `limites` entra pela chave: o mesmo retângulo num objeto novo não move a câmera.

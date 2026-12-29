@@ -12,6 +12,12 @@ export function useRelevo() {
   return { relevo: query.data ?? null, erro: erroSemDados(query), atualizar: () => void query.refetch() };
 }
 
+/** A água vista do satélite. A primeira leitura leva uns segundos no servidor: só é pedida quando alguém liga a camada. */
+export function useAgua(ligada: boolean) {
+  const query = useQuery({ queryKey: talhoesKeys.agua(), queryFn: talhoesApi.agua, enabled: ligada, staleTime: 60 * 60_000 });
+  return { agua: query.data ?? null, erro: query.isFetching ? null : erroSemDados(query), atualizar: () => void query.refetch() };
+}
+
 /** Baixa o PDF do relevo e da água e abre o compartilhar do aparelho. */
 export function useRelevoEmPdf() {
   const mutacao = useMutation({ mutationFn: async () => compartilharArquivo(await talhoesApi.relevoPdf(), 'relevo-e-agua.pdf', 'pdf', 'Relevo e água dos talhões') });

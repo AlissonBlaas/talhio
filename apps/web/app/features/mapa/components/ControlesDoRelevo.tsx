@@ -1,10 +1,11 @@
 import { CORES_DO_RELEVO, CREDITO_DO_RELEVO } from "@talhio/shared";
 
 import type { RelevoDaTela } from "../hooks/useRelevo";
+import { LegendaDaAgua } from "./LegendaDaAgua";
 
 const DEGRADE = `linear-gradient(90deg, ${CORES_DO_RELEVO.map((c) => `rgb(${c.join(",")})`).join(", ")})`;
 
-/** Por cima do mapa: 2D ou 3D, a camada de relevo e, com um dos dois ligado, a legenda, a imagem e o PDF (no aplicativo o PDF fica no topo da tela dele). */
+/** Por cima do mapa: 2D ou 3D, as camadas de relevo e de água e, com algum ligado, a legenda, a imagem e o PDF (no aplicativo o PDF fica no topo da tela dele). */
 export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: RelevoDaTela; noCelular?: boolean }) {
   return (
     <>
@@ -20,6 +21,11 @@ export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: Relev
         <button type="button" className="mapa-botoes__um" aria-pressed={relevo.cores} onClick={relevo.alternarCores}>
           Relevo
         </button>
+        {relevo.agua.disponivel ? (
+          <button type="button" className="mapa-botoes__um" aria-pressed={relevo.agua.ligada} onClick={relevo.alternarAgua}>
+            Água
+          </button>
+        ) : null}
       </div>
 
       {relevo.ligado ? (
@@ -43,6 +49,7 @@ export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: Relev
               </span>
             </div>
           ) : null}
+          {relevo.agua.ligada && !relevo.vazio ? <LegendaDaAgua agua={relevo.agua} /> : null}
           {relevo.noMapa && relevo.tresD && relevo.sugerido > 1 ? (
             <div className="legenda-do-relevo__linha">
               <span>Altura do terreno</span>
@@ -65,13 +72,15 @@ export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: Relev
                 </button>
               )}
               {relevo.erroDoPdf ? <p>{relevo.erroDoPdf.message}</p> : null}
-              <button type="button" className="botao botao--neutro botao--pequeno" disabled={relevo.montandoImagem} onClick={relevo.baixarImagem}>
-                {relevo.montandoImagem ? "Montando a imagem…" : noCelular ? "Compartilhar imagem" : "Baixar imagem"}
-              </button>
+              {relevo.agua.ligada ? null : (
+                <button type="button" className="botao botao--neutro botao--pequeno" disabled={relevo.montandoImagem} onClick={relevo.baixarImagem}>
+                  {relevo.montandoImagem ? "Montando a imagem…" : noCelular ? "Compartilhar imagem" : "Baixar imagem"}
+                </button>
+              )}
               {relevo.erroDaImagem ? <p>Não foi possível montar a imagem. Tente de novo.</p> : null}
             </>
           ) : null}
-          {relevo.noMapa ? (
+          {relevo.noMapa && !relevo.agua.ligada ? (
             <details className="legenda-do-relevo__sobre">
               <summary>Sobre o relevo</summary>
               <p className="nota">Um ponto a cada 30 m, com erro de alguns metros. Serve para comparar talhões, não para nivelar. Mato fechado conta como terreno.</p>

@@ -1,9 +1,9 @@
-import { AvisoDoMapa3DSchema, CAMINHO_DO_MAPA_3D, type DadosDoMapa3D } from '@talhio/shared';
+import { aguaPorExtenso, AvisoDoMapa3DSchema, CAMINHO_DO_MAPA_3D, type Agua, type DadosDoMapa3D } from '@talhio/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
-import { useRelevo, useRelevoEmPdf } from '@/features/talhoes';
+import { useAgua, useRelevo, useRelevoEmPdf } from '@/features/talhoes';
 import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
 import { siglaTalhao } from '@/shared/lib/format';
 
@@ -21,6 +21,11 @@ const compartilhar = (base64: string) => {
   return compartilharArquivo(base64, `relevo-dos-talhoes.${tipo}`, tipo, 'Relevo dos talhões');
 };
 
+const aguaDoTalhao = (agua: Agua | null, id: string) => {
+  const lido = agua?.talhoes.find((t) => t.talhaoId === id);
+  return lido ? aguaPorExtenso(lido.agua) : null;
+};
+
 /**
  * O mapa em 3D: uma página do painel web desenha o terreno (a biblioteca de mapas do celular não sabe), e daqui saem
  * os dados. A página não recebe login nem token, só o que vai desenhado: talhões, máquinas e relevo.
@@ -29,6 +34,9 @@ export function useMapa3D() {
   const mapa = useMapaDaFazenda();
   const { relevo, erro: erroDoRelevo, atualizar: relerRelevo } = useRelevo();
   const pdf = useRelevoEmPdf();
+  const [querAgua, setQuerAgua] = useState(false);
+  const { agua, erro: erroDaAgua, atualizar: relerAgua } = useAgua(querAgua);
+  const motivoSemAgua = erroDaAgua?.message ?? null;
   const pagina = useRef<WebView<object>>(null);
   /** Quantas vezes a página avisou que abriu: cada aviso (ela pode se recarregar sozinha) recebe tudo de novo. */
   const [aberturas, setAberturas] = useState(0);
@@ -63,6 +71,11 @@ export function useMapa3D() {
     if (aberturas && relevo) entregar({ relevo });
   }, [aberturas, relevo]);
 
+  // Vai mesmo nula: é como a página sabe que este aplicativo busca a água, e mostra o botão.
+  useEffect(() => {
+    if (aberturas) entregar({ agua, erroDaAgua: motivoSemAgua });
+  }, [aberturas, agua, motivoSemAgua]);
+
   useEffect(() => {
     if (aberturas) entregar({ areaFeita: daAreaFeita });
   }, [aberturas, daAreaFeita]);
@@ -88,6 +101,8 @@ export function useMapa3D() {
     /** O que foi tocado, com a mesma ficha do mapa normal, e a altitude do talhão. */
     selecao,
     altitude: selecao?.tipo === 'talhao' ? (relevo?.talhoes.find((t) => t.talhaoId === selecao.talhao.id) ?? null) : null,
+    /** Só depois de ligar a água no mapa: a parte do talhão com água à vista. */
+    agua: selecao?.tipo === 'talhao' ? aguaDoTalhao(agua, selecao.talhao.id) : null,
     limparSelecao: mapa.limparSelecao,
     baixandoPdf: pdf.baixando,
     baixarPdf: () => pdf.baixar(undefined, { onError: (erro) => Alert.alert('Não foi possível gerar o PDF', erro.message) }),
@@ -122,6 +137,9 @@ export function useMapa3D() {
         if (!tocado) mapa.limparSelecao();
         else if (tocado.tipo === 'talhao') mapa.selecionarTalhao(tocado.id);
         else mapa.selecionarMaquina(tocado.id);
+      } else if (aviso.data.tipo === 'agua') {
+        if (querAgua && erroDaAgua) relerAgua();
+        setQuerAgua(true);
       } else compartilhar(aviso.data.base64).catch(() => Alert.alert('Não foi possível compartilhar', 'Tente de novo.'));
     },
   };

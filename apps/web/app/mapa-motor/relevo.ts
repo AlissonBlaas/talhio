@@ -1,4 +1,4 @@
-import { abrirRegiao, corDaAltitude, pesoNaBorda, type GradeDeAltitude, type Poligono, type Relevo } from "@talhio/shared";
+import { PONTO_DA_AGUA, abrirPontosDaAgua, abrirRegiao, corDaAltitude, pesoNaBorda, type Agua, type GradeDeAltitude, type Poligono, type Relevo } from "@talhio/shared";
 import maplibregl from "maplibre-gl";
 
 /**
@@ -7,6 +7,7 @@ import maplibregl from "maplibre-gl";
  * - `altura`: a altitude de cada ponto, para o terreno em 3D. Vai como a diferença para a altitude típica da região e
  *   se desfaz até zero na borda: o terreno acaba aos poucos, sem degrau, e fazenda alta não sai voando ao aumentar.
  * - `cor`: azul no baixo e vermelho no alto, só dentro dos talhões; em volta, a foto escurece e volta ao normal aos poucos.
+ * - `agua`: o que a imagem de satélite viu em cada ponto dos talhões, com o mesmo escuro em volta.
  * - `nevoa`: o limite do 3D. Transparente na fazenda e escurecendo devagar, por vários quilômetros, até o preto do céu.
  */
 type Regiao = GradeDeAltitude & {
@@ -16,7 +17,8 @@ type Regiao = GradeDeAltitude & {
   miolo: [oeste: number, sul: number, leste: number, norte: number];
 };
 type Contorno = { poligono: Poligono; oeste: number; sul: number; leste: number; norte: number };
-type Dados = { grades: Regiao[]; cores: Uint8ClampedArray; escala: Relevo["escala"]; contornos: Contorno[] };
+type Imagem = { canvas: HTMLCanvasElement; oeste: number; sul: number; leste: number; norte: number };
+type Dados = { grades: Regiao[]; cores: Uint8ClampedArray; escala: Relevo["escala"]; contornos: Contorno[]; agua?: Imagem[] };
 const guardados = new Map<string, Dados>();
 let proximo = 1;
 
@@ -44,6 +46,14 @@ export const COR_DA_NEVOA = "#000000";
 const ALCANCE_DA_NEVOA = 0.09;
 const ZOOM_DA_NEVOA = 12;
 const ESCURO_EM_VOLTA = 0.6;
+/** As cores da água (vermelho, verde, azul, opacidade). Seco e planta fechada deixam a foto aparecer por baixo. */
+export const CORES_DA_AGUA: Record<number, [number, number, number, number]> = {
+  [PONTO_DA_AGUA.SECO]: [214, 178, 120, 150],
+  [PONTO_DA_AGUA.MOLHADO]: [110, 215, 250, 245],
+  [PONTO_DA_AGUA.AGUA]: [25, 95, 255, 255],
+  [PONTO_DA_AGUA.ESCONDIDO]: [205, 208, 210, 225],
+  [PONTO_DA_AGUA.FECHADO]: [46, 125, 62, 150],
+};
 
 const lngDe = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
 const latDe = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
@@ -134,14 +144,47 @@ function tela(lado: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   return [canvas, canvas.getContext("2d")!];
 }
 
-function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
+/** Desenha só dentro dos talhões (o recorte segue o contorno de verdade em qualquer zoom) e escurece o que está em volta. */
+function quadroNosTalhoes({ grades, contornos }: Dados, z: number, x: number, y: number, pintar: (f: CanvasRenderingContext2D, px: (lng: number) => number, py: (lat: number) => number) => void): Promise<ImageBitmap> {
   const [final, f] = tela(LADO_DA_COR);
-  const daqui = gradesDoQuadro(grades, z, x, y);
   const longe = afastamento(grades, PONTOS_DE_COR, z, x, y);
   if (longe.some((v) => v < 1)) {
-    const cor = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
+    const px = (lng: number) => (((lng + 180) / 360) * 2 ** z - x) * LADO_DA_COR;
+    const py = (lat: number) => (yDe(lat, z) - y) * LADO_DA_COR;
+    f.imageSmoothingQuality = "high";
+    f.save();
+    f.beginPath();
+    const [oeste, leste, norte, sul] = [lngDe(x, z), lngDe(x + 1, z), latDe(y, z), latDe(y + 1, z)];
+    for (const c of contornos) {
+      if (c.oeste > leste || c.leste < oeste || c.sul > norte || c.norte < sul) continue;
+      for (const anel of c.poligono.coordinates) {
+        anel.forEach(([lng, lat], n) => {
+          if (n === 0) f.moveTo(px(lng), py(lat));
+          else f.lineTo(px(lng), py(lat));
+        });
+        f.closePath();
+      }
+    }
+    f.clip();
+    pintar(f, px, py);
+    f.restore();
     const escuro = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
-    for (const g of daqui)
+    longe.forEach((v, i) => escuro.data.set([12, 20, 16, 255 * ESCURO_EM_VOLTA * (1 - v)], i * 4));
+    // Numa tela só dela, nunca numa já usada: o Safari guarda o desenho acima para depois, e escrever por cima da
+    // origem antes disso apagava as cores (só no iPhone; o Chrome desenha na hora).
+    const [emVolta, v] = tela(PONTOS_DE_COR);
+    v.putImageData(escuro, 0, 0);
+    f.globalCompositeOperation = "destination-over";
+    f.drawImage(emVolta, 0, 0, LADO_DA_COR, LADO_DA_COR);
+  }
+  return createImageBitmap(final);
+}
+
+function quadroDeCor(dados: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
+  const { cores, escala } = dados;
+  return quadroNosTalhoes(dados, z, x, y, (f) => {
+    const cor = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
+    for (const g of gradesDoQuadro(dados.grades, z, x, y))
       percorrer(g, PONTOS_DE_COR, z, x, y, (ponto, i, fx, fy) => {
         const t = (entre(g.alturas, i, g.colunas, fx, fy) - escala.baixoM) / (escala.altoM - escala.baixoM);
         const tom = Math.round(Math.max(0, Math.min(1, t)) * (TONS - 1)) * 3;
@@ -151,38 +194,37 @@ function quadroDeCor({ grades, cores, escala, contornos }: Dados, z: number, x: 
         cor.data[p + 2] = cores[tom + 2]!;
         cor.data[p + 3] = 255;
       });
-    longe.forEach((v, i) => escuro.data.set([12, 20, 16, 255 * ESCURO_EM_VOLTA * (1 - v)], i * 4));
     const [menor, m] = tela(PONTOS_DE_COR);
-    f.imageSmoothingQuality = "high";
     m.putImageData(cor, 0, 0);
-    // A cor só entra dentro dos talhões: o recorte segue o contorno de verdade em qualquer zoom.
-    f.save();
-    f.beginPath();
-    const [oeste, leste, norte, sul] = [lngDe(x, z), lngDe(x + 1, z), latDe(y, z), latDe(y + 1, z)];
-    for (const c of contornos) {
-      if (c.oeste > leste || c.leste < oeste || c.sul > norte || c.norte < sul) continue;
-      for (const anel of c.poligono.coordinates) {
-        anel.forEach(([lng, lat], n) => {
-          const px = (((lng + 180) / 360) * 2 ** z - x) * LADO_DA_COR;
-          const py = (yDe(lat, z) - y) * LADO_DA_COR;
-          if (n === 0) f.moveTo(px, py);
-          else f.lineTo(px, py);
-        });
-        f.closePath();
-      }
-    }
-    f.clip();
     f.drawImage(menor, 0, 0, LADO_DA_COR, LADO_DA_COR);
-    f.restore();
-    // Numa tela só dela, nunca na mesma `menor`: o Safari guarda o desenho acima para depois, e escrever por cima dela
-    // antes disso apagava as cores (só no iPhone; o Chrome desenha na hora).
-    const [emVolta, v] = tela(PONTOS_DE_COR);
-    v.putImageData(escuro, 0, 0);
-    f.globalCompositeOperation = "destination-over";
-    f.drawImage(emVolta, 0, 0, LADO_DA_COR, LADO_DA_COR);
-  }
-  return createImageBitmap(final);
+  });
 }
+
+/** A água de cada região numa imagem só, um pixel por ponto: os quadros só a ampliam. */
+const imagensDaAgua = (agua: Agua): Imagem[] =>
+  agua.regioes.map((r) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = r.colunas;
+    canvas.height = r.linhas;
+    const imagem = new ImageData(r.colunas, r.linhas);
+    abrirPontosDaAgua(r).forEach((ponto, i) => {
+      const cor = CORES_DA_AGUA[ponto];
+      if (cor) imagem.data.set(cor, i * 4);
+    });
+    canvas.getContext("2d")!.putImageData(imagem, 0, 0);
+    return { canvas, oeste: r.oeste, norte: r.norte, leste: r.oeste + r.colunas * r.passoLng, sul: r.norte - r.linhas * r.passoLat };
+  });
+
+const quadroDeAgua = (dados: Dados, z: number, x: number, y: number) =>
+  quadroNosTalhoes(dados, z, x, y, (f, px, py) => {
+    for (const { canvas, oeste, sul, leste, norte } of dados.agua ?? []) {
+      const [x0, y0, w, h] = [px(oeste), py(norte), px(leste) - px(oeste), py(sul) - py(norte)];
+      if (x0 > LADO_DA_COR || y0 > LADO_DA_COR || x0 + w < 0 || y0 + h < 0) continue;
+      // De perto aparecem os pontos de 20 m como são: borrar daria uma precisão que a imagem não tem.
+      f.imageSmoothingEnabled = w < canvas.width;
+      f.drawImage(canvas, x0, y0, w, h);
+    }
+  });
 
 function quadroDeNevoa({ grades }: Dados, z: number, x: number, y: number): Promise<ImageBitmap> {
   const imagem = new ImageData(PONTOS_DE_COR, PONTOS_DE_COR);
@@ -196,14 +238,14 @@ maplibregl.addProtocol("relevo", async ({ url }) => {
   const dados = guardados.get(versao!);
   if (!dados) throw new Error("relevo antigo");
   const quadro = [Number(z), Number(x), Number(y)] as const;
-  return { data: await (tipo === "altura" ? quadroDeAltura(dados, Number(fator), ...quadro) : tipo === "nevoa" ? quadroDeNevoa(dados, ...quadro) : quadroDeCor(dados, ...quadro)) };
+  return { data: await (tipo === "altura" ? quadroDeAltura(dados, Number(fator), ...quadro) : tipo === "nevoa" ? quadroDeNevoa(dados, ...quadro) : tipo === "agua" ? quadroDeAgua(dados, ...quadro) : quadroDeCor(dados, ...quadro)) };
 });
 
 /** Guarda o relevo para o mapa pedir os quadros e devolve as fontes prontas. `soltar` libera a memória. */
 export function prepararRelevo(relevo: Relevo, contornos: Poligono[], fatorDaSombra: number) {
   const versao = String(proximo++);
   const { baixoM, altoM } = relevo.escala;
-  guardados.set(versao, {
+  const dados: Dados = {
     grades: relevo.regioes.map((r) => prepararRegiao(abrirRegiao(r))),
     cores: Uint8ClampedArray.from(Array.from({ length: TONS }, (_, i) => corDaAltitude(baixoM + ((altoM - baixoM) * i) / (TONS - 1), relevo.escala)).flat()),
     escala: relevo.escala,
@@ -213,7 +255,8 @@ export function prepararRelevo(relevo: Relevo, contornos: Poligono[], fatorDaSom
       const lats = anel.map((p) => p[1]!);
       return { poligono, oeste: Math.min(...lngs), leste: Math.max(...lngs), sul: Math.min(...lats), norte: Math.max(...lats) };
     }),
-  });
+  };
+  guardados.set(versao, dados);
   // Tudo termina na região: fora dela nenhum quadro é pedido, nem os nossos nem os da foto de satélite do 3D.
   const bounds: [number, number, number, number] = [
     Math.min(...relevo.regioes.map((r) => r.oeste)),
@@ -233,6 +276,12 @@ export function prepararRelevo(relevo: Relevo, contornos: Poligono[], fatorDaSom
     cor: { type: "raster", tiles: [`relevo://cor/${versao}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: ZOOM_DA_COR, bounds: visivel } satisfies maplibregl.RasterSourceSpecification,
     nevoa: { type: "raster", tiles: [`relevo://nevoa/${versao}/1/{z}/{x}/{y}`], tileSize: 256, maxzoom: ZOOM_DA_NEVOA, bounds: visivel } satisfies maplibregl.RasterSourceSpecification,
     limites: visivel,
+    /** A camada da água, sobre o mesmo terreno. Solta-se à parte: ela liga e desliga sem refazer o relevo. */
+    agua: (agua: Agua) => {
+      const daAgua = String(proximo++);
+      guardados.set(daAgua, { ...dados, agua: imagensDaAgua(agua) });
+      return { fonte: { type: "raster", tiles: [`relevo://agua/${daAgua}/1/{z}/{x}/{y}`], tileSize: LADO_DA_COR, maxzoom: ZOOM_DA_COR, bounds: visivel } satisfies maplibregl.RasterSourceSpecification, soltar: () => void guardados.delete(daAgua) };
+    },
     soltar: () => void guardados.delete(versao),
   };
 }

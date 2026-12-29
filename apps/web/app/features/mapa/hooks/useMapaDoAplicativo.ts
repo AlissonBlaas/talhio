@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AreaFeitaGeo, Foco, Limites, MaquinasGeo, Rotulo, TalhoesGeo } from "~/mapa-motor";
 
 import { avisarAoAplicativo, entregarAoAplicativo, useDadosDoAplicativo } from "./useDadosDoAplicativo";
-import { metros, useRelevo } from "./useRelevo";
+import { useRelevo } from "./useRelevo";
 
 const NENHUM: never[] = [];
 const ZOOM_NA_MAQUINA = 15;
@@ -28,7 +28,8 @@ export function useMapaDoAplicativo() {
   const dados = useDadosDoAplicativo();
   const talhoes = dados.talhoes ?? NENHUM;
   const maquinas = dados.maquinas ?? NENHUM;
-  const relevo = useRelevo(talhoes, { dados: dados.relevo ?? null, comecaEm3D: true, imagemEmPng: dados.selecao === undefined, salvar: entregarAoAplicativo });
+  const agua = dados.agua === undefined ? null : { dados: dados.agua, erro: dados.erroDaAgua ?? null, pedir: () => avisarAoAplicativo({ tipo: "agua" }) };
+  const relevo = useRelevo(talhoes, { dados: dados.relevo ?? null, agua, comecaEm3D: true, imagemEmPng: dados.selecao === undefined, salvar: entregarAoAplicativo });
   const [selecao, setSelecao] = useState<SelecaoNoMapa3D>(null);
   // O aplicativo novo mostra a ficha dele, a mesma do mapa normal: a página só avisa o toque e acompanha a escolha.
   const fichaNoAplicativo = dados.selecao !== undefined;
@@ -46,17 +47,17 @@ export function useMapaDoAplicativo() {
     () => ({ type: "FeatureCollection", features: talhoes.map((t) => ({ type: "Feature", id: t.id, properties: { id: t.id, nome: t.nome, ...(t.feita ? { feita: t.feita, feito: t.feito ?? 0 } : {}) }, geometry: t.contorno })) }),
     [talhoes],
   );
-  const comAltitude = relevo.cores ? altitudes : null;
+  const { textoNoNome } = relevo;
   const rotulos = useMemo<Rotulo[]>(
     () =>
       [...talhoes]
         .sort((a, b) => b.areaHa - a.areaHa)
         .flatMap((t) => {
           const caixa = limitesDe([t.contorno]);
-          const altitude = comAltitude?.get(t.id);
-          return caixa ? [{ id: t.id, texto: altitude ? `${t.curto} · ${metros(altitude.mediaM)}` : t.curto, centro: [(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2] as [number, number] }] : [];
+          const daCamada = textoNoNome?.(t.id);
+          return caixa ? [{ id: t.id, texto: daCamada ? `${t.curto} · ${daCamada}` : t.curto, centro: [(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2] as [number, number] }] : [];
         }),
-    [talhoes, comAltitude],
+    [talhoes, textoNoNome],
   );
   const maquinasGeo = useMemo<MaquinasGeo>(
     () => ({ type: "FeatureCollection", features: maquinas.map((m) => ({ type: "Feature", id: m.id, properties: { id: m.id, nome: m.nome, status: m.status, desenho: m.desenho }, geometry: { type: "Point", coordinates: [m.lng, m.lat] } })) }),

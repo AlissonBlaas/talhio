@@ -2734,6 +2734,25 @@ button.registro__foto--vazia {
     height: 70vh;
   }
 }
+.legenda-da-agua {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+}
+.legenda-da-agua li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.legenda-da-agua span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
 .legenda-do-relevo__sobre summary {
   cursor: pointer;
   color: var(--tinta-suave);

@@ -6,5 +6,6 @@ export const talhoesKeys = {
   cobertura: (id: string) => [...talhoesKeys.todas, "cobertura", id] as const,
   /** Embaixo de "talhoes": talhão criado, editado ou apagado muda o relevo também. */
   relevo: () => [...talhoesKeys.todas, "relevo"] as const,
+  agua: () => [...talhoesKeys.todas, "agua"] as const,
   arquivados: () => [...talhoesKeys.todas, "arquivados"] as const,
 };

@@ -1,10 +1,10 @@
 import { crc32, deflateSync } from 'node:zlib';
-import { abrirRegiao, altitudeEm, corDaAltitude, CORES_DO_RELEVO, CREDITO_DO_RELEVO, lugarLivre, meioFolgado, potreirosPorAltitude, type Relevo, type TalhaoDoRelevo } from '@talhio/shared';
+import { abrirRegiao, altitudeEm, corDaAltitude, CORES_DO_RELEVO, CREDITO_DA_AGUA, CREDITO_DO_RELEVO, lavouraFechada, lugarLivre, meioFolgado, potreirosPorAltitude, type AguaDoTalhao, type Relevo, type TalhaoDoRelevo } from '@talhio/shared';
 import PDFDocument from 'pdfkit';
 
 import { diaLocal, FUSO } from '../shared/dia.js';
 import { COR, desenharMarca, registrarFontes } from '../shared/pdf-da-marca.js';
-import { AGUA, ESCONDIDO, MOLHADO, type AguaDaRegiao, type AguaDoTalhao } from './agua.service.js';
+import { AGUA, ESCONDIDO, MOLHADO, type AguaDaRegiao } from './agua.service.js';
 import { CREDITO_DA_FOTO, type QuadroDaFoto } from './foto-de-fundo.js';
 
 const M = 28;
@@ -17,7 +17,6 @@ const ALTURAS_DO_MAPA = [595.28, 1190.55] as const;
 /** Nitidez da foto de fundo: pontos da foto por ponto do papel (72 por polegada). */
 const NITIDEZ = 3;
 const COR_DA_AGUA: Record<number, [number, number, number]> = { [AGUA]: [25, 95, 255], [MOLHADO]: [110, 215, 250], [ESCONDIDO]: [205, 208, 210] };
-const CREDITO_DA_AGUA = 'Água: contém dados Copernicus Sentinel-2 modificados, processados pela ESA e pelo Talhio';
 
 type Caixa = { oeste: number; sul: number; leste: number; norte: number };
 /** O papel e o pedaço do mapa que ele mostra. */
@@ -240,7 +239,7 @@ export async function gerarPdfDoRelevo(relevo: Relevo, partes: ParteDaFazenda[],
       const area = new Map(talhoes.map((t) => [t.id, t.areaHa]));
       for (const p of porArea) {
         const doPotreiro = juntar(p.ids, agua, area);
-        daAgua.etiqueta(p.ids, doPotreiro && fechado(doPotreiro) ? p.nome : `${p.nome} · ${doPotreiro ? porCento(doPotreiro.aguaPct) : 'nuvem'}`);
+        daAgua.etiqueta(p.ids, doPotreiro && lavouraFechada(doPotreiro) ? p.nome : `${p.nome} · ${doPotreiro ? porCento(doPotreiro.aguaPct) : 'nuvem'}`);
       }
       cabecalho('Água nos talhões', `Imagem de satélite do dia ${porExtenso(agua.dia)} (${quando}). Na etiqueta, a parte do potreiro com água à vista; sem número, a lavoura já fechou e esconde a água.`);
       legenda([['Água à vista', COR_DA_AGUA[AGUA]!], ['Solo molhado', COR_DA_AGUA[MOLHADO]!], ['Escondido por nuvem', COR_DA_AGUA[ESCONDIDO]!]], M + 40, 64);
@@ -300,7 +299,7 @@ export async function gerarPdfDoRelevo(relevo: Relevo, partes: ParteDaFazenda[],
   ];
   const daAgua = (ids: string[]) => {
     const a = aguaDos(ids);
-    return !a ? ['—', '—'] : fechado(a) ? ['fechada', '—'] : [porCento(a.aguaPct), porCento(a.molhadoPct)];
+    return !a ? ['—', '—'] : lavouraFechada(a) ? ['fechada', '—'] : [porCento(a.aguaPct), porCento(a.molhadoPct)];
   };
   const potreiros = potreirosPorAltitude(todos, media);
   if (potreiros.length > 1 && potreiros.some((p) => p.ids.length > 1))
@@ -358,9 +357,6 @@ function juntar(ids: string[], agua: AguaDaRegiao, area: Map<string, number>): A
   }
   return peso === 0 ? null : { aguaPct: comAgua / peso, molhadoPct: molhado / peso, fechadoPct: coberto / peso };
 }
-
-/** Quase tudo debaixo de planta fechada e nenhuma água à vista: "0%" diria que está seco, e não dá para saber. */
-const fechado = (a: AguaDoTalhao) => a.fechadoPct > 75 && a.aguaPct < 1;
 
 /** A foto do dia com o contraste aberto (ela vem escura), medido só onde não há nuvem. */
 function clarearFoto({ foto, pontos }: AguaDaRegiao): (camada: number, i: number) => number {

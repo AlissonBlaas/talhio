@@ -1,22 +1,18 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Poligono } from '@talhio/shared';
+import { PONTO_DA_AGUA, type AguaDoTalhao, type Poligono } from '@talhio/shared';
 
 import { pontoNoPoligono } from '../shared/geo.js';
 import { IMAGENS_DE_SATELITE, type ImagensDeSatelite, type Passagem, type Quadro } from './imagem-de-satelite.js';
 
 /** O que se vê em cada ponto. `ESCONDIDO` = nuvem, sombra de nuvem ou fora da imagem. */
-export const SECO = 0;
-export const MOLHADO = 1;
-export const AGUA = 2;
-export const ESCONDIDO = 3;
-/** Planta fechada: o satélite não vê o chão, e pode haver água embaixo. */
-export const FECHADO = 4;
+export const { SECO, MOLHADO, AGUA, ESCONDIDO, FECHADO } = PONTO_DA_AGUA;
 
-export type AguaDoTalhao = { /** Partes do que se viu do talhão, de 0 a 100. */ aguaPct: number; molhadoPct: number; fechadoPct: number };
 export type AguaDaRegiao = {
   dia: string;
   quadro: Quadro;
   pontos: Uint8Array;
+  /** 1 nos pontos dentro de algum talhão. */
+  dentro: Uint8Array;
   /** A foto daquele dia, uma camada por cor, no mesmo quadro. */
   foto: Uint16Array[];
   /** Nulo = a nuvem escondeu metade do talhão ou mais. */
@@ -172,6 +168,8 @@ export class AguaService {
       }),
     );
     this.log.log(`imagem de ${passagem.dia}, ${Math.round(visto * 100)}% dos talhões à vista, lida em ${Date.now() - inicio} ms`);
-    return { dia: passagem.dia, quadro, pontos, foto, porTalhao, vistoPct: visto * 100 };
+    const nosTalhoes = new Uint8Array(w * h);
+    for (const i of todos) nosTalhoes[i] = 1;
+    return { dia: passagem.dia, quadro, pontos, dentro: nosTalhoes, foto, porTalhao, vistoPct: visto * 100 };
   }
 }

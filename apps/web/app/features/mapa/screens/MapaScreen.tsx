@@ -60,6 +60,12 @@ export function MapaScreen() {
                   </dd>
                 </>
               ) : null}
+              {talhao.agua ? (
+                <>
+                  <dt>Água à vista</dt>
+                  <dd>{talhao.agua}</dd>
+                </>
+              ) : null}
               <dt>Grupo</dt>
               <dd>{talhao.grupo ?? "—"}</dd>
               <dt>Onde está</dt>
