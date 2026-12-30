@@ -11,6 +11,23 @@ export const PONTO_DA_AGUA = { SECO: 0, MOLHADO: 1, AGUA: 2, ESCONDIDO: 3, FECHA
 export const AguaDoTalhaoSchema = z.object({ /** Partes do que se viu do talhão, de 0 a 100. */ aguaPct: z.number(), molhadoPct: z.number(), fechadoPct: z.number() });
 export type AguaDoTalhao = z.infer<typeof AguaDoTalhaoSchema>;
 
+/**
+ * O que mudou entre duas imagens, ponto a ponto. `SEM_COMPARAR` = numa das duas havia nuvem ou lavoura fechada: nunca conta
+ * como água que saiu. Usa os números de `PONTO_DA_AGUA` para `SEM_COMPARAR` e `FORA`.
+ */
+export const PONTO_DA_COMPARACAO = { SEM_AGUA: 0, FICOU: 1, ENTROU: 2, SEM_COMPARAR: 3, SAIU: 4, FORA: 5 } as const;
+
+/** Hectares com água à vista que apareceram, sumiram e continuaram; `comparadoHa` é o que se viu nas duas imagens. */
+export const MudancaDaAguaSchema = z.object({ entrouHa: z.number(), saiuHa: z.number(), ficouHa: z.number(), comparadoHa: z.number() });
+export type MudancaDaAgua = z.infer<typeof MudancaDaAguaSchema>;
+
+/** Os dias que têm imagem boa, do mais novo ao mais velho. */
+export const DatasDaAguaSchema = z.object({ datas: z.array(z.object({ dia: z.string(), /** Parte dos talhões que a nuvem não escondeu, de 0 a 100. */ vistoPct: z.number() })) });
+export type DatasDaAgua = z.infer<typeof DatasDaAguaSchema>;
+
+/** Que imagem ler. Sem `dia`, a mais nova que dá para ver; `antes` compara com um dia mais velho e pede `dia`. */
+export type PedidoDaAgua = { dia?: string; antes?: string };
+
 export const RegiaoDaAguaSchema = z.object({
   /** O dia da imagem (AAAA-MM-DD). */
   dia: z.string(),
@@ -23,16 +40,26 @@ export const RegiaoDaAguaSchema = z.object({
   passoLat: z.number().positive(),
   colunas: z.number().int().min(1).max(4000),
   linhas: z.number().int().min(1).max(4000),
-  /** Os pontos, linha por linha, em pares: o que se vê e por quantos pontos seguidos. */
+  /** Os pontos, linha por linha, em pares: o que se vê (`PONTO_DA_AGUA`; na comparação, `PONTO_DA_COMPARACAO`) e por quantos pontos seguidos. */
   trechos: z.array(z.number().int().min(0)),
 });
 export type RegiaoDaAgua = z.infer<typeof RegiaoDaAguaSchema>;
 
 export const AguaSchema = z.object({
-  /** Vazio = nenhuma imagem dos últimos 45 dias mostra os talhões. */
+  /** Vazio = nenhuma imagem dos últimos 45 dias (ou do dia pedido) mostra os talhões. */
   regioes: z.array(RegiaoDaAguaSchema),
   /** Só os talhões lidos; `agua` nula = a nuvem escondeu metade ou mais. */
-  talhoes: z.array(z.object({ talhaoId: z.string(), agua: AguaDoTalhaoSchema.nullable() })),
+  talhoes: z.array(
+    z.object({
+      talhaoId: z.string(),
+      agua: AguaDoTalhaoSchema.nullable(),
+      /** Só na comparação: o talhão na imagem mais velha, e o que mudou (nulo = menos de metade dele se vê nas duas). */
+      antes: AguaDoTalhaoSchema.nullable().optional(),
+      mudou: MudancaDaAguaSchema.nullable().optional(),
+    }),
+  ),
+  /** Só quando se pediu para comparar dois dias. */
+  comparacao: z.object({ antes: z.string(), depois: z.string(), total: MudancaDaAguaSchema }).optional(),
 });
 export type Agua = z.infer<typeof AguaSchema>;
 
@@ -63,3 +90,34 @@ export const textoDaAgua = (a: AguaDoTalhao | null) => (!a ? 'nuvem' : lavouraFe
 
 /** O mesmo, por extenso, para a ficha do talhão. */
 export const aguaPorExtenso = (a: AguaDoTalhao | null) => (!a ? 'Escondida por nuvem' : lavouraFechada(a) ? 'Lavoura fechada, não dá para ver' : `${textoDaAgua(a)} do talhão`);
+
+/** Menos de 1 ha é o tamanho do erro na beira do talhão: não vira número. */
+const ha = (v: number) => (v < 1 ? 'menos de 1 ha' : `${Math.round(v)} ha`);
+
+/** O saldo da comparação, para o lado do nome no mapa: "+12 ha", "-5 ha", "igual" ou "sem comparar". */
+export function textoDaMudanca(m: MudancaDaAgua | null): string {
+  if (!m) return 'sem comparar';
+  const saldo = Math.round(m.entrouHa - m.saiuHa);
+  return saldo === 0 ? 'igual' : `${saldo > 0 ? '+' : '-'}${Math.abs(saldo)} ha`;
+}
+
+export function mudancaPorExtenso(m: MudancaDaAgua | null): string {
+  if (!m) return 'Não dá para comparar: nuvem ou lavoura fechada num dos dias';
+  const partes = [m.entrouHa > 0 && `entrou em ${ha(m.entrouHa)}`, m.saiuHa > 0 && `saiu de ${ha(m.saiuHa)}`, m.ficouHa > 0 && `continuou em ${ha(m.ficouHa)}`].filter(Boolean).join(', ');
+  return partes ? partes[0]!.toUpperCase() + partes.slice(1) : 'Sem água à vista nos dois dias';
+}
+
+const diaEMes = (dia: string) => dia.slice(5).split('-').reverse().join('/');
+
+/** As linhas da ficha do talhão sobre a água lida; vazio = talhão que a imagem não leu. */
+export function fichaDaAgua(agua: Agua | null, talhaoId: string): { rotulo: string; valor: string }[] {
+  const lido = agua?.talhoes.find((t) => t.talhaoId === talhaoId);
+  if (!agua || !lido) return [];
+  if (!agua.comparacao) return [{ rotulo: 'Água à vista', valor: aguaPorExtenso(lido.agua) }];
+  const { antes, depois } = agua.comparacao;
+  return [
+    { rotulo: `Água em ${diaEMes(antes)}`, valor: aguaPorExtenso(lido.antes ?? null) },
+    { rotulo: `Água em ${diaEMes(depois)}`, valor: aguaPorExtenso(lido.agua) },
+    { rotulo: 'O que mudou', valor: mudancaPorExtenso(lido.mudou ?? null) },
+  ];
+}

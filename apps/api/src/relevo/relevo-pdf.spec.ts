@@ -1,7 +1,7 @@
-import { abrirPontosDaAgua, AguaSchema, PONTO_DA_AGUA, textoDaAgua, type Talhao } from '@talhio/shared';
+import { abrirPontosDaAgua, AguaSchema, fichaDaAgua, PONTO_DA_AGUA, PONTO_DA_COMPARACAO, textoDaAgua, textoDaMudanca, type Talhao } from '@talhio/shared';
 
 import type { TalhoesService } from '../talhoes/talhoes.service.js';
-import { AGUA, AguaService, classificar, ESCONDIDO, FECHADO, MOLHADO, pontosEscondidos, SECO } from './agua.service.js';
+import { AGUA, AguaService, classificar, compararAgua, ESCONDIDO, FECHADO, MOLHADO, pontosEscondidos, SECO, type AguaDaRegiao } from './agua.service.js';
 import type { ImagensDeSatelite, Passagem } from './imagem-de-satelite.js';
 import { molduraDoMapa, png } from './relevo-pdf.js';
 import { RelevoPdfService } from './relevo-pdf.service.js';
@@ -18,6 +18,7 @@ const [A, B] = [quadrado('a', -53), quadrado('b', -52.985)];
 const satelite = (dias: string[], nublados: string[] = []) => {
   const lidas: string[] = [];
   const imagens: ImagensDeSatelite = {
+    promete: async () => true,
     passagens: async (_lng, _lat, de, ate) => dias.filter((d) => d >= de && d <= ate).map((dia): Passagem => ({ dia, pasta: dia })),
     ler: async ({ dia }, leitura, q) => {
       lidas.push(`${dia} ${leitura}`);
@@ -34,19 +35,19 @@ describe('água na imagem de satélite', () => {
   it('escolhe a imagem mais nova sem nuvem e diz quanto de cada talhão tem água', async () => {
     const { imagens, lidas } = satelite(['2026-12-28', '2026-12-26', '2026-12-20'], ['2026-12-28']);
     const servico = new AguaService(imagens);
-    const agua = await servico.daRegiao([A, B], caixa, HOJE);
+    const agua = await servico.daRegiao([A, B], caixa, { agora: HOJE });
     expect(agua!.dia).toBe('2026-12-26');
     expect(agua!.vistoPct).toBe(100);
     expect(agua!.porTalhao.get('a')).toEqual({ aguaPct: 100, molhadoPct: 0, fechadoPct: 0 });
     expect(agua!.porTalhao.get('b')).toEqual({ aguaPct: 0, molhadoPct: 0, fechadoPct: 100 });
     expect(lidas.some((l) => l.startsWith('2026-12-20'))).toBe(false);
     const antes = lidas.length;
-    await servico.daRegiao([A, B], caixa, HOJE);
+    await servico.daRegiao([A, B], caixa, { agora: HOJE });
     expect(lidas).toHaveLength(antes);
   });
 
   it('só nuvem nos últimos dias: nulo, nunca "sem água"', async () => {
-    expect(await new AguaService(satelite(['2026-12-28'], ['2026-12-28']).imagens).daRegiao([A], caixa, HOJE)).toBeNull();
+    expect(await new AguaService(satelite(['2026-12-28'], ['2026-12-28']).imagens).daRegiao([A], caixa, { agora: HOJE })).toBeNull();
   });
 
   it('separa água, solo molhado, planta fechada e seco', () => {
@@ -101,7 +102,7 @@ describe('PDF do relevo e da água', () => {
     const completo = await montar([A, B], satelite(['2026-12-26']).imagens).gerar('org', HOJE);
     expect(completo.subarray(0, 5).toString()).toBe('%PDF-');
     expect(paginas(completo)).toBe(3);
-    const fora: ImagensDeSatelite = { passagens: () => Promise.reject(new Error('fora')), ler: () => Promise.reject(new Error('fora')) };
+    const fora: ImagensDeSatelite = { promete: async () => true, passagens: () => Promise.reject(new Error('fora')), ler: () => Promise.reject(new Error('fora')) };
     expect(paginas(await montar([A, B], fora).gerar('org', HOJE))).toBe(2);
   });
 
@@ -114,8 +115,37 @@ describe('PDF do relevo e da água', () => {
     expect(pontos[0]).toBe(PONTO_DA_AGUA.FORA);
     expect(agua.talhoes.map((t) => [t.talhaoId, textoDaAgua(t.agua)])).toEqual([['a', '100%'], ['b', 'fechada']]);
     expect((await montar([A], satelite([]).imagens).agua('org', HOJE)).regioes).toEqual([]);
-    const fora: ImagensDeSatelite = { passagens: () => Promise.reject(new Error('fora')), ler: () => Promise.reject(new Error('fora')) };
+    const fora: ImagensDeSatelite = { promete: async () => true, passagens: () => Promise.reject(new Error('fora')), ler: () => Promise.reject(new Error('fora')) };
     await expect(montar([A], fora).agua('org', HOJE)).rejects.toMatchObject({ response: { codigo: 'AGUA_INDISPONIVEL' } });
+  });
+
+  it('lista só os dias com imagem boa e não abre de novo o que já conferiu', async () => {
+    const { imagens, lidas } = satelite(['2026-12-28', '2026-12-26', '2026-11-20', '2026-06-01'], ['2026-12-28']);
+    const servico = montar([A, B], imagens);
+    expect(await servico.datasDaAgua('org', HOJE)).toEqual({ datas: [{ dia: '2026-12-26', vistoPct: 100 }, { dia: '2026-11-20', vistoPct: 100 }] });
+    const depois = new Date(HOJE.getTime() + 4 * 3_600_000);
+    await servico.datasDaAgua('org', depois);
+    expect(lidas).toHaveLength(3);
+    expect((await servico.agua('org', HOJE, '2026-11-20')).regioes[0]!.dia).toBe('2026-11-20');
+    const fora: ImagensDeSatelite = { ...imagens, passagens: () => Promise.reject(new Error('fora')) };
+    await expect(montar([A], fora).datasDaAgua('org', HOJE)).rejects.toMatchObject({ response: { codigo: 'AGUA_INDISPONIVEL' } });
+  });
+
+  it('compara dois dias: água que entrou e saiu, sem contar nuvem nem lavoura fechada como água que saiu', async () => {
+    const leitura = (pontos: number[]) => ({ pontos: Uint8Array.from(pontos), celulas: new Map([['a', [0, 1, 2, 3]], ['b', [4, 5]]]) }) as unknown as AguaDaRegiao;
+    const { SEM_AGUA, FICOU, ENTROU, SAIU, SEM_COMPARAR } = PONTO_DA_COMPARACAO;
+    const { pontos, porTalhao, total } = compararAgua(leitura([AGUA, SECO, AGUA, MOLHADO, AGUA, AGUA]), leitura([AGUA, AGUA, SECO, SECO, FECHADO, ESCONDIDO]), new Map([['a', 40], ['b', 20]]));
+    expect([...pontos]).toEqual([FICOU, ENTROU, SAIU, SEM_AGUA, SEM_COMPARAR, SEM_COMPARAR]);
+    expect(porTalhao.get('a')).toEqual({ entrouHa: 10, saiuHa: 10, ficouHa: 10, comparadoHa: 40 });
+    expect(porTalhao.get('b')).toBeNull();
+    expect(total).toEqual({ entrouHa: 10, saiuHa: 10, ficouHa: 10, comparadoHa: 40 });
+
+    const agua = AguaSchema.parse(await montar([A, B], satelite(['2026-12-26', '2026-11-20']).imagens).compararAgua('org', '2026-11-20', '2026-12-26', HOJE));
+    expect(agua.comparacao).toMatchObject({ antes: '2026-11-20', depois: '2026-12-26', total: { entrouHa: 0, saiuHa: 0, ficouHa: 100 } });
+    expect(agua.talhoes.map((t) => textoDaMudanca(t.mudou ?? null))).toEqual(['igual', 'sem comparar']);
+    expect(fichaDaAgua(agua, 'a').map((l) => l.valor)).toEqual(['100% do talhão', '100% do talhão', 'Continuou em 100 ha']);
+    // Um dos dias sem imagem: nada para mostrar, nunca "não mudou".
+    expect((await montar([A], satelite(['2026-12-26']).imagens).compararAgua('org', '2026-11-20', '2026-12-26', HOJE)).regioes).toEqual([]);
   });
 
   it('sem talhão e sem a foto de fundo responde com o motivo', async () => {

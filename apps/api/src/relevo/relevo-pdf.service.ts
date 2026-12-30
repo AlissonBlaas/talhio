@@ -1,14 +1,19 @@
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { fecharPontosDaAgua, PONTO_DA_AGUA, type Agua, type Talhao } from '@talhio/shared';
+import { fecharPontosDaAgua, PONTO_DA_AGUA, type Agua, type DatasDaAgua, type RegiaoDaAgua, type Talhao } from '@talhio/shared';
 
 import { TalhoesService } from '../talhoes/talhoes.service.js';
-import { AguaService } from './agua.service.js';
+import { AguaService, compararAgua, type AguaDaRegiao } from './agua.service.js';
 import { FOTO_DE_FUNDO, type FotoDeFundo } from './foto-de-fundo.js';
 import { gerarPdfDoRelevo, molduraDoMapa, type Moldura, type ParteDaFazenda } from './relevo-pdf.js';
 import { regioesDosTalhoes, RelevoService } from './relevo.service.js';
 
 /** Área distante das outras ganha as páginas dela; acima disto o arquivo ficaria grande demais. */
 const PARTES_MAXIMAS = 3;
+
+const naoRespondeu = () => new ServiceUnavailableException({ codigo: 'AGUA_INDISPONIVEL', mensagem: 'A imagem de satélite da água não respondeu agora. Tente de novo em instantes.' });
+
+/** Só os pontos dentro dos talhões vão para o mapa. */
+const paraOMapa = ({ dia, vistoPct, quadro, pontos, dentro }: AguaDaRegiao): RegiaoDaAgua => ({ dia, vistoPct, ...quadro, trechos: fecharPontosDaAgua(pontos.map((v, i) => (dentro[i] ? v : PONTO_DA_AGUA.FORA))) });
 
 /** Junta o que o PDF do relevo e da água mostra: altitude, foto de fundo e a última imagem do dia que dá para ver. */
 @Injectable()
@@ -44,23 +49,56 @@ export class RelevoPdfService {
     return arquivo;
   }
 
-  /** A água dos talhões para o mapa: a mesma leitura do PDF, para os dois mostrarem o mesmo dia e os mesmos números. */
-  async agua(orgId: string, agora: Date = new Date()): Promise<Agua> {
+  /** Os dias que dá para escolher no mapa: os que mostram pelo menos metade da área dos talhões. */
+  async datasDaAgua(orgId: string, agora: Date = new Date()): Promise<DatasDaAgua> {
     const { partes } = await this.areas(orgId);
-    const lidas = await Promise.all(partes.map(({ talhoes, moldura }) => this.lerAgua(talhoes, moldura, agora)));
-    if (lidas.length > 0 && lidas.every((a) => a === 'indisponivel')) throw new ServiceUnavailableException({ codigo: 'AGUA_INDISPONIVEL', mensagem: 'A imagem de satélite da água não respondeu agora. Tente de novo em instantes.' });
+    const lidas = await Promise.all(partes.map(({ talhoes, moldura }) => this.imagens.datas(talhoes, moldura.caixa, agora).catch((erro: unknown) => this.semImagem(erro))));
+    if (lidas.length > 0 && lidas.every((d) => d === 'indisponivel')) throw naoRespondeu();
+    const areas = partes.map(({ talhoes }) => talhoes.reduce((s, t) => s + t.areaHa, 0));
+    const total = areas.reduce((s, a) => s + a, 0);
+    const porDia = new Map<string, number>();
+    lidas.forEach((datas, k) => {
+      if (datas !== 'indisponivel') for (const { dia, vistoPct } of datas) porDia.set(dia, (porDia.get(dia) ?? 0) + (total > 0 ? (vistoPct * areas[k]!) / total : 0));
+    });
+    return { datas: [...porDia].filter(([, visto]) => visto >= 50).sort(([a], [b]) => b.localeCompare(a)).map(([dia, vistoPct]) => ({ dia, vistoPct })) };
+  }
+
+  /** O que mudou na água à vista entre dois dias. Área que não se vê num deles fica de fora. */
+  async compararAgua(orgId: string, antes: string, dia: string, agora: Date = new Date()): Promise<Agua> {
+    const { partes } = await this.areas(orgId);
+    const lidas = await Promise.all(partes.map(async ({ talhoes, moldura }) => ({ talhoes, era: await this.lerAgua(talhoes, moldura, agora, antes), agua: await this.lerAgua(talhoes, moldura, agora, dia) })));
+    if (lidas.length > 0 && lidas.every((l) => l.era === 'indisponivel' || l.agua === 'indisponivel')) throw naoRespondeu();
+    const total = { entrouHa: 0, saiuHa: 0, ficouHa: 0, comparadoHa: 0 };
+    const saida: Agua = { regioes: [], talhoes: [], comparacao: { antes, depois: dia, total } };
+    for (const { talhoes, era, agua } of lidas) {
+      if (!era || !agua || era === 'indisponivel' || agua === 'indisponivel') continue;
+      const mudanca = compararAgua(era, agua, new Map(talhoes.map((t) => [t.id, t.areaHa])));
+      for (const k of ['entrouHa', 'saiuHa', 'ficouHa', 'comparadoHa'] as const) total[k] += mudanca.total[k];
+      saida.regioes.push(paraOMapa({ ...agua, pontos: mudanca.pontos, vistoPct: Math.min(era.vistoPct, agua.vistoPct) }));
+      saida.talhoes.push(...[...agua.porTalhao].map(([talhaoId, a]) => ({ talhaoId, agua: a, antes: era.porTalhao.get(talhaoId) ?? null, mudou: mudanca.porTalhao.get(talhaoId) ?? null })));
+    }
+    return saida;
+  }
+
+  /** A água dos talhões para o mapa. Sem `dia`, é a mesma leitura do PDF, para os dois mostrarem o mesmo dia e os mesmos números. */
+  async agua(orgId: string, agora: Date = new Date(), dia?: string): Promise<Agua> {
+    const { partes } = await this.areas(orgId);
+    const lidas = await Promise.all(partes.map(({ talhoes, moldura }) => this.lerAgua(talhoes, moldura, agora, dia)));
+    if (lidas.length > 0 && lidas.every((a) => a === 'indisponivel')) throw naoRespondeu();
     const comImagem = lidas.flatMap((a) => (a && a !== 'indisponivel' ? [a] : []));
     return {
-      regioes: comImagem.map(({ dia, vistoPct, quadro, pontos, dentro }) => ({ dia, vistoPct, ...quadro, trechos: fecharPontosDaAgua(pontos.map((v, i) => (dentro[i] ? v : PONTO_DA_AGUA.FORA))) })),
+      regioes: comImagem.map(paraOMapa),
       talhoes: comImagem.flatMap((a) => [...a.porTalhao].map(([talhaoId, agua]) => ({ talhaoId, agua }))),
     };
   }
 
-  private lerAgua(talhoes: Talhao[], moldura: Moldura, agora: Date) {
-    return this.imagens.daRegiao(talhoes, moldura.caixa, agora).catch((erro: unknown) => {
-      this.log.warn(`água: ${erro instanceof Error ? erro.message : String(erro)}`);
-      return 'indisponivel' as const;
-    });
+  private lerAgua(talhoes: Talhao[], moldura: Moldura, agora: Date, dia?: string) {
+    return this.imagens.daRegiao(talhoes, moldura.caixa, { agora, dia }).catch((erro: unknown) => this.semImagem(erro));
+  }
+
+  private semImagem(erro: unknown) {
+    this.log.warn(`água: ${erro instanceof Error ? erro.message : String(erro)}`);
+    return 'indisponivel' as const;
   }
 
   /** Os talhões com altitude, separados nas áreas da fazenda que ficam longe umas das outras. */
