@@ -63,7 +63,7 @@ export function ControlesDoRelevo({ relevo, noCelular = false }: { relevo: Relev
               </div>
             </div>
           ) : null}
-          {relevo.noMapa && relevo.tresD ? <p className="nota">{noCelular ? "Use dois dedos para girar e inclinar." : "Arraste com o botão direito para girar e inclinar."}</p> : null}
+          {relevo.noMapa && relevo.tresD && !(noCelular && relevo.agua.ligada) ? <p className="nota">{noCelular ? "Use dois dedos para girar e inclinar." : "Arraste com o botão direito para girar e inclinar."}</p> : null}
           {relevo.noMapa ? (
             <>
               {noCelular ? null : (

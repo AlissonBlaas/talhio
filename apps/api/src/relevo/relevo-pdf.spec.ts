@@ -142,7 +142,7 @@ describe('PDF do relevo e da água', () => {
 
     const agua = AguaSchema.parse(await montar([A, B], satelite(['2026-12-26', '2026-11-20']).imagens).compararAgua('org', '2026-11-20', '2026-12-26', HOJE));
     expect(agua.comparacao).toMatchObject({ antes: '2026-11-20', depois: '2026-12-26', total: { entrouHa: 0, saiuHa: 0, ficouHa: 100 } });
-    expect(agua.talhoes.map((t) => textoDaMudanca(t.mudou ?? null))).toEqual(['igual', 'sem comparar']);
+    expect(agua.talhoes.map((t) => textoDaMudanca(t.mudou ?? null))).toEqual(['igual', null]);
     expect(fichaDaAgua(agua, 'a').map((l) => l.valor)).toEqual(['100% do talhão', '100% do talhão', 'Continuou em 100 ha']);
     // Um dos dias sem imagem: nada para mostrar, nunca "não mudou".
     expect((await montar([A], satelite(['2026-12-26']).imagens).compararAgua('org', '2026-11-20', '2026-12-26', HOJE)).regioes).toEqual([]);

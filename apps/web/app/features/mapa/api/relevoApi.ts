@@ -1,9 +1,10 @@
-import { AguaSchema, RelevoSchema, type Agua, type Relevo } from "@talhio/shared";
+import { AguaSchema, DatasDaAguaSchema, RelevoSchema, type Agua, type DatasDaAgua, type PedidoDaAgua, type Relevo } from "@talhio/shared";
 
 import { apiClient } from "~/shared/lib/apiClient";
 
 export const relevoApi = {
   daFazenda: async (): Promise<Relevo> => RelevoSchema.parse(await apiClient.get("/relevo")),
-  agua: async (): Promise<Agua> => AguaSchema.parse(await apiClient.get("/relevo/agua")),
+  agua: async (pedido: PedidoDaAgua): Promise<Agua> => AguaSchema.parse(await apiClient.get(`/relevo/agua?${new URLSearchParams(pedido)}`)),
+  datasDaAgua: async (): Promise<DatasDaAgua> => DatasDaAguaSchema.parse(await apiClient.get("/relevo/agua/datas")),
   pdf: () => apiClient.baixar("/relevo/pdf"),
 };

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { StatusMaquina } from "@talhio/shared";
 import { Link } from "react-router";
 
@@ -60,12 +61,12 @@ export function MapaScreen() {
                   </dd>
                 </>
               ) : null}
-              {talhao.agua ? (
-                <>
-                  <dt>Água à vista</dt>
-                  <dd>{talhao.agua}</dd>
-                </>
-              ) : null}
+              {talhao.agua.map(({ rotulo, valor }) => (
+                <Fragment key={rotulo}>
+                  <dt>{rotulo}</dt>
+                  <dd>{valor}</dd>
+                </Fragment>
+              ))}
               <dt>Grupo</dt>
               <dd>{talhao.grupo ?? "—"}</dd>
               <dt>Onde está</dt>

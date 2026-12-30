@@ -1,4 +1,4 @@
-import type { SelecaoNoMapa3D, StatusMaquina } from "@talhio/shared";
+import type { PedidoDaAgua, SelecaoNoMapa3D, StatusMaquina } from "@talhio/shared";
 import { useEffect, useMemo, useState } from "react";
 
 import type { AreaFeitaGeo, Foco, Limites, MaquinasGeo, Rotulo, TalhoesGeo } from "~/mapa-motor";
@@ -28,7 +28,7 @@ export function useMapaDoAplicativo() {
   const dados = useDadosDoAplicativo();
   const talhoes = dados.talhoes ?? NENHUM;
   const maquinas = dados.maquinas ?? NENHUM;
-  const agua = dados.agua === undefined ? null : { dados: dados.agua, erro: dados.erroDaAgua ?? null, pedir: () => avisarAoAplicativo({ tipo: "agua" }) };
+  const agua = dados.agua === undefined ? null : { dados: dados.agua, erro: dados.erroDaAgua ?? null, datas: dados.datasDaAgua ?? null, pedir: (pedido: PedidoDaAgua) => avisarAoAplicativo({ tipo: "agua", ...pedido }) };
   const relevo = useRelevo(talhoes, { dados: dados.relevo ?? null, agua, comecaEm3D: true, imagemEmPng: dados.selecao === undefined, salvar: entregarAoAplicativo });
   const [selecao, setSelecao] = useState<SelecaoNoMapa3D>(null);
   // O aplicativo novo mostra a ficha dele, a mesma do mapa normal: a página só avisa o toque e acompanha a escolha.

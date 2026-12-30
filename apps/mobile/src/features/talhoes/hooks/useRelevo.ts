@@ -1,3 +1,4 @@
+import type { PedidoDaAgua } from '@talhio/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
@@ -12,10 +13,16 @@ export function useRelevo() {
   return { relevo: query.data ?? null, erro: erroSemDados(query), atualizar: () => void query.refetch() };
 }
 
-/** A água vista do satélite. A primeira leitura leva uns segundos no servidor: só é pedida quando alguém liga a camada. */
-export function useAgua(ligada: boolean) {
-  const query = useQuery({ queryKey: talhoesKeys.agua(), queryFn: talhoesApi.agua, enabled: ligada, staleTime: 60 * 60_000 });
+/** A água vista do satélite, na última imagem ou na escolhida. A primeira leitura leva uns segundos no servidor: nulo = ninguém ligou a camada. */
+export function useAgua(pedido: PedidoDaAgua | null) {
+  const query = useQuery({ queryKey: talhoesKeys.agua(pedido?.dia, pedido?.antes), queryFn: () => talhoesApi.agua(pedido!), enabled: pedido !== null, staleTime: 60 * 60_000 });
   return { agua: query.data ?? null, erro: query.isFetching ? null : erroSemDados(query), atualizar: () => void query.refetch() };
+}
+
+/** Os dias com imagem boa, para escolher. Sem eles (servidor antigo, sem sinal), fica só a última imagem. */
+export function useDatasDaAgua(ligada: boolean) {
+  const query = useQuery({ queryKey: talhoesKeys.datasDaAgua(), queryFn: talhoesApi.datasDaAgua, enabled: ligada, staleTime: 60 * 60_000 });
+  return query.data?.datas ?? null;
 }
 
 /** Baixa o PDF do relevo e da água e abre o compartilhar do aparelho. */

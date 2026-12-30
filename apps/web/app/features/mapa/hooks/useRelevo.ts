@@ -1,4 +1,4 @@
-import { aumentoSugerido, potreirosPorAltitude, textoDaAgua, type Agua, type Relevo, type RelevoDoTalhao, type TalhaoDoRelevo } from "@talhio/shared";
+import { aumentoSugerido, potreirosPorAltitude, textoDaAgua, textoDaMudanca, type Agua, type DatasDaAgua, type PedidoDaAgua, type Relevo, type RelevoDoTalhao, type TalhaoDoRelevo } from "@talhio/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
@@ -10,7 +10,7 @@ import { relevoApi } from "../api/relevoApi";
 import { imagemDoRelevo } from "../imagemDoRelevo";
 
 /** Quem já tem o terreno (a página do aplicativo) entrega aqui, em vez de buscar no servidor. */
-type AguaRecebida = { dados: Agua | null; erro: string | null; pedir: () => void };
+type AguaRecebida = { dados: Agua | null; erro: string | null; pedir: (pedido: PedidoDaAgua) => void; /** Nulo = o aplicativo não sabe buscar outro dia, ou ainda procura. */ datas: DatasDaAgua["datas"] | null };
 type Opcoes = { /** Nulo = quem abriu a página não sabe buscar a água (aplicativo antigo): sem o botão. */ agua?: AguaRecebida | null; dados?: Relevo | null; /** Abre direto no 3D. */ comecaEm3D?: boolean; /** A imagem em PNG menor, para o aplicativo que não compartilha JPEG. */ imagemEmPng?: boolean; salvar?: (arquivo: Blob, nome: string) => void | Promise<void> };
 
 export const metros = (m: number) => `${decimal(m)} m`;
@@ -32,11 +32,21 @@ export function useRelevo(talhoes: TalhaoDoRelevo[], { dados: recebido, agua: ag
   const consulta = useQuery({ queryKey: talhoesKeys.relevo(), queryFn: relevoApi.daFazenda, enabled: ligado && recebido === undefined, staleTime: Infinity, refetchOnWindowFocus: false });
   const dados = recebido ?? consulta.data ?? null;
 
-  const consultaDaAgua = useQuery({ queryKey: talhoesKeys.agua(), queryFn: relevoApi.agua, enabled: comAgua && aguaRecebida === undefined, staleTime: 60 * 60_000, refetchOnWindowFocus: false });
+  /** A imagem escolhida; vazio = a última que dá para ver. */
+  const [pedido, setPedido] = useState<PedidoDaAgua>({});
+  const consultaDaAgua = useQuery({ queryKey: talhoesKeys.agua(pedido.dia, pedido.antes), queryFn: () => relevoApi.agua(pedido), enabled: comAgua && aguaRecebida === undefined, staleTime: 60 * 60_000, refetchOnWindowFocus: false });
   const agua = aguaRecebida === undefined ? (consultaDaAgua.data ?? null) : (aguaRecebida?.dados ?? null);
   const erroDaAgua = agua ? null : aguaRecebida === undefined ? (consultaDaAgua.error?.message ?? null) : (aguaRecebida?.erro ?? null);
-  const pedirAgua = () => (aguaRecebida === undefined ? void consultaDaAgua.refetch() : aguaRecebida?.pedir());
-  const aguas = useMemo(() => (agua ? new Map(agua.talhoes.map((t) => [t.talhaoId, t.agua])) : null), [agua]);
+  const pedirAgua = () => (aguaRecebida === undefined ? void consultaDaAgua.refetch() : aguaRecebida?.pedir(pedido));
+  // As outras datas são procuradas junto: demoram mais, e a última imagem não espera por elas. Sem elas, fica só a última.
+  const consultaDasDatas = useQuery({ queryKey: talhoesKeys.datasDaAgua(), queryFn: relevoApi.datasDaAgua, enabled: comAgua && aguaRecebida === undefined, staleTime: 60 * 60_000, refetchOnWindowFocus: false });
+  const datas = (aguaRecebida === undefined ? consultaDasDatas.data?.datas : aguaRecebida?.datas) ?? null;
+  const diaDaAgua = pedido.dia ?? agua?.regioes[0]?.dia ?? null;
+  const escolher = (novo: PedidoDaAgua) => {
+    setPedido(novo);
+    aguaRecebida?.pedir(novo);
+  };
+  const textosDaAgua = useMemo(() => (agua ? new Map(agua.talhoes.map((t) => [t.talhaoId, agua.comparacao ? textoDaMudanca(t.mudou ?? null) : textoDaAgua(t.agua)])) : null), [agua]);
 
   const altitudes = useMemo(() => (dados ? new Map<string, RelevoDoTalhao>(dados.talhoes.map((t) => [t.talhaoId, t])) : null), [dados]);
   const sugerido = useMemo(() => (dados ? aumentoSugerido(dados) : 1), [dados]);
@@ -49,9 +59,9 @@ export function useRelevo(talhoes: TalhaoDoRelevo[], { dados: recebido, agua: ag
   /** O que vai ao lado do nome de cada talhão com uma camada ligada: a altitude ou a parte com água. */
   const textoNoNome = useMemo(() => {
     if (cores && altitudes) return (id: string) => (altitudes.has(id) ? metros(altitudes.get(id)!.mediaM) : null);
-    if (comAgua && aguas) return (id: string) => (aguas.has(id) ? textoDaAgua(aguas.get(id)!) : null);
+    if (comAgua && textosDaAgua) return (id: string) => textosDaAgua.get(id) ?? null;
     return null;
-  }, [cores, comAgua, altitudes, aguas]);
+  }, [cores, comAgua, altitudes, textosDaAgua]);
 
   return {
     tresD,
@@ -64,11 +74,23 @@ export function useRelevo(talhoes: TalhaoDoRelevo[], { dados: recebido, agua: ag
     tentarDeNovo: () => void consulta.refetch(),
     alternar3D: setTresD,
     alternarCores: () => setCamada(cores ? null : "relevo"),
-    /** A água vista na última imagem de satélite. `disponivel` falso = aplicativo que não sabe buscá-la. */
-    agua: { disponivel: aguaRecebida !== null, ligada: comAgua, dados: agua, aguas, erro: erroDaAgua, tentarDeNovo: pedirAgua },
+    /** A água vista na imagem de satélite, a última ou a escolhida. `disponivel` falso = aplicativo que não sabe buscá-la. */
+    agua: {
+      disponivel: aguaRecebida !== null,
+      ligada: comAgua,
+      dados: agua,
+      erro: erroDaAgua,
+      tentarDeNovo: pedirAgua,
+      /** Os dias que dá para escolher; o que está no mapa sempre aparece. Vazio = sem escolha. */
+      dias: datas?.length ? [...new Set([...datas.map((d) => d.dia), ...(diaDaAgua ? [diaDaAgua] : [])])].sort().reverse() : [],
+      dia: diaDaAgua,
+      antes: pedido.antes ?? agua?.comparacao?.antes ?? null,
+      escolherDia: (dia: string) => escolher({ dia, ...(pedido.antes && pedido.antes < dia ? { antes: pedido.antes } : {}) }),
+      compararCom: (antes: string | null) => diaDaAgua && escolher({ dia: diaDaAgua, ...(antes ? { antes } : {}) }),
+    },
     alternarAgua: () => {
       setCamada(comAgua ? null : "agua");
-      if (!comAgua && !agua) aguaRecebida?.pedir();
+      if (!comAgua && !agua) aguaRecebida?.pedir(pedido);
     },
     textoNoNome,
     escala: dados?.escala ?? null,

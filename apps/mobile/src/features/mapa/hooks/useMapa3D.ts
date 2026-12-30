@@ -1,9 +1,9 @@
-import { aguaPorExtenso, AvisoDoMapa3DSchema, CAMINHO_DO_MAPA_3D, type Agua, type DadosDoMapa3D } from '@talhio/shared';
+import { AvisoDoMapa3DSchema, CAMINHO_DO_MAPA_3D, fichaDaAgua, type DadosDoMapa3D, type PedidoDaAgua } from '@talhio/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
-import { useAgua, useRelevo, useRelevoEmPdf } from '@/features/talhoes';
+import { useAgua, useDatasDaAgua, useRelevo, useRelevoEmPdf } from '@/features/talhoes';
 import { CURVA_DO_CABECALHO } from '@/shared/components/CabecalhoTela';
 import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
 import { siglaTalhao } from '@/shared/lib/format';
@@ -22,11 +22,6 @@ const compartilhar = (base64: string) => {
   return compartilharArquivo(base64, `relevo-dos-talhoes.${tipo}`, tipo, 'Relevo dos talhões');
 };
 
-const aguaDoTalhao = (agua: Agua | null, id: string) => {
-  const lido = agua?.talhoes.find((t) => t.talhaoId === id);
-  return lido ? aguaPorExtenso(lido.agua) : null;
-};
-
 /**
  * O mapa em 3D: uma página do painel web desenha o terreno (a biblioteca de mapas do celular não sabe), e daqui saem
  * os dados. A página não recebe login nem token, só o que vai desenhado: talhões, máquinas e relevo.
@@ -35,8 +30,10 @@ export function useMapa3D() {
   const mapa = useMapaDaFazenda();
   const { relevo, erro: erroDoRelevo, atualizar: relerRelevo } = useRelevo();
   const pdf = useRelevoEmPdf();
-  const [querAgua, setQuerAgua] = useState(false);
-  const { agua, erro: erroDaAgua, atualizar: relerAgua } = useAgua(querAgua);
+  /** O que a página pediu: a última imagem, a de um dia ou dois dias para comparar. Nulo = a água não foi ligada. */
+  const [pedidoDaAgua, setPedidoDaAgua] = useState<PedidoDaAgua | null>(null);
+  const { agua, erro: erroDaAgua, atualizar: relerAgua } = useAgua(pedidoDaAgua);
+  const datasDaAgua = useDatasDaAgua(pedidoDaAgua !== null);
   const motivoSemAgua = erroDaAgua?.message ?? null;
   const pagina = useRef<WebView<object>>(null);
   /** Quantas vezes a página avisou que abriu: cada aviso (ela pode se recarregar sozinha) recebe tudo de novo. */
@@ -78,6 +75,10 @@ export function useMapa3D() {
   }, [aberturas, agua, motivoSemAgua]);
 
   useEffect(() => {
+    if (aberturas) entregar({ datasDaAgua });
+  }, [aberturas, datasDaAgua]);
+
+  useEffect(() => {
     if (aberturas) entregar({ areaFeita: daAreaFeita });
   }, [aberturas, daAreaFeita]);
   // Quem guarda a escolha é o aplicativo: fechar a ficha aqui desmarca lá também.
@@ -102,8 +103,8 @@ export function useMapa3D() {
     /** O que foi tocado, com a mesma ficha do mapa normal, e a altitude do talhão. */
     selecao,
     altitude: selecao?.tipo === 'talhao' ? (relevo?.talhoes.find((t) => t.talhaoId === selecao.talhao.id) ?? null) : null,
-    /** Só depois de ligar a água no mapa: a parte do talhão com água à vista. */
-    agua: selecao?.tipo === 'talhao' ? aguaDoTalhao(agua, selecao.talhao.id) : null,
+    /** Só depois de ligar a água no mapa: o que a imagem mostra do talhão ou, comparando, os dois dias e o que mudou. */
+    agua: selecao?.tipo === 'talhao' ? fichaDaAgua(agua, selecao.talhao.id) : [],
     limparSelecao: mapa.limparSelecao,
     baixandoPdf: pdf.baixando,
     baixarPdf: () => pdf.baixar(undefined, { onError: (erro) => Alert.alert('Não foi possível gerar o PDF', erro.message) }),
@@ -140,8 +141,9 @@ export function useMapa3D() {
         else if (tocado.tipo === 'talhao') mapa.selecionarTalhao(tocado.id);
         else mapa.selecionarMaquina(tocado.id);
       } else if (aviso.data.tipo === 'agua') {
-        if (querAgua && erroDaAgua) relerAgua();
-        setQuerAgua(true);
+        const { dia, antes } = aviso.data;
+        if (erroDaAgua && dia === pedidoDaAgua?.dia && antes === pedidoDaAgua?.antes) relerAgua();
+        else setPedidoDaAgua({ dia, antes });
       } else compartilhar(aviso.data.base64).catch(() => Alert.alert('Não foi possível compartilhar', 'Tente de novo.'));
     },
   };

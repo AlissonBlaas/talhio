@@ -5,6 +5,7 @@ export const talhoesKeys = {
   andamento: () => [...talhoesKeys.todas, 'andamento'] as const,
   cobertura: (id: string) => [...talhoesKeys.todas, 'cobertura', id] as const,
   relevo: () => [...talhoesKeys.todas, 'relevo'] as const,
-  agua: () => [...talhoesKeys.todas, 'agua'] as const,
+  agua: (dia?: string, antes?: string) => [...talhoesKeys.todas, 'agua', dia ?? 'ultima', antes ?? null] as const,
+  datasDaAgua: () => [...talhoesKeys.todas, 'agua', 'datas'] as const,
   arquivados: () => [...talhoesKeys.todas, 'arquivados'] as const,
 };
