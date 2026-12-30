@@ -1,4 +1,4 @@
-import { aguaPorExtenso, type Maquina, type OperacaoNoMapa, type StatusMaquina } from "@talhio/shared";
+import { fichaDaAgua, type Maquina, type OperacaoNoMapa, type StatusMaquina } from "@talhio/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -201,8 +201,8 @@ export function useMapaDaFazenda() {
           ...talhaoSelecionado,
           onde: situacao(talhaoSelecionado).texto,
           altitude: relevo.altitudes?.get(talhaoSelecionado.id) ?? null,
-          /** Só com a água lida: a parte do talhão com água à vista no dia da imagem. */
-          agua: relevo.agua.aguas?.has(talhaoSelecionado.id) ? aguaPorExtenso(relevo.agua.aguas.get(talhaoSelecionado.id)!) : null,
+          /** Só com a água ligada: o que a imagem mostra do talhão ou, comparando, os dois dias e o que mudou. */
+          agua: relevo.agua.ligada ? fichaDaAgua(relevo.agua.dados, talhaoSelecionado.id) : [],
           aguaNoTempo: historicoDaAgua.doTalhao,
           maquinas: todasAsMaquinas.filter((m) => m.talhaoId === talhaoSelecionado.id),
           /** Quanto de cada operação cobriu o talhão. `medido` falso = só o rastro (falta a largura do implemento): sem porcentagem. */

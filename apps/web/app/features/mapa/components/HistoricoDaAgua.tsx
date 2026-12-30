@@ -7,7 +7,7 @@ export function HistoricoDaAgua({ tempo }: { tempo: AguaNoTempo }) {
   return (
     <details className="historico-da-agua">
       <summary>
-        Água nas imagens <strong>{aguaNoTempoPorExtenso(tempo)}</strong>
+        Água nas imagens: <strong>{aguaNoTempoPorExtenso(tempo)}</strong>
       </summary>
       <ul>
         {tempo.leituras.map(({ dia, agua }) => (

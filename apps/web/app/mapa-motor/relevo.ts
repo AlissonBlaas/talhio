@@ -1,4 +1,4 @@
-import { PONTO_DA_AGUA, abrirPontosDaAgua, abrirRegiao, corDaAltitude, pesoNaBorda, type Agua, type GradeDeAltitude, type Poligono, type Relevo } from "@talhio/shared";
+import { PONTO_DA_AGUA, PONTO_DA_COMPARACAO, abrirPontosDaAgua, abrirRegiao, corDaAltitude, pesoNaBorda, type Agua, type GradeDeAltitude, type Poligono, type Relevo } from "@talhio/shared";
 import maplibregl from "maplibre-gl";
 
 /**
@@ -53,6 +53,15 @@ export const CORES_DA_AGUA: Record<number, [number, number, number, number]> = {
   [PONTO_DA_AGUA.AGUA]: [25, 95, 255, 255],
   [PONTO_DA_AGUA.ESCONDIDO]: [205, 208, 210, 225],
   [PONTO_DA_AGUA.FECHADO]: [46, 125, 62, 150],
+};
+
+/** As cores da comparação entre duas imagens: azul onde a água entrou, vermelho onde saiu. */
+export const CORES_DA_COMPARACAO: Record<number, [number, number, number, number]> = {
+  [PONTO_DA_COMPARACAO.SEM_AGUA]: [214, 178, 120, 150],
+  [PONTO_DA_COMPARACAO.FICOU]: [140, 205, 255, 235],
+  [PONTO_DA_COMPARACAO.ENTROU]: [25, 95, 255, 255],
+  [PONTO_DA_COMPARACAO.SAIU]: [255, 84, 32, 255],
+  [PONTO_DA_COMPARACAO.SEM_COMPARAR]: [120, 124, 126, 170],
 };
 
 const lngDe = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
@@ -208,7 +217,7 @@ const imagensDaAgua = (agua: Agua): Imagem[] =>
     canvas.height = r.linhas;
     const imagem = new ImageData(r.colunas, r.linhas);
     abrirPontosDaAgua(r).forEach((ponto, i) => {
-      const cor = CORES_DA_AGUA[ponto];
+      const cor = (agua.comparacao ? CORES_DA_COMPARACAO : CORES_DA_AGUA)[ponto];
       if (cor) imagem.data.set(cor, i * 4);
     });
     canvas.getContext("2d")!.putImageData(imagem, 0, 0);

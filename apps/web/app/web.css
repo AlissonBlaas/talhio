@@ -2734,6 +2734,29 @@ button.registro__foto--vazia {
     height: 70vh;
   }
 }
+.dias-da-agua {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.dias-da-agua label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.dias-da-agua select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--borda);
+  border-radius: 14px;
+  background: var(--papel);
+  color: inherit;
+  /* Menor que 16 px, o iPhone aproxima a página ao tocar. */
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+}
 .legenda-da-agua {
   display: flex;
   flex-wrap: wrap;
@@ -2831,4 +2854,16 @@ button.registro__foto--vazia {
 }
 .ficha-no-aplicativo .elo {
   min-height: 44px;
+}
+/* No celular a legenda da água em letra menor, para sobrar mapa. */
+.mapa-no-aplicativo .legenda-da-agua {
+  gap: 3px 12px;
+  font-size: 0.82rem;
+}
+.mapa-no-aplicativo .legenda-da-agua span {
+  width: 11px;
+  height: 11px;
+}
+.mapa-no-aplicativo .dias-da-agua select {
+  min-height: 40px;
 }

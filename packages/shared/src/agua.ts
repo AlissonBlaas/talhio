@@ -96,11 +96,11 @@ export const aguaPorExtenso = (a: AguaDoTalhao | null) => (!a ? 'Escondida por n
 /** Menos de 1 ha é o tamanho do erro na beira do talhão: não vira número. */
 const ha = (v: number) => (v < 1 ? 'menos de 1 ha' : `${Math.round(v)} ha`);
 
-/** O saldo da comparação, para o lado do nome no mapa: "+12 ha", "-5 ha", "igual" ou "sem comparar". */
-export function textoDaMudanca(m: MudancaDaAgua | null): string {
-  if (!m) return 'sem comparar';
+/** O saldo da comparação, para o lado do nome no mapa: "+12 ha", "-5 ha" ou "igual". Nulo (só o nome) = sem água nos dois dias ou sem como comparar, que a cor já diz. */
+export function textoDaMudanca(m: MudancaDaAgua | null): string | null {
+  if (!m) return null;
   const saldo = Math.round(m.entrouHa - m.saiuHa);
-  return saldo === 0 ? 'igual' : `${saldo > 0 ? '+' : '-'}${Math.abs(saldo)} ha`;
+  return saldo === 0 ? (m.ficouHa + m.entrouHa + m.saiuHa >= 1 ? 'igual' : null) : `${saldo > 0 ? '+' : '-'}${Math.abs(saldo)} ha`;
 }
 
 export function mudancaPorExtenso(m: MudancaDaAgua | null): string {
