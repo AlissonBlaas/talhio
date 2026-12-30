@@ -6,8 +6,8 @@ import { grausParaUtm, quadradoDoSatelite, zonaUtm } from './utm.js';
 
 export const IMAGENS_DE_SATELITE = Symbol('IMAGENS_DE_SATELITE');
 
-/** Uma passagem do satélite: o dia e onde estão os arquivos dela. */
-export type Passagem = { dia: string; pasta: string };
+/** Uma passagem do satélite: o dia e onde estão os arquivos dela. `fonte` só vem no que não é Sentinel-2 (`landsat`). */
+export type Passagem = { dia: string; pasta: string; fonte?: string };
 /** Um retângulo de pontos: `oeste`/`norte` é o canto, e cada ponto tem `passoLng` x `passoLat` graus. */
 export type Quadro = { oeste: number; norte: number; passoLng: number; passoLat: number; colunas: number; linhas: number };
 /** As leituras de uma passagem que o Talhio usa. `SCL` é a classe de cada ponto (nuvem, sombra...); `TCI` é a foto. */
