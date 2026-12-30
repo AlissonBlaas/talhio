@@ -10,14 +10,17 @@ import { IMAGENS_DE_SATELITE, type ImagensDeSatelite, type Passagem, type Quadro
 export const { SECO, MOLHADO, AGUA, ESCONDIDO, FECHADO } = PONTO_DA_AGUA;
 
 export type AguaDaRegiao = {
+  /** O dia da imagem; na leitura mais nova de cada talhão, o dia mais novo entre eles. */
   dia: string;
+  /** De que dia é a leitura de cada talhão. Fora daqui = nenhuma imagem mostra o talhão. */
+  diaDe: Map<string, string>;
   quadro: Quadro;
   pontos: Uint8Array;
   /** 1 nos pontos dentro de algum talhão. */
   dentro: Uint8Array;
   /** Os pontos de cada talhão. */
   celulas: Map<string, number[]>;
-  /** A foto daquele dia, uma camada por cor, no mesmo quadro; vazia na leitura de um dia escolhido. */
+  /** A foto, uma camada por cor, no mesmo quadro (cada talhão com a do dia dele); vazia na leitura de um dia escolhido. */
   foto: Uint16Array[];
   /** Nulo = a nuvem escondeu metade do talhão ou mais. */
   porTalhao: Map<string, AguaDoTalhao | null>;
@@ -32,10 +35,13 @@ type Caixa = { oeste: number; sul: number; leste: number; norte: number };
 const PASSO_M = 20;
 const LADO_MAXIMO = 1500;
 const DIAS_PARA_TRAS = 45;
-const PASSAGENS_CONFERIDAS = 10;
-/** Imagem que mostra isto dos talhões já serve: não procura outra mais limpa e mais velha. */
+/** Imagem que mostra isto do talhão já serve: não procura outra mais limpa e mais velha. */
 const BOM = 0.8;
+/** Menos que isto à vista não vale como leitura do talhão. */
+const MEIO = 0.5;
 const MINIMO = 0.25;
+/** Quantas imagens entram na leitura mais nova de cada talhão: cada uma são cinco arquivos para baixar. */
+const IMAGENS_JUNTAS = 5;
 /** Quanto para trás se procura imagem para escolher: pega o plantio, antes de a lavoura fechar. */
 const DIAS_DAS_DATAS = 120;
 /** Um dia que mostra menos que isto dos talhões não entra na lista. */
@@ -116,9 +122,47 @@ function pontosDosTalhoes(talhoes: Entrada[], q: Quadro): Map<string, number[]> 
   );
 }
 
+/** As partes do talhão entre os pontos que se veem; nulo se a nuvem escondeu metade ou mais. */
+function resumir(pontos: Uint8Array, celulas: number[]): AguaDoTalhao | null {
+  const vistas = celulas.filter((i) => pontos[i] !== ESCONDIDO);
+  if (vistas.length === 0 || vistas.length < celulas.length * MEIO) return null;
+  const parte = (classe: number) => (100 * vistas.filter((i) => pontos[i] === classe).length) / vistas.length;
+  return { aguaPct: parte(AGUA), molhadoPct: parte(MOLHADO), fechadoPct: parte(FECHADO) };
+}
+
+function marcar(celulas: number[], { colunas, linhas }: Quadro): Uint8Array {
+  const marca = new Uint8Array(colunas * linhas);
+  for (const i of celulas) marca[i] = 1;
+  return marca;
+}
+
 const parteVista = (escondidos: Uint8Array, pontos: number[]) => pontos.filter((i) => !escondidos[i]).length / pontos.length;
 
-type Quando = { /** Só a imagem deste dia. Sem ele, a mais nova que dá para ver. */ dia?: string; agora?: Date };
+type Conferida = { passagem: Passagem; escondidos: Uint8Array; vistos: Map<string, number> };
+
+/**
+ * De que imagem sai cada talhão: a mais nova que o mostra quase inteiro ou, se nenhuma mostra, a que mais mostra dele. Com
+ * imagens demais, ficam as que servem a mais área e o talhão que sobrou usa uma delas. `conferidas` vem da mais nova à mais velha.
+ */
+export function imagemDeCadaTalhao<T extends { vistos: Map<string, number> }>(conferidas: T[], pesos: Map<string, number>, limite = IMAGENS_JUNTAS): Map<string, T> {
+  const escolher = (de: T[]) => {
+    const escolhas = new Map<string, T>();
+    for (const id of pesos.keys()) {
+      const visto = (c: T) => c.vistos.get(id) ?? 0;
+      const boa = de.find((c) => visto(c) >= BOM) ?? de.reduce<T | null>((melhor, c) => (visto(c) > (melhor ? visto(melhor) : 0) ? c : melhor), null);
+      if (boa && visto(boa) >= MEIO) escolhas.set(id, boa);
+    }
+    return escolhas;
+  };
+  const primeira = escolher(conferidas);
+  const uso = new Map<T, number>();
+  for (const [id, c] of primeira) uso.set(c, (uso.get(c) ?? 0) + pesos.get(id)!);
+  if (uso.size <= limite) return primeira;
+  const ficam = new Set([...uso].sort((a, b) => b[1] - a[1]).slice(0, limite).map(([c]) => c));
+  return escolher(conferidas.filter((c) => ficam.has(c)));
+}
+
+type Quando = { /** Só a imagem deste dia. Sem ele, a mais nova de cada talhão. */ dia?: string; agora?: Date };
 type Grade = { quadro: Quadro; dentro: Map<string, number[]>; todos: number[]; meio: { lng: number; lat: number } };
 
 function gradeDa(talhoes: Entrada[], { oeste, sul, leste, norte }: Caixa): Grade {
@@ -163,7 +207,7 @@ export function compararAgua(antes: AguaDaRegiao, depois: AguaDaRegiao, areaHa: 
 }
 
 /**
- * Onde havia água nos talhões na imagem de satélite mais recente que dá para ver, ou na de um dia escolhido. É o que o
+ * Onde havia água em cada talhão na imagem de satélite mais recente que o mostra, ou na de um dia escolhido. É o que o
  * satélite viu num dia: não enxerga embaixo de nuvem nem de lavoura fechada, e pode ser chuva ou irrigação.
  */
 @Injectable()
@@ -177,7 +221,7 @@ export class AguaService {
 
   /** Nulo = nenhuma imagem dos últimos 45 dias (ou do dia pedido) mostra os talhões. Lança se não conseguir ler. A foto só vem sem `dia`. */
   daRegiao(talhoes: Entrada[], caixa: Caixa, { dia, agora = new Date() }: Quando = {}): Promise<AguaDaRegiao | null> {
-    return this.guardar(`${dia ?? 'ultima'} ${chaveDa(talhoes, caixa)}`, agora, () => this.procurar(talhoes, caixa, dia, agora));
+    return this.guardar(`${dia ?? 'ultima'} ${chaveDa(talhoes, caixa)}`, agora, () => (dia ? this.procurar(talhoes, caixa, dia) : this.procurarPorTalhao(talhoes, caixa, agora)));
   }
 
   /** Os dias dos últimos meses em que se vê pelo menos metade dos talhões, do mais novo ao mais velho. */
@@ -239,42 +283,108 @@ export class AguaService {
     return datas;
   }
 
-  private async procurar(talhoes: Entrada[], caixa: Caixa, dia: string | undefined, agora: Date): Promise<AguaDaRegiao | null> {
-    const inicio = Date.now();
-    const { quadro, dentro, todos, meio } = gradeDa(talhoes, caixa);
-    const { colunas: w, linhas: h } = quadro;
-    if (todos.length === 0) return null;
+  /** As passagens sobre o lugar nos últimos `dias`, da mais nova à mais velha. */
+  passagens({ oeste, sul, leste, norte }: Caixa, dias: number, agora: Date): Promise<Passagem[]> {
+    return this.imagens.passagens((oeste + leste) / 2, (sul + norte) / 2, diasAntes(agora, dias), diaDe(agora));
+  }
 
-    const passagens = await this.imagens.passagens(meio.lng, meio.lat, dia ?? diasAntes(agora, DIAS_PARA_TRAS), dia ?? diaDe(agora));
-    let melhor: { passagem: Passagem; escondidos: Uint8Array; visto: number } | null = null;
-    for (const passagem of passagens.slice(0, PASSAGENS_CONFERIDAS)) {
-      const [classes] = await this.imagens.ler(passagem, 'SCL', quadro);
-      const escondidos = pontosEscondidos(classes!, w, h);
-      const visto = parteVista(escondidos, todos);
-      if (visto > (melhor?.visto ?? MINIMO)) melhor = { passagem, escondidos, visto };
+  /** A água de cada talhão numa passagem, para o histórico. Nulo = não deu para ver. */
+  async lerPassagem(talhoes: Entrada[], caixa: Caixa, passagem: Passagem): Promise<Map<string, AguaDoTalhao | null>> {
+    const nada = new Map<string, null>(talhoes.map((t) => [t.id, null]));
+    if (!(await this.imagens.promete(passagem, caixa))) return nada;
+    const grade = gradeDa(talhoes, caixa);
+    const conferida = await this.conferir(passagem, grade);
+    if (![...conferida.vistos.values()].some((v) => v >= MEIO)) return nada;
+    const pontos = await this.lerPontos(conferida, grade.quadro);
+    return new Map([...grade.dentro].map(([id, celulas]) => [id, resumir(pontos, celulas)]));
+  }
+
+  private async conferir(passagem: Passagem, { quadro, dentro }: Grade): Promise<Conferida> {
+    const [classes] = await this.imagens.ler(passagem, 'SCL', quadro);
+    const escondidos = pontosEscondidos(classes!, quadro.colunas, quadro.linhas);
+    return { passagem, escondidos, vistos: new Map([...dentro].map(([id, celulas]) => [id, celulas.length === 0 ? 0 : parteVista(escondidos, celulas)])) };
+  }
+
+  private async lerPontos({ passagem, escondidos }: Pick<Conferida, 'passagem' | 'escondidos'>, quadro: Quadro): Promise<Uint8Array> {
+    const [[verde], [vermelho], [infra], [curta]] = (await Promise.all((['B03', 'B04', 'B08', 'B11'] as const).map((b) => this.imagens.ler(passagem, b, quadro)))) as [Uint16Array[], Uint16Array[], Uint16Array[], Uint16Array[]];
+    const lidos = semChuvisco(Uint8Array.from(verde!, (v, i) => classificar(v, vermelho![i]!, infra![i]!, curta![i]!)), quadro.colunas, quadro.linhas);
+    return lidos.map((v, i) => (escondidos[i] ? ESCONDIDO : v));
+  }
+
+  /** A leitura de um dia só, a fazenda toda na mesma imagem. */
+  private async procurar(talhoes: Entrada[], caixa: Caixa, dia: string): Promise<AguaDaRegiao | null> {
+    const inicio = Date.now();
+    const grade = gradeDa(talhoes, caixa);
+    const { quadro, dentro, todos, meio } = grade;
+    if (todos.length === 0) return null;
+    let melhor: { conferida: Conferida; visto: number } | null = null;
+    for (const passagem of await this.imagens.passagens(meio.lng, meio.lat, dia, dia)) {
+      const conferida = await this.conferir(passagem, grade);
+      const visto = parteVista(conferida.escondidos, todos);
+      if (visto > (melhor?.visto ?? MINIMO)) melhor = { conferida, visto };
       if (visto >= BOM) break;
     }
-    if (!melhor) {
+    if (!melhor) return null;
+    const pontos = await this.lerPontos(melhor.conferida, quadro);
+    const porTalhao = new Map([...dentro].map(([id, celulas]) => [id, resumir(pontos, celulas)]));
+    this.log.log(`imagem de ${dia}, ${Math.round(melhor.visto * 100)}% dos talhões à vista, lida em ${Date.now() - inicio} ms`);
+    return { dia, diaDe: new Map([...dentro.keys()].map((id) => [id, dia])), quadro, pontos, dentro: marcar(todos, quadro), celulas: dentro, foto: [], porTalhao, vistoPct: melhor.visto * 100 };
+  }
+
+  /** A leitura mais nova de cada talhão: um pode ser de ontem e o vizinho, que estava embaixo de nuvem, da semana passada. */
+  private async procurarPorTalhao(talhoes: Entrada[], caixa: Caixa, agora: Date): Promise<AguaDaRegiao | null> {
+    const inicio = Date.now();
+    const grade = gradeDa(talhoes, caixa);
+    const { quadro, dentro, todos } = grade;
+    if (todos.length === 0) return null;
+    const passagens = await this.passagens(caixa, DIAS_PARA_TRAS, agora);
+    const conferidas: Conferida[] = [];
+    const faltam = new Set([...dentro].filter(([, celulas]) => celulas.length > 0).map(([id]) => id));
+    let abertas = 0;
+    for (let n = 0; n < passagens.length && faltam.size > 0; n += DE_CADA_VEZ) {
+      const grupo = await Promise.all(passagens.slice(n, n + DE_CADA_VEZ).map(async (p) => ((await this.imagens.promete(p, caixa)) ? this.conferir(p, grade) : null)));
+      for (const c of grupo) {
+        if (!c) continue;
+        abertas++;
+        // A que não mostra talhão nenhum não precisa ficar na memória.
+        if (![...c.vistos.values()].some((v) => v >= MEIO)) continue;
+        conferidas.push(c);
+        for (const [id, visto] of c.vistos) if (visto >= BOM) faltam.delete(id);
+      }
+    }
+    const escolhas = imagemDeCadaTalhao(conferidas, new Map([...dentro].map(([id, celulas]) => [id, celulas.length])));
+    if (escolhas.size === 0) {
       this.log.log(`nenhuma das ${passagens.length} imagens mostra os talhões (${Date.now() - inicio} ms)`);
       return null;
     }
-    const { passagem, escondidos, visto } = melhor;
-    const [[verde], [vermelho], [infra], [curta]] = (await Promise.all((['B03', 'B04', 'B08', 'B11'] as const).map((b) => this.imagens.ler(passagem, b, quadro)))) as [Uint16Array[], Uint16Array[], Uint16Array[], Uint16Array[]];
-    // A foto é o fundo da página do PDF, que é sempre da última imagem: a do dia escolhido só vai para o mapa.
-    const foto = dia ? [] : await this.imagens.ler(passagem, 'TCI', quadro);
-    const lidos = semChuvisco(Uint8Array.from(verde!, (v, i) => classificar(v, vermelho![i]!, infra![i]!, curta![i]!)), w, h);
-    const pontos = lidos.map((v, i) => (escondidos[i] ? ESCONDIDO : v));
-    const porTalhao = new Map(
-      [...dentro].map(([id, celulas]): [string, AguaDoTalhao | null] => {
-        const vistas = celulas.filter((i) => pontos[i] !== ESCONDIDO);
-        if (vistas.length === 0 || vistas.length < celulas.length / 2) return [id, null];
-        const parte = (classe: number) => (100 * vistas.filter((i) => pontos[i] === classe).length) / vistas.length;
-        return [id, { aguaPct: parte(AGUA), molhadoPct: parte(MOLHADO), fechadoPct: parte(FECHADO) }];
-      }),
-    );
-    this.log.log(`imagem de ${passagem.dia}, ${Math.round(visto * 100)}% dos talhões à vista, lida em ${Date.now() - inicio} ms`);
-    const nosTalhoes = new Uint8Array(w * h);
-    for (const i of todos) nosTalhoes[i] = 1;
-    return { dia: passagem.dia, quadro, pontos, dentro: nosTalhoes, celulas: dentro, foto, porTalhao, vistoPct: visto * 100 };
+    const pontos = new Uint8Array(quadro.colunas * quadro.linhas).fill(ESCONDIDO);
+    const porTalhao = new Map<string, AguaDoTalhao | null>([...dentro.keys()].map((id) => [id, null]));
+    const area = new Map<Conferida, number>();
+    for (const [id, c] of escolhas) area.set(c, (area.get(c) ?? 0) + dentro.get(id)!.length);
+    // A imagem que serve a mais área vem primeiro: é ela que aparece em volta dos talhões.
+    const usadas = [...area].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    let foto: Uint16Array[] = [];
+    for (const usada of usadas) {
+      const [lidos, daqui] = await Promise.all([this.lerPontos(usada, quadro), this.imagens.ler(usada.passagem, 'TCI', quadro)]);
+      if (foto.length === 0) {
+        foto = daqui;
+        pontos.set(lidos);
+        for (const i of todos) pontos[i] = ESCONDIDO;
+      }
+      for (const [id, c] of escolhas) {
+        if (c !== usada) continue;
+        const celulas = dentro.get(id)!;
+        for (const i of celulas) {
+          pontos[i] = lidos[i]!;
+          foto.forEach((camada, k) => (camada[i] = daqui[k]![i]!));
+        }
+        porTalhao.set(id, resumir(lidos, celulas));
+      }
+    }
+    const diaDe = new Map([...escolhas].map(([id, c]) => [id, c.passagem.dia]));
+    const dias = [...new Set(diaDe.values())].sort().reverse();
+    const visto = todos.filter((i) => pontos[i] !== ESCONDIDO).length / todos.length;
+    this.log.log(`a mais nova de cada talhão: ${dias.join(', ')}, ${Math.round(visto * 100)}% à vista, ${abertas} de ${passagens.length} passagens abertas, em ${Date.now() - inicio} ms`);
+    return { dia: dias[0]!, diaDe, quadro, pontos, dentro: marcar(todos, quadro), celulas: dentro, foto, porTalhao, vistoPct: visto * 100 };
   }
 }

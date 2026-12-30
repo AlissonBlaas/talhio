@@ -6,6 +6,7 @@ import {
   ListaDeTalhoesArquivadosSchema,
   ListaTalhoesSchema,
   AguaSchema,
+  HistoricoDaAguaSchema,
   RelevoSchema,
   TalhaoApagadoSchema,
   TalhaoSchema,
@@ -16,6 +17,7 @@ import {
   type EnvioDosTalhoes,
   type NovoTalhao,
   type Agua,
+  type HistoricoDaAgua,
   type Relevo,
   type Talhao,
   type TalhaoApagado,
@@ -53,6 +55,7 @@ export const talhoesApi = {
   /** A água nos talhões na última imagem de satélite que dá para ver. */
   agua: async (): Promise<Agua> => AguaSchema.parse(await apiClient.get('/relevo/agua')),
   /** O mapa do relevo, os talhões do mais alto ao mais baixo e a água na última imagem de satélite, em PDF. */
+  historicoDaAgua: async (): Promise<HistoricoDaAgua> => HistoricoDaAguaSchema.parse(await apiClient.get('/relevo/agua/historico')),
   relevoPdf: (): Promise<Uint8Array> => apiClient.baixar('/relevo/pdf'),
   arquivados: async (): Promise<TalhaoArquivado[]> => ListaDeTalhoesArquivadosSchema.parse(await apiClient.get('/talhoes/arquivados')),
   arquivar: async (id: string): Promise<ArquivamentoDoTalhao> => ArquivamentoDoTalhaoSchema.parse(await apiClient.post(`/talhoes/${encodeURIComponent(id)}/arquivar`, {})),

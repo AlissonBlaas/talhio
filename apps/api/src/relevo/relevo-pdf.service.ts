@@ -12,6 +12,23 @@ const PARTES_MAXIMAS = 3;
 
 const naoRespondeu = () => new ServiceUnavailableException({ codigo: 'AGUA_INDISPONIVEL', mensagem: 'A imagem de satélite da água não respondeu agora. Tente de novo em instantes.' });
 
+/**
+ * Uma região por dia, da mais nova à mais velha, cada uma só com os talhões daquele dia: assim o aplicativo antigo também
+ * mostra todas as datas na legenda. O talhão que nenhuma imagem mostra vai como nuvem na mais nova.
+ */
+const umaPorDia = (agua: AguaDaRegiao): RegiaoDaAgua[] =>
+  [...new Set(agua.diaDe.values())].sort().reverse().map((dia) => {
+    const dentro = new Uint8Array(agua.pontos.length);
+    for (const [id, celulas] of agua.celulas) if ((agua.diaDe.get(id) ?? agua.dia) === dia) for (const i of celulas) dentro[i] = 1;
+    let [seus, vistos] = [0, 0];
+    dentro.forEach((d, i) => {
+      if (!d) return;
+      seus++;
+      if (agua.pontos[i] !== PONTO_DA_AGUA.ESCONDIDO) vistos++;
+    });
+    return paraOMapa({ ...agua, dia, dentro, vistoPct: (100 * vistos) / Math.max(1, seus) });
+  });
+
 /** Só os pontos dentro dos talhões vão para o mapa. */
 const paraOMapa = ({ dia, vistoPct, quadro, pontos, dentro }: AguaDaRegiao): RegiaoDaAgua => ({ dia, vistoPct, ...quadro, trechos: fecharPontosDaAgua(pontos.map((v, i) => (dentro[i] ? v : PONTO_DA_AGUA.FORA))) });
 
@@ -80,15 +97,15 @@ export class RelevoPdfService {
     return saida;
   }
 
-  /** A água dos talhões para o mapa. Sem `dia`, é a mesma leitura do PDF, para os dois mostrarem o mesmo dia e os mesmos números. */
+  /** A água dos talhões para o mapa. Sem `dia`, é a mais nova de cada talhão, a mesma leitura do PDF. */
   async agua(orgId: string, agora: Date = new Date(), dia?: string): Promise<Agua> {
     const { partes } = await this.areas(orgId);
     const lidas = await Promise.all(partes.map(({ talhoes, moldura }) => this.lerAgua(talhoes, moldura, agora, dia)));
     if (lidas.length > 0 && lidas.every((a) => a === 'indisponivel')) throw naoRespondeu();
     const comImagem = lidas.flatMap((a) => (a && a !== 'indisponivel' ? [a] : []));
     return {
-      regioes: comImagem.map(paraOMapa),
-      talhoes: comImagem.flatMap((a) => [...a.porTalhao].map(([talhaoId, agua]) => ({ talhaoId, agua }))),
+      regioes: comImagem.flatMap(umaPorDia),
+      talhoes: comImagem.flatMap((a) => [...a.porTalhao].map(([talhaoId, agua]) => ({ talhaoId, agua, dia: a.diaDe.get(talhaoId) }))),
     };
   }
 
@@ -102,7 +119,7 @@ export class RelevoPdfService {
   }
 
   /** Os talhões com altitude, separados nas áreas da fazenda que ficam longe umas das outras. */
-  private async areas(orgId: string) {
+  async areas(orgId: string) {
     const [todos, relevo] = await Promise.all([this.talhoes.listar(orgId), this.relevo.daFazenda(orgId)]);
     const comLeitura = new Set(relevo.talhoes.map((t) => t.talhaoId));
     const talhoes = todos.filter((t) => comLeitura.has(t.id));

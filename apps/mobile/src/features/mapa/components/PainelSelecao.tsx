@@ -1,4 +1,4 @@
-import type { Operacao, RelevoDoTalhao } from '@talhio/shared';
+import type { AguaNoTempo, Operacao, RelevoDoTalhao } from '@talhio/shared';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { useSouAdmin } from '@/shared/lib/sessao';
 import { cores, fontes } from '@/shared/theme/tokens';
 
 import { useAlturaDoTeclado } from '../hooks/useAlturaDoTeclado';
+import { HistoricoDaAgua } from './HistoricoDaAgua';
 import type { Selecao } from '../hooks/useMapaDaFazenda';
 
 /** As operações que o mapa pinta nas passadas feitas, com a MESMA cor da linha no mapa. */
@@ -35,6 +36,8 @@ type Props = {
   altitude?: RelevoDoTalhao | null;
   /** Só no mapa em 3D com a água ligada: a parte do talhão com água à vista. */
   agua?: string | null;
+  /** Só no 3D com a água ligada: o que as imagens guardadas viram no talhão. */
+  aguaNoTempo?: AguaNoTempo | null;
   aoFechar: () => void;
   aoVerMaquina: (maquinaId: string) => void;
   aoPlanejar: (talhaoId: string) => void;
@@ -44,7 +47,7 @@ type Props = {
 };
 
 /** Painel inferior do mapa: legenda quando nada está selecionado, detalhes quando há seleção. */
-export function PainelSelecao({ selecao, altitude = null, agua = null, aoFechar, aoVerMaquina, aoPlanejar, aoLinhaAb, aoEditarTalhao }: Props) {
+export function PainelSelecao({ selecao, altitude = null, agua = null, aguaNoTempo = null, aoFechar, aoVerMaquina, aoPlanejar, aoLinhaAb, aoEditarTalhao }: Props) {
   const { bottom } = useSafeAreaInsets();
   // Com o teclado aberto (largura do implemento), o painel sobe junto: senão o campo ficaria atrás do teclado.
   const teclado = useAlturaDoTeclado();
@@ -127,6 +130,7 @@ export function PainelSelecao({ selecao, altitude = null, agua = null, aoFechar,
               <Dado rotulo="Água à vista" valor={agua} />
             </View>
           ) : null}
+          {aguaNoTempo ? <HistoricoDaAgua tempo={aguaNoTempo} /> : null}
           {/* Legenda e andamento por operação: a cor de cada linha do mapa e quanto do talhão ela já cobriu. */}
           {selecao.linhas.feitoPorOperacao.length > 0 ? (
             <View style={styles.feito}>

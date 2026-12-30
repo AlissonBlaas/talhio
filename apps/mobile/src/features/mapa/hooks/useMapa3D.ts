@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
-import { useAgua, useRelevo, useRelevoEmPdf } from '@/features/talhoes';
+import { useAgua, useHistoricoDaAgua, useRelevo, useRelevoEmPdf } from '@/features/talhoes';
 import { CURVA_DO_CABECALHO } from '@/shared/components/CabecalhoTela';
 import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
 import { siglaTalhao } from '@/shared/lib/format';
@@ -98,12 +98,14 @@ export function useMapa3D() {
   };
 
   const { selecao } = mapa;
+  const aguaNoTempo = useHistoricoDaAgua(querAgua, selecao?.tipo === 'talhao' ? selecao.talhao.id : null);
   return {
     /** O que foi tocado, com a mesma ficha do mapa normal, e a altitude do talhão. */
     selecao,
     altitude: selecao?.tipo === 'talhao' ? (relevo?.talhoes.find((t) => t.talhaoId === selecao.talhao.id) ?? null) : null,
     /** Só depois de ligar a água no mapa: a parte do talhão com água à vista. */
     agua: selecao?.tipo === 'talhao' ? aguaDoTalhao(agua, selecao.talhao.id) : null,
+    aguaNoTempo,
     limparSelecao: mapa.limparSelecao,
     baixandoPdf: pdf.baixando,
     baixarPdf: () => pdf.baixar(undefined, { onError: (erro) => Alert.alert('Não foi possível gerar o PDF', erro.message) }),

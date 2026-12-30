@@ -10,6 +10,8 @@ import { useSouAdmin } from "~/shared/lib/sessao";
 import { horasMinutos } from "~/shared/lib/tempo";
 
 import { ControlesDoRelevo } from "../components/ControlesDoRelevo";
+import { HistoricoDaAgua } from "../components/HistoricoDaAgua";
+import { OndeAAguaAparece } from "../components/OndeAAguaAparece";
 import { RelevoDosPotreiros } from "../components/RelevoDosPotreiros";
 import { metros } from "../hooks/useRelevo";
 import { OPERACOES, useMapaDaFazenda } from "../hooks/useMapaDaFazenda";
@@ -73,6 +75,7 @@ export function MapaScreen() {
               <dt>Máquinas agora</dt>
               <dd>{talhao.maquinas.length ? talhao.maquinas.map((m) => m.nome).join(", ") : "Nenhuma"}</dd>
             </dl>
+            {talhao.aguaNoTempo ? <HistoricoDaAgua tempo={talhao.aguaNoTempo} /> : null}
             <h3>O que já foi feito</h3>
             {talhao.lendoPassadas ? (
               <p className="apoio">Lendo as passadas…</p>
@@ -160,6 +163,8 @@ export function MapaScreen() {
         {!talhao && !maquina && !registro ? <p className="apoio">Clique num talhão para ver o que já foi feito nele, numa máquina para ir até ela, ou num ponto vermelho para ler o registro de campo.</p> : null}
 
         {mapa.relevo.cores ? <RelevoDosPotreiros potreiros={mapa.relevo.ordem} aoEscolher={mapa.irParaTalhoes} /> : null}
+
+        <OndeAAguaAparece onde={mapa.ondeAAguaAparece} aoEscolher={mapa.irParaTalhoes} />
 
         <details className="filtros-do-mapa">
           <summary>Filtros{mapa.escondido > 0 ? ` · ${mapa.escondido}` : ""}</summary>

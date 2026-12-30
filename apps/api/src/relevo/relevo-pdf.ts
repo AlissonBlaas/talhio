@@ -229,8 +229,10 @@ export async function gerarPdfDoRelevo(relevo: Relevo, partes: ParteDaFazenda[],
         comAgua.set(COR_DA_AGUA[pontos[i]!] ?? natural, i * 3);
       }
       const lugar = (x: (lng: number) => number, y: (lat: number) => number) => [x(q.oeste), y(q.norte), { width: x(q.oeste + w * q.passoLng) - x(q.oeste), height: y(q.norte - h * q.passoLat) - y(q.norte) }] as const;
-      const dias = Math.max(0, Math.round((Date.parse(hoje) - Date.parse(agua.dia)) / 86_400_000));
-      const quando = dias === 0 ? 'hoje' : dias === 1 ? 'ontem' : `há ${dias} dias`;
+      const imagens = [...new Set(agua.diaDe.values())].sort().reverse();
+      const atras = Math.max(0, Math.round((Date.parse(hoje) - Date.parse(agua.dia)) / 86_400_000));
+      const quando = atras === 0 ? 'hoje' : atras === 1 ? 'ontem' : `há ${atras} dias`;
+      const [umaSo, maisVelha] = [imagens.length === 1, imagens.at(-1)!];
       const daAgua = mapa(
         parte,
         (x, y) => doc.image(png(daFoto, w, h), ...lugar(x, y)),
@@ -241,9 +243,9 @@ export async function gerarPdfDoRelevo(relevo: Relevo, partes: ParteDaFazenda[],
         const doPotreiro = juntar(p.ids, agua, area);
         daAgua.etiqueta(p.ids, doPotreiro && lavouraFechada(doPotreiro) ? p.nome : `${p.nome} · ${doPotreiro ? porCento(doPotreiro.aguaPct) : 'nuvem'}`);
       }
-      cabecalho('Água nos talhões', `Imagem de satélite do dia ${porExtenso(agua.dia)} (${quando}). Na etiqueta, a parte do potreiro com água à vista; sem número, a lavoura já fechou e esconde a água.`);
+      cabecalho('Água nos talhões', `${umaSo ? `Imagem de satélite do dia ${porExtenso(agua.dia)} (${quando})` : `A imagem sem nuvem mais nova de cada talhão, de ${porExtenso(maisVelha)} a ${porExtenso(agua.dia)}`}. Na etiqueta, a parte do potreiro com água à vista; sem número, a lavoura já fechou e esconde a água.`);
       legenda([['Água à vista', COR_DA_AGUA[AGUA]!], ['Solo molhado', COR_DA_AGUA[MOLHADO]!], ['Escondido por nuvem', COR_DA_AGUA[ESCONDIDO]!]], M + 40, 64);
-      rodape(moldura.papel, [`Não é muito preciso: a imagem é do dia ${porExtenso(agua.dia)} e a água pode ter mudado depois. Mostra o que se via de cima naquele dia, seja chuva ou irrigação.`, `Um ponto a cada ${Math.round(q.passoLat * 111_320)} m. A lavoura já fechada esconde a água embaixo dela, e a nuvem esconde tudo (${porCento(agua.vistoPct)} da área dos talhões estava à vista). ${CREDITO_DA_AGUA}.`]);
+      rodape(moldura.papel, [`Não é muito preciso: ${umaSo ? `a imagem é do dia ${porExtenso(agua.dia)}` : 'talhões vizinhos podem ser de dias diferentes (o dia de cada um está na lista)'} e a água pode ter mudado depois. Mostra o que se via de cima ${umaSo ? 'naquele dia' : 'no dia de cada um'}, seja chuva ou irrigação.`, `Um ponto a cada ${Math.round(q.passoLat * 111_320)} m. A lavoura já fechada esconde a água embaixo dela, e a nuvem esconde tudo (${porCento(agua.vistoPct)} da área dos talhões estava à vista). ${CREDITO_DA_AGUA}.`]);
     }
   }
 
@@ -257,9 +259,10 @@ export async function gerarPdfDoRelevo(relevo: Relevo, partes: ParteDaFazenda[],
     const imagem = aguaDe.get(ids[0]!);
     return imagem ? juntar(ids, imagem, area) : null;
   };
-  const dias = [...new Set([...aguaDe.values()].map((a) => a.dia))];
+  const diasDos = (ids: string[]) => [...new Set(ids.flatMap((id) => aguaDe.get(id)?.diaDe.get(id) ?? []))].sort();
+  const dias = diasDos(todos.map((t) => t.id));
   const semAgua = partes.some((p) => p.agua === 'indisponivel') ? 'A imagem de satélite da água não respondeu agora: gere o PDF de novo mais tarde.' : partes.some((p) => p.agua === null) ? 'Água sem leitura: nenhuma imagem dos últimos 45 dias mostra os talhões sem nuvem.' : null;
-  const apoio = [dias.length > 0 ? `Água na imagem de ${dias.map(porExtenso).join(' e de ')}: não é muito precisa e pode ter mudado depois. "Fechada" = a lavoura esconde a água.` : null, semAgua].filter(Boolean).join(' ');
+  const apoio = [dias.length > 0 ? `Água na imagem ${dias.length === 1 ? `de ${porExtenso(dias[0]!)}` : 'mais nova de cada um, com o dia ao lado'}: não é muito precisa e pode ter mudado depois. "Fechada" = a lavoura esconde a água.` : null, semAgua].filter(Boolean).join(' ');
 
   type Coluna = { nome: string; x: number; w: number };
   let y = 0;
@@ -290,16 +293,21 @@ export async function gerarPdfDoRelevo(relevo: Relevo, partes: ParteDaFazenda[],
   };
   const colunas: Coluna[] = [
     { nome: '', x: 10, w: 22 },
-    { nome: 'Nome', x: 52, w: 166 },
-    { nome: 'Área', x: 222, w: 58 },
-    { nome: 'Média', x: 284, w: 46 },
-    { nome: 'Menor e maior', x: 334, w: 74 },
-    { nome: 'Com água', x: 412, w: 52 },
-    { nome: 'Molhado', x: 468, w: 58 },
+    { nome: 'Nome', x: 52, w: 132 },
+    { nome: 'Área', x: 184, w: 52 },
+    { nome: 'Média', x: 238, w: 42 },
+    { nome: 'Menor e maior', x: 282, w: 72 },
+    { nome: 'Com água', x: 356, w: 50 },
+    { nome: 'Molhado', x: 408, w: 48 },
+    { nome: 'Imagem de', x: 458, w: 68 },
   ];
+  const diaEMes = (dia: string) => dia.slice(5).split('-').reverse().join('/');
   const daAgua = (ids: string[]) => {
     const a = aguaDos(ids);
-    return !a ? ['—', '—'] : lavouraFechada(a) ? ['fechada', '—'] : [porCento(a.aguaPct), porCento(a.molhadoPct)];
+    if (!a) return ['—', '—', '—'];
+    const dele = diasDos(ids);
+    const imagem = dele.length > 1 ? `${diaEMes(dele[0]!)} a ${diaEMes(dele.at(-1)!)}` : diaEMes(dele[0]!);
+    return [...(lavouraFechada(a) ? ['fechada', '—'] : [porCento(a.aguaPct), porCento(a.molhadoPct)]), imagem];
   };
   const potreiros = potreirosPorAltitude(todos, media);
   if (potreiros.length > 1 && potreiros.some((p) => p.ids.length > 1))

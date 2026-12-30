@@ -40,7 +40,8 @@ describe('água na imagem de satélite', () => {
     expect(agua!.vistoPct).toBe(100);
     expect(agua!.porTalhao.get('a')).toEqual({ aguaPct: 100, molhadoPct: 0, fechadoPct: 0 });
     expect(agua!.porTalhao.get('b')).toEqual({ aguaPct: 0, molhadoPct: 0, fechadoPct: 100 });
-    expect(lidas.some((l) => l.startsWith('2026-12-20'))).toBe(false);
+    // As passagens são conferidas de quatro em quatro, mas só a escolhida é lida inteira.
+    expect(lidas.filter((l) => l.startsWith('2026-12-20'))).toEqual(['2026-12-20 SCL']);
     const antes = lidas.length;
     await servico.daRegiao([A, B], caixa, { agora: HOJE });
     expect(lidas).toHaveLength(antes);

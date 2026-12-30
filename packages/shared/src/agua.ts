@@ -25,7 +25,7 @@ export type MudancaDaAgua = z.infer<typeof MudancaDaAguaSchema>;
 export const DatasDaAguaSchema = z.object({ datas: z.array(z.object({ dia: z.string(), /** Parte dos talhões que a nuvem não escondeu, de 0 a 100. */ vistoPct: z.number() })) });
 export type DatasDaAgua = z.infer<typeof DatasDaAguaSchema>;
 
-/** Que imagem ler. Sem `dia`, a mais nova que dá para ver; `antes` compara com um dia mais velho e pede `dia`. */
+/** Que imagem ler. Sem `dia`, a mais nova de cada talhão; `antes` compara com um dia mais velho e pede `dia`. */
 export type PedidoDaAgua = { dia?: string; antes?: string };
 
 export const RegiaoDaAguaSchema = z.object({
@@ -46,13 +46,15 @@ export const RegiaoDaAguaSchema = z.object({
 export type RegiaoDaAgua = z.infer<typeof RegiaoDaAguaSchema>;
 
 export const AguaSchema = z.object({
-  /** Vazio = nenhuma imagem dos últimos 45 dias (ou do dia pedido) mostra os talhões. */
+  /** Uma por área e por dia de imagem, da mais nova à mais velha. Vazio = nenhuma imagem dos últimos 45 dias (ou do dia pedido) mostra os talhões. */
   regioes: z.array(RegiaoDaAguaSchema),
   /** Só os talhões lidos; `agua` nula = a nuvem escondeu metade ou mais. */
   talhoes: z.array(
     z.object({
       talhaoId: z.string(),
       agua: AguaDoTalhaoSchema.nullable(),
+      /** O dia da imagem deste talhão (AAAA-MM-DD); sem ele, nenhuma imagem o mostra ou o servidor é antigo. */
+      dia: z.string().optional(),
       /** Só na comparação: o talhão na imagem mais velha, e o que mudou (nulo = menos de metade dele se vê nas duas). */
       antes: AguaDoTalhaoSchema.nullable().optional(),
       mudou: MudancaDaAguaSchema.nullable().optional(),
@@ -113,11 +115,57 @@ const diaEMes = (dia: string) => dia.slice(5).split('-').reverse().join('/');
 export function fichaDaAgua(agua: Agua | null, talhaoId: string): { rotulo: string; valor: string }[] {
   const lido = agua?.talhoes.find((t) => t.talhaoId === talhaoId);
   if (!agua || !lido) return [];
-  if (!agua.comparacao) return [{ rotulo: 'Água à vista', valor: aguaPorExtenso(lido.agua) }];
+  if (!agua.comparacao) return [{ rotulo: lido.dia && lido.agua ? `Água em ${diaEMes(lido.dia)}` : 'Água à vista', valor: aguaPorExtenso(lido.agua) }];
   const { antes, depois } = agua.comparacao;
   return [
     { rotulo: `Água em ${diaEMes(antes)}`, valor: aguaPorExtenso(lido.antes ?? null) },
     { rotulo: `Água em ${diaEMes(depois)}`, valor: aguaPorExtenso(lido.agua) },
     { rotulo: 'O que mudou', valor: mudancaPorExtenso(lido.mudou ?? null) },
   ];
+}
+
+/**
+ * As leituras da água guardadas, talhão por talhão. Cada uma: o dia e as partes com água à vista, solo molhado e planta
+ * fechada, de 0 a 100. Dia de nuvem não entra.
+ */
+export const HistoricoDaAguaSchema = z.object({
+  talhoes: z.array(z.object({ talhaoId: z.string(), /** Da mais nova à mais velha. */ leituras: z.array(z.tuple([z.string(), z.number(), z.number(), z.number()])) })),
+});
+export type HistoricoDaAgua = z.infer<typeof HistoricoDaAguaSchema>;
+
+/** A partir desta parte do talhão a água à vista conta como "teve água": menos que isso é açude, canal ou beira. */
+const TEVE_AGUA_PCT = 10;
+
+export type AguaNoTempo = {
+  leituras: { dia: string; agua: AguaDoTalhao }[];
+  /** Imagens em que dava para ver o chão: com a lavoura fechada não se sabe se havia água. */
+  vistas: number;
+  comAgua: number;
+  /** O último dia em que teve água à vista. */
+  ultima: string | null;
+};
+
+/** O que o histórico diz de um talhão; nulo sem nenhuma leitura. */
+export function aguaNoTempo(historico: HistoricoDaAgua | null, talhaoId: string): AguaNoTempo | null {
+  const leituras = (historico?.talhoes.find((t) => t.talhaoId === talhaoId)?.leituras ?? []).map(([dia, aguaPct, molhadoPct, fechadoPct]) => ({ dia, agua: { aguaPct, molhadoPct, fechadoPct } }));
+  if (leituras.length === 0) return null;
+  const comAgua = leituras.filter((l) => l.agua.aguaPct >= TEVE_AGUA_PCT);
+  return { leituras, vistas: leituras.filter((l) => !lavouraFechada(l.agua)).length, comAgua: comAgua.length, ultima: comAgua[0]?.dia ?? null };
+}
+
+/** "Em 3 de 9 imagens, a última em 27/12". */
+export function aguaNoTempoPorExtenso({ vistas, comAgua, ultima }: AguaNoTempo): string {
+  if (vistas === 0) return 'Lavoura fechada em todas as imagens';
+  const total = `${vistas} ${vistas === 1 ? 'imagem' : 'imagens'}`;
+  return comAgua === 0 ? `Nenhuma vez em ${total}` : `Em ${comAgua} de ${total}, a última em ${diaEMes(ultima!)}`;
+}
+
+/** Os talhões em que a água mais apareceu, do que teve mais vezes ao que teve menos. Quem teve uma vez só fica de fora. */
+export function ondeAAguaMaisAparece<T extends { id: string }>(historico: HistoricoDaAgua | null, talhoes: T[]): { talhao: T; tempo: AguaNoTempo }[] {
+  return talhoes
+    .flatMap((talhao) => {
+      const tempo = aguaNoTempo(historico, talhao.id);
+      return tempo && tempo.comAgua > 1 ? [{ talhao, tempo }] : [];
+    })
+    .sort((a, b) => b.tempo.comAgua - a.tempo.comAgua || b.tempo.comAgua / b.tempo.vistas - a.tempo.comAgua / a.tempo.vistas);
 }

@@ -61,6 +61,7 @@ export function Mapa3DScreen() {
             selecao={mapa.selecao}
             altitude={mapa.altitude}
             agua={mapa.agua}
+            aguaNoTempo={mapa.aguaNoTempo}
             aoFechar={mapa.limparSelecao}
             aoVerMaquina={(id) => router.navigate({ pathname: '/maquina/[id]', params: { id } })}
             aoPlanejar={(talhaoId) => router.navigate({ pathname: '/planejar', params: { talhaoId } })}

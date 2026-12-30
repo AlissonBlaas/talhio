@@ -1,4 +1,6 @@
+import { aguaNoTempo } from '@talhio/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import { compartilharArquivo } from '@/shared/lib/compartilharArquivo';
 import { erroSemDados } from '@/shared/lib/consulta';
@@ -16,6 +18,12 @@ export function useRelevo() {
 export function useAgua(ligada: boolean) {
   const query = useQuery({ queryKey: talhoesKeys.agua(), queryFn: talhoesApi.agua, enabled: ligada, staleTime: 60 * 60_000 });
   return { agua: query.data ?? null, erro: query.isFetching ? null : erroSemDados(query), atualizar: () => void query.refetch() };
+}
+
+/** O que as imagens guardadas viram da água no talhão. Sem resposta (servidor antigo, sem sinal) a ficha só fica sem isso. */
+export function useHistoricoDaAgua(ligado: boolean, talhaoId: string | null) {
+  const { data = null } = useQuery({ queryKey: talhoesKeys.historicoDaAgua(), queryFn: talhoesApi.historicoDaAgua, enabled: ligado, staleTime: 60 * 60_000, retry: false });
+  return useMemo(() => (ligado && talhaoId ? aguaNoTempo(data, talhaoId) : null), [ligado, data, talhaoId]);
 }
 
 /** Baixa o PDF do relevo e da água e abre o compartilhar do aparelho. */

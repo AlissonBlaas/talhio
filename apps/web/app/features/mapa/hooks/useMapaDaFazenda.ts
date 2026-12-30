@@ -10,6 +10,7 @@ import type { AreaFeitaGeo, Foco, Limites, MaquinasGeo, ParadasGeo, RastrosGeo, 
 import { maquinasApi } from "../api/maquinasApi";
 import { SEM_AREA, areaFeita } from "../areaFeita";
 import { mapaKeys } from "../mapa.keys";
+import { useHistoricoDaAgua } from "./useHistoricoDaAgua";
 import { useRelevo } from "./useRelevo";
 
 export const OPERACOES: { valor: OperacaoNoMapa; rotulo: string; cor: string }[] = [
@@ -144,6 +145,7 @@ export function useMapaDaFazenda() {
   );
 
   const talhaoSelecionado = selecao?.tipo === "talhao" ? (talhoes.find((t) => t.id === selecao.id) ?? null) : null;
+  const historicoDaAgua = useHistoricoDaAgua(relevo.agua.ligada, talhoes, talhaoSelecionado?.id ?? null);
   const maquinaSelecionada = selecao?.tipo === "maquina" ? (todasAsMaquinas.find((m) => m.id === selecao.id) ?? null) : null;
   const { cobertura, carregando: lendoCobertura } = useCoberturaDoTalhao(talhaoSelecionado?.id ?? null);
   const areaFeitaGeo = useMemo<AreaFeitaGeo>(() => (cobertura ? areaFeita(cobertura, (operacao) => filtros.operacoes.has(operacao)) : SEM_AREA), [cobertura, filtros.operacoes]);
@@ -160,6 +162,8 @@ export function useMapaDaFazenda() {
     carregando,
     erro,
     atualizar,
+    /** Os talhões em que a água mais apareceu; vazio com a camada de água desligada. */
+    ondeAAguaAparece: historicoDaAgua.onde,
     talhoesGeo,
     maquinasGeo,
     rastrosGeo,
@@ -199,6 +203,7 @@ export function useMapaDaFazenda() {
           altitude: relevo.altitudes?.get(talhaoSelecionado.id) ?? null,
           /** Só com a água lida: a parte do talhão com água à vista no dia da imagem. */
           agua: relevo.agua.aguas?.has(talhaoSelecionado.id) ? aguaPorExtenso(relevo.agua.aguas.get(talhaoSelecionado.id)!) : null,
+          aguaNoTempo: historicoDaAgua.doTalhao,
           maquinas: todasAsMaquinas.filter((m) => m.talhaoId === talhaoSelecionado.id),
           /** Quanto de cada operação cobriu o talhão. `medido` falso = só o rastro (falta a largura do implemento): sem porcentagem. */
           feito: (cobertura?.porOperacao ?? []).map((o) => ({ operacao: o.operacao, medido: o.medido, pct: Math.round(o.cobertaPct), ate: o.ate, oculto: !filtros.operacoes.has(o.operacao) })),

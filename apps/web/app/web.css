@@ -2762,6 +2762,25 @@ button.registro__foto--vazia {
   margin-top: 6px;
 }
 
+/* A água do talhão ao longo das imagens guardadas, na ficha dele. */
+.historico-da-agua summary {
+  cursor: pointer;
+}
+.historico-da-agua ul {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.historico-da-agua li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
 /* O mapa 3D dentro do aplicativo do celular: a tela inteira, com a legenda baixa para o mapa aparecer. */
 .mapa-no-aplicativo {
   height: 100dvh;

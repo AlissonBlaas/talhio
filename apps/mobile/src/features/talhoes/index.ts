@@ -1,7 +1,7 @@
 export { NovoTalhaoScreen } from './screens/NovoTalhaoScreen';
 export { useTalhoes } from './hooks/useTalhoes';
 export { useCoberturaDoTalhao } from './hooks/useCoberturaDoTalhao';
-export { useAgua, useRelevo, useRelevoEmPdf } from './hooks/useRelevo';
+export { useAgua, useHistoricoDaAgua, useRelevo, useRelevoEmPdf } from './hooks/useRelevo';
 export { useAndamentoDosTalhoes } from './hooks/useAndamentoDosTalhoes';
 export { limitesDosTalhoes } from './limites';
 export { talhoesKeys } from './talhoes.keys';

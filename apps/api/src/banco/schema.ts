@@ -777,3 +777,19 @@ export const manejosDaDeere = pgTable(
   },
   (t) => [primaryKey({ columns: [t.orgId, t.operacaoId] }), index('manejos_da_deere_org_dia_idx').on(t.orgId, t.dia)],
 );
+
+/**
+ * O que o satélite viu da água em cada talhão, imagem por imagem (uma linha por talhão). `v` = partes com água à vista,
+ * solo molhado e planta fechada, de 0 a 100; nulo = dia lido em que a nuvem escondeu o talhão. `contorno` é a marca do
+ * desenho lido: talhão redesenhado é lido de novo.
+ */
+export const aguaDosTalhoes = pgTable(
+  'agua_dos_talhoes',
+  {
+    orgId: text('org_id').notNull().references(() => organizacoes.id, { onDelete: 'cascade' }),
+    talhaoId: text('talhao_id').notNull(),
+    contorno: text('contorno').notNull(),
+    leituras: jsonb('leituras').$type<{ d: string; v: [number, number, number] | null }[]>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.talhaoId] })],
+);
