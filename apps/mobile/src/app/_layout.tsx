@@ -4,12 +4,12 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { useMaquinasAoVivo } from '@/features/maquinas';
 import { usePushDoApp } from '@/features/notificacoes';
 import { ligarFilaDeRegistros } from '@/features/registros';
+import { useBarraDeStatusEscuraPorPadrao } from '@/shared/components/BarraDeStatus';
 import { ligarCacheGuardado } from '@/shared/lib/cacheGuardado';
 import { canalAoVivo } from '@/shared/lib/canalAoVivo';
 import { ligarRefetchAutomatico, queryClient } from '@/shared/lib/queryClient';
@@ -38,6 +38,7 @@ export default function RootLayout() {
   const { status } = useSessao();
   const pronto = (fontesProntas || !!erroFontes) && status !== 'carregando';
   const logado = status === 'logado';
+  useBarraDeStatusEscuraPorPadrao(pronto);
 
   useEffect(() => ligarRefetchAutomatico(), []);
   // Antes de ler a sessão: ao entrar, os dados guardados voltam antes de a primeira tela desenhar.
@@ -57,7 +58,6 @@ export default function RootLayout() {
   // As abas ficam num grupo; telas em tela cheia (mapa, fluxos) empilham por cima delas.
   return (
     <QueryClientProvider client={queryClient}>
-      <StatusBar style="dark" />
       <CanalAoVivo />
       <Stack screenOptions={{ headerShown: false }}>
         {/* Sem login, só existe a tela de entrar; com login, ela some e o app aparece. */}

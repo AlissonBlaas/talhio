@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,6 +24,16 @@ export function useBarraDeStatusClara() {
       };
     }, []),
   );
+}
+
+/**
+ * Hora e bateria escuras em toda tela que não pede as claras. Só o layout raiz chama. Não pode ser `<StatusBar>` lá: o
+ * componente aplica a cor dele um instante DEPOIS de montar e, ao abrir o app no Android, apagava o claro do Início.
+ */
+export function useBarraDeStatusEscuraPorPadrao(pronto: boolean) {
+  useEffect(() => {
+    if (pronto && pedidos === 0) setStatusBarStyle('dark');
+  }, [pronto]);
 }
 
 /**
