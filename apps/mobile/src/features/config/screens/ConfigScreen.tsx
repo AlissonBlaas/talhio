@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAjustes } from "@/features/ajustes";
 import { useConexaoDeere } from "@/features/conexao";
 import { useWhatsapp } from "@/features/whatsapp";
+import { BarraDeStatus } from "@/shared/components/BarraDeStatus";
 import { CabecalhoTela } from "@/shared/components/CabecalhoTela";
 import { useSessao } from "@/shared/lib/sessao";
 import { cores, fontes, MARGEM_TELA } from "@/shared/theme/tokens";
@@ -51,7 +52,7 @@ function seloDoWhatsapp(w: EstadoWhatsapp | null) {
  */
 export function ConfigScreen() {
   // Tela empilhada por cima das abas (aberta pelo menu da conta): sem barra de baixo para reservar espaço.
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const sessao = useSessao();
   const router = useRouter();
   const { conexao, atualizar } = useConexaoDeere();
@@ -72,6 +73,7 @@ export function ConfigScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
+            progressViewOffset={top}
             refreshing={false}
             onRefresh={atualizar}
             tintColor={cores.milho}
@@ -195,6 +197,7 @@ export function ConfigScreen() {
           </Text>
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }

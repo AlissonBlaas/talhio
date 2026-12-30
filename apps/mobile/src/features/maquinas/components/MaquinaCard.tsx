@@ -17,7 +17,7 @@ export function MaquinaCard({ maquina, aoTocar }: { maquina: Maquina; aoTocar: (
       <View style={styles.topo}>
         <View style={styles.identidade}>
           <View style={styles.icone}>
-            <Icone nome="trator" cor={cores.sobreMilho} tamanho={22} espessura={2} />
+            <Icone nome={maquina.tipo} cor={cores.sobreMilho} tamanho={22} espessura={2} />
           </View>
           <View style={styles.titulos}>
             <Text style={styles.nome} numberOfLines={1}>

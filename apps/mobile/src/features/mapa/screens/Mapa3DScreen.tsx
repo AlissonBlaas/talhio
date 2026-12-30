@@ -1,5 +1,4 @@
 import { useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
@@ -16,7 +15,6 @@ export function Mapa3DScreen() {
   const router = useRouter();
   return (
     <View style={styles.tela}>
-      <StatusBar style="light" />
       <View style={styles.cabecalho}>
         <CabecalhoTela
           voltar
@@ -58,6 +56,7 @@ export function Mapa3DScreen() {
           </View>
         ) : mapa.selecao ? (
           <PainelSelecao
+            ateAMetade
             selecao={mapa.selecao}
             altitude={mapa.altitude}
             agua={mapa.agua}

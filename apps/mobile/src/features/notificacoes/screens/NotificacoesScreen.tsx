@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BarraDeStatus } from "@/shared/components/BarraDeStatus";
 import { CabecalhoTela } from "@/shared/components/CabecalhoTela";
 import {
   Carregando,
@@ -37,7 +38,7 @@ type Aba = "avisos" | "ajustes";
  * visto) e "Ajustes" (quais avisos chegam no celular e no grupo do WhatsApp). `?aba=ajustes` abre direto nos ajustes.
  */
 export function NotificacoesScreen() {
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ aba?: string }>();
   const [aba, setAba] = useState<Aba>(
@@ -85,6 +86,7 @@ export function NotificacoesScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
+            progressViewOffset={top}
             refreshing={atualizando}
             onRefresh={atualizar}
             tintColor={cores.milho}
@@ -192,6 +194,7 @@ export function NotificacoesScreen() {
           ) : null}
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }

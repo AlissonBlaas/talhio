@@ -1,11 +1,11 @@
 import type { QueryKey } from '@tanstack/react-query';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { setStatusBarStyle } from 'expo-status-bar';
-import { useCallback, type ReactNode } from 'react';
+import { useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AvisoDadosGuardados } from './AvisoDadosGuardados';
+import { useBarraDeStatusClara } from './BarraDeStatus';
 import { Icone } from './Icone';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
@@ -29,13 +29,7 @@ export const CURVA_DO_CABECALHO = 30;
 export function CabecalhoTela({ titulo, subtitulo, direita, children, voltar, progresso, consultas }: Props) {
   const { top } = useSafeAreaInsets();
   const router = useRouter();
-  // Fundo verde: barra de status clara enquanto a tela está em foco.
-  useFocusEffect(
-    useCallback(() => {
-      setStatusBarStyle('light');
-      return () => setStatusBarStyle('dark');
-    }, []),
-  );
+  useBarraDeStatusClara();
   return (
     <View style={[styles.topo, { paddingTop: top + 14 }]}>
       <View style={styles.linha}>

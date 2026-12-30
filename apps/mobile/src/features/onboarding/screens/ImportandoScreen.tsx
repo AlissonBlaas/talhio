@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBarraDeStatusClara } from '@/shared/components/BarraDeStatus';
 import { Surgir } from '@/shared/components/animacoes';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
@@ -20,6 +21,7 @@ const PAUSA_NO_FIM_MS = 1400;
  * estava (o onboarding segue para o passo dos talhões; a Config mostra a conta conectada).
  */
 export function ImportandoScreen() {
+  useBarraDeStatusClara();
   const router = useRouter();
   const { top, bottom } = useSafeAreaInsets();
   // `?previa=1` (atalho de desenvolvimento na Config): busca tudo de novo ao abrir, como depois de conectar.

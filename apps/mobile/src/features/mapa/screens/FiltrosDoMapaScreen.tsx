@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMaquinas } from '@/features/maquinas';
 import { useTalhoes } from '@/features/talhoes';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
 
@@ -99,6 +100,7 @@ export function FiltrosDoMapaScreen() {
           </View>
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }

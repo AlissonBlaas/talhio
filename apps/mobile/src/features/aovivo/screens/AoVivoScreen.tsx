@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePontosDasMaquinas } from '@/features/maquinas';
 import { limitesDosTalhoes } from '@/features/talhoes';
 import { CamadaContornos, CamadaMaquinas, CamadaPassadas, MapaBase } from '@/mapa-motor';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { AnelPulsante, BarraAnimada } from '@/shared/components/animacoes';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
@@ -45,6 +46,7 @@ export function AoVivoScreen() {
         <CamadaPassadas geo={vivo.linhasGeo} />
         <CamadaMaquinas geo={pontos} selecionadaId={maquina?.id ?? null} />
       </MapaBase>
+      <BarraDeStatus sobre="mapa" />
 
       <View style={[styles.topo, { top: top + 6 }]} pointerEvents="box-none">
         <View style={styles.linhaDoTopo}>

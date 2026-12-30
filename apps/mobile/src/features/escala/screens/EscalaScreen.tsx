@@ -1,8 +1,10 @@
 import type { EscalaItem } from '@talhio/shared';
 import { useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTalhoes } from '@/features/talhoes';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { Surgir } from '@/shared/components/animacoes';
 import { useAlturaDaBarra } from '@/shared/components/BarraDeAbas';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
@@ -20,6 +22,7 @@ import { diaPorExtenso, itensComOperador, porMaquina, textoDaEscala, textoDaTroc
 import { escalaKeys } from '../escala.keys';
 
 export function EscalaScreen() {
+  const { top } = useSafeAreaInsets();
   const alturaBarra = useAlturaDaBarra();
   const { escala, carregando, erro, atualizando, atualizar } = useEscala();
   const { talhoes } = useTalhoes();
@@ -75,7 +78,7 @@ export function EscalaScreen() {
       <ScrollView
         contentContainerStyle={[styles.conteudo, { paddingBottom: alturaBarra + 16 }]}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
+        refreshControl={<RefreshControl progressViewOffset={top} refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela consultas={[escalaKeys.doDia()]} titulo="Escala de hoje" subtitulo={escala ? `${diaPorExtenso(escala.dia)} · quem vai em qual máquina, por turno` : 'Quem vai em qual máquina, por turno'} />
 
         {carregando ? (
@@ -174,6 +177,7 @@ export function EscalaScreen() {
           </View>
         )}
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
 
       <Modal visible={editando !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={fechar}>
         {editando && editandoId ? (

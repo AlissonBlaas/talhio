@@ -6,6 +6,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CamadaPonto, MapaBase, useOndeEstou, type Posicao } from '@/mapa-motor';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando } from '@/shared/components/estado-tela';
 import { Opcoes } from '@/shared/components/Opcoes';
@@ -156,6 +157,7 @@ export function NovoRegistroScreen() {
           <Text style={styles.apoio}>Todos da fazenda veem o registro no mapa, com o seu nome e a hora. Sem sinal, ele fica guardado neste celular e vai sozinho depois.</Text>
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </KeyboardAvoidingView>
   );
 }

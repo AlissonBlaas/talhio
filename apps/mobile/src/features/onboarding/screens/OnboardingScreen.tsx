@@ -9,6 +9,7 @@ import { PassoImportar } from '@/features/importacao';
 import { PassoImplementos, useImplementos } from '@/features/maquinas';
 import { useTalhoes } from '@/features/talhoes';
 import { PassoWhatsapp, useWhatsapp } from '@/features/whatsapp';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Icone } from '@/shared/components/Icone';
 import { useSessao } from '@/shared/lib/sessao';
@@ -185,6 +186,7 @@ export function OnboardingScreen() {
           ) : null}
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </KeyboardAvoidingView>
   );
 }

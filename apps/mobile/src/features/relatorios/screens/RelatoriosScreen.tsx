@@ -2,7 +2,9 @@ import { pontasDoIntervalo, type Periodo } from '@talhio/shared';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { Surgir } from '@/shared/components/animacoes';
 import { useAlturaDaBarra } from '@/shared/components/BarraDeAbas';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
@@ -32,6 +34,7 @@ import { relatoriosKeys } from '../relatorios.keys';
 
 export function RelatoriosScreen() {
   const router = useRouter();
+  const { top } = useSafeAreaInsets();
   const alturaBarra = useAlturaDaBarra();
   const [periodo, setPeriodo] = useState<Periodo>('dia');
   // null = o período corrente (hoje, últimos 7 dias, mês atual); senão AAAA-MM-DD.
@@ -70,7 +73,7 @@ export function RelatoriosScreen() {
       <ScrollView
         contentContainerStyle={[styles.conteudo, { paddingBottom: relatorio && !carregando ? 16 : alturaBarra + 16 }]}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
+        refreshControl={<RefreshControl progressViewOffset={top} refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela consultas={[relatoriosKeys.periodo(periodo, data, maquinaIds)]} titulo="Relatório">
           <SeletorPeriodo valor={periodo} aoMudar={trocarPeriodo} />
           <SeletorData
@@ -125,6 +128,7 @@ export function RelatoriosScreen() {
           </View>
         )}
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
 
       {/* Sempre à mão, sem rolar até o fim: é o que se faz com o relatório todo dia. */}
       {relatorio && !carregando ? (

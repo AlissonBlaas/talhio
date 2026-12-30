@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useConexaoDeere } from '@/features/conexao';
 import { BotaoOndeEstou, BotoesDeZoom, CamadaContornos, CamadaDesenhoTalhao, CamadaOndeEstou, CamadaRegua, MapaBase, avisarSemLocalizacao, useOndeEstou, type MapaControle } from '@/mapa-motor';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { cantosDaImagemDemo } from '@/shared/lib/fazendaDemo';
@@ -243,6 +244,7 @@ export function NovoTalhaoScreen() {
           <CamadaRegua pontos={regua ?? SEM_REGUA} />
           {onde.mostrar ? <CamadaOndeEstou /> : null}
         </MapaBase>
+        <BarraDeStatus sobre="mapa" />
         {/* Área de toque sobre o canto selecionado: o dedo que começa aqui arrasta o canto, e o mapa fica parado. */}
         {arrasto.alca ? <View {...arrasto.manipuladores} accessibilityLabel="Arrastar o canto selecionado" style={[styles.alca, arrasto.alca]} /> : null}
         <View style={styles.zoom}>

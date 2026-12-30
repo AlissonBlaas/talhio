@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { useSessao } from '@/shared/lib/sessao';
@@ -17,7 +18,7 @@ import { registrosKeys } from '../registros.keys';
 /** Os registros de campo da fazenda, do mais novo para o mais antigo. Cada um leva ao lugar dele no mapa. */
 export function RegistrosScreen() {
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const sessao = useSessao();
   const admin = sessao.status === 'logado' && sessao.usuario.papel === 'admin';
   const { registros, carregando, erro, atualizando, atualizar } = useRegistros();
@@ -32,7 +33,7 @@ export function RegistrosScreen() {
 
   return (
     <View style={styles.tela}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl progressViewOffset={top} refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela consultas={[registrosKeys.lista()]} voltar titulo="Registros de campo" subtitulo="O que foi visto na lavoura, e onde" />
         <View style={styles.corpo}>
           <Pressable accessibilityRole="button" onPress={() => router.push('/novo-registro')} style={styles.principal}>
@@ -66,6 +67,7 @@ export function RegistrosScreen() {
           )}
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }

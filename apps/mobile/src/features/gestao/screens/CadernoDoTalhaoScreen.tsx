@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { cores, fontes, MARGEM_TELA } from '@/shared/theme/tokens';
@@ -17,7 +18,7 @@ import { gestaoKeys } from '../gestao.keys';
 export function CadernoDoTalhaoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const { caderno, carregando, erro, atualizando, atualizar } = useCadernoDoTalhao(id ?? '');
   const admin = useSouAdmin();
   const { apagar } = useApagarManejo();
@@ -34,7 +35,7 @@ export function CadernoDoTalhaoScreen() {
 
   return (
     <View style={styles.tela}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl progressViewOffset={top} refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela consultas={[gestaoKeys.caderno(id)]} voltar titulo={talhao ? `Caderno do ${talhao.nome}` : 'Caderno de campo'} subtitulo={subtitulo} />
         <View style={styles.corpo}>
           {carregando ? (
@@ -86,6 +87,7 @@ export function CadernoDoTalhaoScreen() {
           )}
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }

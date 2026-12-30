@@ -1,7 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect } from 'expo-router';
-import { setStatusBarStyle } from 'expo-status-bar';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View, type RefreshControlProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,6 +9,7 @@ import { RegistrosNaFila } from '@/features/registros';
 import { notificacoesKeys } from '@/features/notificacoes';
 import { relatoriosKeys } from '@/features/relatorios';
 import { AlertaWhatsapp } from '@/features/whatsapp';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { Surgir } from '@/shared/components/animacoes';
 import { AvisoDadosGuardados } from '@/shared/components/AvisoDadosGuardados';
 import { useAlturaDaBarra } from '@/shared/components/BarraDeAbas';
@@ -39,14 +38,6 @@ export function InicioScreen() {
   const { erro, atualizar } = usePainelEstado();
   const alturaBarra = useAlturaDaBarra();
 
-  // O topo é verde-lavoura: barra de status clara aqui, escura nas outras telas.
-  useFocusEffect(
-    useCallback(() => {
-      setStatusBarStyle('light');
-      return () => setStatusBarStyle('dark');
-    }, []),
-  );
-
   // A tela abre na hora: cada bloco aparece quando o dado dele chega (mapa, painel, relatório e escala são pedidos separados).
   if (erro) return <View style={styles.fundo}><ErroComTentarDeNovo mensagem={erro.message} aoTentar={atualizar} /></View>;
 
@@ -69,6 +60,7 @@ export function InicioScreen() {
           <PerguntaRapida />
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }

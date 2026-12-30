@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { CampoDeData } from '@/shared/components/CampoDeData';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
@@ -47,6 +48,7 @@ export function LancarManejoScreen() {
       ) : (
         <Formulario key={plano?.id ?? 'novo'} talhao={talhao} plano={plano} />
       )}
+      <BarraDeStatus sobre="verde" />
     </KeyboardAvoidingView>
   );
 }

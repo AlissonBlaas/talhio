@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Opcoes } from '@/shared/components/Opcoes';
@@ -33,6 +34,7 @@ export function EditarInsumoScreen() {
       ) : (
         <Formulario key={insumo.id} insumo={insumo} />
       )}
+      <BarraDeStatus sobre="verde" />
     </KeyboardAvoidingView>
   );
 }

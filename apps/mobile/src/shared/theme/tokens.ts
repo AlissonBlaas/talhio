@@ -83,6 +83,8 @@ export const cores = {
   desabilitadoTexto: '#7A7569',
   dicaTexto: '#2B241D',
   controleMapa: 'rgba(21,50,31,0.88)',
+  /** Atrás da hora e da bateria, sobre a foto de satélite. */
+  veuDaBarraDeStatus: 'rgba(10,20,12,0.5)',
   /** Ponto vermelho e texto do selo "AO VIVO". */
   aoVivo: '#EF4444',
   aoVivoTexto: '#FCA5A5',

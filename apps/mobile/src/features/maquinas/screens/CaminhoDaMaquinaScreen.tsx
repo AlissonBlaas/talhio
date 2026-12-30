@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CalendarioDePeriodo } from '@/features/relatorios';
 import { useTalhoes } from '@/features/talhoes';
 import { BotaoDeRumo, BotoesDeZoom, CamadaContornos, CamadaPonto, CamadaRastros, MapaBase, type LngLat, type MapaControle, type PontoTela } from '@/mapa-motor';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { Icone } from '@/shared/components/Icone';
 import { cores, fontes } from '@/shared/theme/tokens';
 
@@ -76,6 +77,7 @@ export function CaminhoDaMaquinaScreen() {
         <CamadaRastros geo={caminho.geo} selecionadaId={ponto?.dia ?? null} />
         {ponto ? <CamadaPonto lng={ponto.lng} lat={ponto.lat} cor={cores.milho} /> : null}
       </MapaBase>
+      <BarraDeStatus sobre="mapa" />
 
       <View style={[styles.topo, { top: top + 5 }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Voltar" onPress={() => router.back()} style={styles.redondo}>

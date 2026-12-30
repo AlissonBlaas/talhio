@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BotaoDeRumo, BotoesDeZoom, CamadaPassadas, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type MapaControle } from '@/mapa-motor';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { hectares } from '@/shared/lib/format';
@@ -59,6 +60,7 @@ export function NovoPlanoScreen() {
           <CamadaPassadas geo={escolha.linhasGeo} />
         </MapaBase>
       ) : null}
+      {escolha.limites ? <BarraDeStatus sobre="mapa" /> : null}
 
       <View style={[styles.topo, { top: top + 6 }]} pointerEvents="box-none">
         <View style={styles.linhaDoTopo}>

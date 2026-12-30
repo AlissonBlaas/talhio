@@ -55,7 +55,7 @@ export function MaquinaScreen() {
           refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.primario} />}>
           <View style={styles.identidade}>
             <View style={styles.icone}>
-              <Icone nome="trator" cor={cores.primario} tamanho={26} />
+              <Icone nome={maquina.tipo} cor={cores.primario} tamanho={26} />
             </View>
             <View style={styles.titulos}>
               <Text style={styles.nome} numberOfLines={1}>

@@ -1,6 +1,6 @@
 import type { AguaNoTempo, Operacao, RelevoDoTalhao } from '@talhio/shared';
-import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Fragment, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ImplementoDaMaquina, StatusPill } from '@/features/maquinas';
@@ -32,6 +32,8 @@ const metros = (m: number) => `${m.toFixed(1).replace('.', ',')} m`;
 
 type Props = {
   selecao: Selecao;
+  /** No mapa em 3D: a ficha não passa da metade da tela (o que sobra, rola). A página centra o que foi tocado na metade de cima. */
+  ateAMetade?: boolean;
   /** Só no mapa em 3D: a altitude do talhão, junto com o resto da ficha. */
   altitude?: RelevoDoTalhao | null;
   /** Só no mapa em 3D com a água ligada: o que a imagem mostra do talhão e, comparando dois dias, o que mudou. */
@@ -49,145 +51,157 @@ type Props = {
 const SEM_AGUA: never[] = [];
 
 /** Painel inferior do mapa: legenda quando nada está selecionado, detalhes quando há seleção. */
-export function PainelSelecao({ selecao, altitude = null, agua = SEM_AGUA, aguaNoTempo = null, aoFechar, aoVerMaquina, aoPlanejar, aoLinhaAb, aoEditarTalhao }: Props) {
+export function PainelSelecao({ selecao, ateAMetade = false, altitude = null, agua = SEM_AGUA, aguaNoTempo = null, aoFechar, aoVerMaquina, aoPlanejar, aoLinhaAb, aoEditarTalhao }: Props) {
   const { bottom } = useSafeAreaInsets();
   // Com o teclado aberto (largura do implemento), o painel sobe junto: senão o campo ficaria atrás do teclado.
   const teclado = useAlturaDoTeclado();
   // Linha, plano e as opções do talhão mudam a fazenda: quem só consulta vê os dados, sem esses botões.
   const admin = useSouAdmin();
+  const Corpo = ateAMetade ? CorpoQueRola : Fragment;
+  // Com a água ligada, a ficha mostra a altitude e a água; o resto do talhão fica atrás de um toque.
+  const Resto = agua.length > 0 ? RestoDaFicha : Fragment;
   return (
-    <View style={[styles.painel, teclado > 0 ? { bottom: teclado, paddingBottom: 16 } : { paddingBottom: Math.max(bottom, 22) + 8 }]}>
+    <View style={[styles.painel, ateAMetade && styles.ateAMetade, teclado > 0 ? { bottom: teclado, paddingBottom: 16 } : { paddingBottom: Math.max(bottom, 22) + 8 }]}>
       <View style={styles.alca} />
-      {selecao === null ? (
-        <View style={styles.bloco}>
-          <Text style={styles.titulo18}>Toque em um talhão ou máquina</Text>
-          <View style={styles.legenda}>
-            <ItemLegenda cor={cores.plantio} rotulo="Plantio" />
-            <ItemLegenda cor={cores.pulverizacao} rotulo="Pulverização" />
-            <ItemLegenda rotulo="Sem operação" />
-          </View>
-        </View>
-      ) : selecao.tipo === 'maquina' ? (
-        <View style={styles.bloco}>
-          <Cabecalho
-            titulo={selecao.maquina.nome}
-            subtitulo={
-              [selecao.maquina.operador, selecao.maquina.implemento ? minusculaInicial(selecao.maquina.implemento) : null].filter(Boolean).join(' · ') ||
-              'Sem operador escalado'
-            }
-            aoFechar={aoFechar}>
-            <StatusPill maquina={selecao.maquina} />
-          </Cabecalho>
-          <View style={styles.dados}>
-            <Dado rotulo="Talhão" valor={selecao.maquina.talhaoNome ? siglaTalhao(selecao.maquina.talhaoNome) : '—'} />
-            <Dado rotulo="Horas hoje" valor={horasMinutos(selecao.maquina.horasHoje)} />
-            <Dado rotulo="Área hoje" valor={hectares(selecao.maquina.areaHojeHa)} />
-          </View>
-          {/* Só o essencial aqui, para o painel não cobrir o mapa: motor, combustível, paradas e o uso do dia ficam em "Ver máquina". */}
-          <Text style={styles.linhaInfo} numberOfLines={1}>
-            {selecao.maquina.status === 'sem-sinal'
-              ? `Sem sinal desde ${horaDoDia(selecao.maquina.ultimoSinal)}`
-              : [
-                  selecao.maquina.velocidadeKmH === null ? null : `${selecao.maquina.velocidadeKmH.toFixed(1).replace('.', ',')} km/h`,
-                  selecao.maquina.motorLigado ? 'motor ligado' : 'motor desligado',
-                  'sinal agora',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-          </Text>
-          {/* Qual implemento está na máquina, e trocar ali mesmo: a largura vem do cadastro dele. */}
-          <ImplementoDaMaquina key={selecao.maquina.id} maquina={selecao.maquina} compacto />
-          <Botao rotulo="Ver máquina" onPress={() => aoVerMaquina(selecao.maquina.id)} />
-        </View>
-      ) : (
-        <View style={styles.bloco}>
-          <Cabecalho
-            titulo={selecao.talhao.nome}
-            subtitulo={[selecao.talhao.cultura, hectares(selecao.talhao.areaHa)].filter(Boolean).join(' · ')}
-            aoFechar={aoFechar}>
-            <PillOperacao operacao={selecao.talhao.operacao} />
-          </Cabecalho>
-          {selecao.talhao.operacao && selecao.talhao.percentualFeito !== null ? (
-            <View style={styles.progresso}>
-              <View style={styles.progressoTopo}>
-                <Text style={styles.progressoTitulo}>{Math.round(selecao.talhao.percentualFeito)}% feito</Text>
-                <Text style={styles.progressoDetalhe}>
-                  {hectares((selecao.talhao.areaHa * selecao.talhao.percentualFeito) / 100)} de {hectares(selecao.talhao.areaHa)}
-                </Text>
-              </View>
-              <View style={styles.trilho}>
-                <View style={[styles.barra, { width: `${selecao.talhao.percentualFeito}%`, backgroundColor: OPERACAO[selecao.talhao.operacao].cor }]} />
-              </View>
+      <Corpo>
+        {selecao === null ? (
+          <View style={styles.bloco}>
+            <Text style={styles.titulo18}>Toque em um talhão ou máquina</Text>
+            <View style={styles.legenda}>
+              <ItemLegenda cor={cores.plantio} rotulo="Plantio" />
+              <ItemLegenda cor={cores.pulverizacao} rotulo="Pulverização" />
+              <ItemLegenda rotulo="Sem operação" />
             </View>
-          ) : null}
-          {altitude ? (
+          </View>
+        ) : selecao.tipo === 'maquina' ? (
+          <View style={styles.bloco}>
+            <Cabecalho
+              titulo={selecao.maquina.nome}
+              subtitulo={
+                [selecao.maquina.operador, selecao.maquina.implemento ? minusculaInicial(selecao.maquina.implemento) : null].filter(Boolean).join(' · ') ||
+                'Sem operador escalado'
+              }
+              aoFechar={aoFechar}>
+              <StatusPill maquina={selecao.maquina} />
+            </Cabecalho>
             <View style={styles.dados}>
-              <Dado rotulo="Altitude média" valor={metros(altitude.mediaM)} />
-              <Dado rotulo="Mais baixo" valor={metros(altitude.minM)} />
-              <Dado rotulo="Mais alto" valor={metros(altitude.maxM)} />
+              <Dado rotulo="Talhão" valor={selecao.maquina.talhaoNome ? siglaTalhao(selecao.maquina.talhaoNome) : '—'} />
+              <Dado rotulo="Horas hoje" valor={horasMinutos(selecao.maquina.horasHoje)} />
+              <Dado rotulo="Área hoje" valor={hectares(selecao.maquina.areaHojeHa)} />
             </View>
-          ) : null}
-          {agua.length > 0 ? (
-            <View style={styles.dados}>
-              <View style={styles.dado}>
+            {/* Só o essencial aqui, para o painel não cobrir o mapa: motor, combustível, paradas e o uso do dia ficam em "Ver máquina". */}
+            <Text style={styles.linhaInfo} numberOfLines={1}>
+              {selecao.maquina.status === 'sem-sinal'
+                ? `Sem sinal desde ${horaDoDia(selecao.maquina.ultimoSinal)}`
+                : [
+                    selecao.maquina.velocidadeKmH === null ? null : `${selecao.maquina.velocidadeKmH.toFixed(1).replace('.', ',')} km/h`,
+                    selecao.maquina.motorLigado ? 'motor ligado' : 'motor desligado',
+                    'sinal agora',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </Text>
+            {/* Qual implemento está na máquina, e trocar ali mesmo: a largura vem do cadastro dele. */}
+            <ImplementoDaMaquina key={selecao.maquina.id} maquina={selecao.maquina} compacto />
+            <Botao rotulo="Ver máquina" onPress={() => aoVerMaquina(selecao.maquina.id)} />
+          </View>
+        ) : (
+          <View style={styles.bloco}>
+            <Cabecalho
+              titulo={selecao.talhao.nome}
+              subtitulo={[selecao.talhao.cultura, hectares(selecao.talhao.areaHa)].filter(Boolean).join(' · ')}
+              aoFechar={aoFechar}>
+              <PillOperacao operacao={selecao.talhao.operacao} />
+            </Cabecalho>
+            {altitude ? (
+              <Text style={styles.linhaInfo}>
+                Altitude média {metros(altitude.mediaM)}, de {metros(altitude.minM)} a {metros(altitude.maxM)}
+              </Text>
+            ) : null}
+            {agua.length > 0 ? (
+              <View style={styles.agua}>
                 {agua.map(({ rotulo, valor }) => (
-                  <View key={rotulo}>
-                    <Text style={styles.dadoRotulo}>{rotulo}</Text>
-                    <Text style={styles.dadoValor}>{valor}</Text>
+                  <View key={rotulo} style={styles.aguaLinha}>
+                    <Text style={styles.aguaRotulo}>{rotulo}</Text>
+                    <Text style={styles.aguaValor}>{valor}</Text>
                   </View>
                 ))}
               </View>
-            </View>
-          ) : null}
-          {aguaNoTempo ? <HistoricoDaAgua tempo={aguaNoTempo} /> : null}
-          {/* Legenda e andamento por operação: a cor de cada linha do mapa e quanto do talhão ela já cobriu. */}
-          {selecao.linhas.feitoPorOperacao.length > 0 ? (
-            <View style={styles.feito}>
-              {selecao.linhas.feitoPorOperacao.map((p) => (
-                <View key={p.operacao} style={[styles.feitoLinha, !p.ligada && styles.feitoEscondido]}>
-                  <View style={[styles.feitoCor, { backgroundColor: FEITO[p.operacao].cor }]} />
-                  <Text style={styles.feitoNome}>{FEITO[p.operacao].rotulo}</Text>
-                  <View style={styles.feitoTrilho}>
-                    <View style={[styles.barra, { width: `${p.medido ? Math.min(100, p.cobertaPct) : 0}%`, backgroundColor: FEITO[p.operacao].cor }]} />
+            ) : null}
+            {aguaNoTempo ? <HistoricoDaAgua tempo={aguaNoTempo} /> : null}
+            <Resto key={selecao.talhao.id}>
+              {selecao.talhao.operacao && selecao.talhao.percentualFeito !== null ? (
+                <View style={styles.progresso}>
+                  <View style={styles.progressoTopo}>
+                    <Text style={styles.progressoTitulo}>{Math.round(selecao.talhao.percentualFeito)}% feito</Text>
+                    <Text style={styles.progressoDetalhe}>
+                      {hectares((selecao.talhao.areaHa * selecao.talhao.percentualFeito) / 100)} de {hectares(selecao.talhao.areaHa)}
+                    </Text>
                   </View>
-                  <Text style={styles.feitoPct}>{!p.ligada ? 'oculto' : p.medido ? `${Math.round(p.cobertaPct)}%` : 's/ medida'}</Text>
+                  <View style={styles.trilho}>
+                    <View style={[styles.barra, { width: `${selecao.talhao.percentualFeito}%`, backgroundColor: OPERACAO[selecao.talhao.operacao].cor }]} />
+                  </View>
                 </View>
-              ))}
-              {selecao.linhas.feitoPorOperacao.some((p) => !p.medido) ? <Text style={styles.feitoNota}>Sem medida: o mapa mostra por onde a máquina passou, mas falta a largura do implemento dela para calcular a área.</Text> : null}
-            </View>
-          ) : null}
-          {/* Uma linha no lugar das três caixas (a área já está no topo): só o que existe neste talhão agora. */}
-          {resumoDoTalhao(selecao) ? (
-            <Text style={styles.linhaInfo} numberOfLines={1}>
-              {resumoDoTalhao(selecao)}
-            </Text>
-          ) : null}
-          {admin ? (
-            <>
-              <View style={styles.botoes}>
-                <Pressable accessibilityRole="button" onPress={() => aoLinhaAb(selecao.talhao.id)} style={[styles.botao, styles.botaoSecundario]}>
-                  <Text style={[styles.botaoTexto, { color: cores.texto }]}>{selecao.linhas.propria ? 'Trocar linha' : 'Criar linha AB'}</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => aoPlanejar(selecao.talhao.id)} style={[styles.botao, styles.botaoLargo]}>
-                  <Text style={styles.botaoTexto}>Planejar e enviar</Text>
-                </Pressable>
-              </View>
-              {/* O que se usa pouco (John Deere, editar, arquivar) fica fechado: aberto, o painel cobria o mapa inteiro. */}
-              <MaisOpcoes key={selecao.talhao.id}>
-                <CriarNaDeere talhao={selecao.talhao} />
-                {selecao.talhao.doApp || selecao.talhao.deArquivo ? (
-                  <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
-                    <Text style={styles.editarTexto}>Editar este talhão</Text>
-                  </Pressable>
-                ) : null}
-                {/* Qualquer talhão pode ser arquivado; apagar de vez é pela tela de arquivados (Config). */}
-                <ArquivarTalhao talhao={selecao.talhao} aoArquivar={aoFechar} />
-              </MaisOpcoes>
-            </>
-          ) : null}
-        </View>
-      )}
+              ) : null}
+              {/* Legenda e andamento por operação: a cor de cada linha do mapa e quanto do talhão ela já cobriu. */}
+              {selecao.linhas.feitoPorOperacao.length > 0 ? (
+                <View style={styles.feito}>
+                  {selecao.linhas.feitoPorOperacao.map((p) => (
+                    <View key={p.operacao} style={[styles.feitoLinha, !p.ligada && styles.feitoEscondido]}>
+                      <View style={[styles.feitoCor, { backgroundColor: FEITO[p.operacao].cor }]} />
+                      <Text style={styles.feitoNome}>{FEITO[p.operacao].rotulo}</Text>
+                      <View style={styles.feitoTrilho}>
+                        <View style={[styles.barra, { width: `${p.medido ? Math.min(100, p.cobertaPct) : 0}%`, backgroundColor: FEITO[p.operacao].cor }]} />
+                      </View>
+                      <Text style={styles.feitoPct}>{!p.ligada ? 'oculto' : p.medido ? `${Math.round(p.cobertaPct)}%` : 's/ medida'}</Text>
+                    </View>
+                  ))}
+                  {selecao.linhas.feitoPorOperacao.some((p) => !p.medido) ? <Text style={styles.feitoNota}>Sem medida: o mapa mostra por onde a máquina passou, mas falta a largura do implemento dela para calcular a área.</Text> : null}
+                </View>
+              ) : null}
+              {/* Uma linha no lugar das três caixas (a área já está no topo): só o que existe neste talhão agora. */}
+              {resumoDoTalhao(selecao) ? (
+                <Text style={styles.linhaInfo} numberOfLines={1}>
+                  {resumoDoTalhao(selecao)}
+                </Text>
+              ) : null}
+              {admin ? (
+                <>
+                  <View style={styles.botoes}>
+                    <Pressable accessibilityRole="button" onPress={() => aoLinhaAb(selecao.talhao.id)} style={[styles.botao, styles.botaoSecundario]}>
+                      <Text style={[styles.botaoTexto, { color: cores.texto }]}>{selecao.linhas.propria ? 'Trocar linha' : 'Criar linha AB'}</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" onPress={() => aoPlanejar(selecao.talhao.id)} style={[styles.botao, styles.botaoLargo]}>
+                      <Text style={styles.botaoTexto}>Planejar e enviar</Text>
+                    </Pressable>
+                  </View>
+                  {/* O que se usa pouco (John Deere, editar, arquivar) fica fechado: aberto, o painel cobria o mapa inteiro. */}
+                  <MaisOpcoes key={selecao.talhao.id}>
+                    <CriarNaDeere talhao={selecao.talhao} />
+                    {selecao.talhao.doApp || selecao.talhao.deArquivo ? (
+                      <Pressable accessibilityRole="button" onPress={() => aoEditarTalhao(selecao.talhao.id)} style={styles.editar}>
+                        <Text style={styles.editarTexto}>Editar este talhão</Text>
+                      </Pressable>
+                    ) : null}
+                    {/* Qualquer talhão pode ser arquivado; apagar de vez é pela tela de arquivados (Config). */}
+                    <ArquivarTalhao talhao={selecao.talhao} aoArquivar={aoFechar} />
+                  </MaisOpcoes>
+                </>
+              ) : null}
+            </Resto>
+          </View>
+        )}
+      </Corpo>
     </View>
+  );
+}
+
+/** O conteúdo da ficha, que rola quando passa da altura permitida. */
+function CorpoQueRola({ children }: { children: ReactNode }) {
+  return (
+    <ScrollView style={styles.rola} bounces={false} keyboardShouldPersistTaps="handled">
+      {children}
+    </ScrollView>
   );
 }
 
@@ -202,13 +216,22 @@ function resumoDoTalhao(selecao: Extract<NonNullable<Selecao>, { tipo: 'talhao' 
   return partes.length ? partes.join(' · ') : null;
 }
 
+/** O andamento e os botões do talhão, recolhidos enquanto a ficha mostra a água. */
+function RestoDaFicha({ children }: { children: ReactNode }) {
+  return (
+    <MaisOpcoes abrir="Ver tudo do talhão" fechar="Ver menos">
+      {children}
+    </MaisOpcoes>
+  );
+}
+
 /** As ações de pouco uso do talhão, fechadas até a pessoa pedir. Volta a fechar quando outro talhão é tocado (`key`). */
-function MaisOpcoes({ children }: { children: ReactNode }) {
+function MaisOpcoes({ children, abrir = 'Mais opções', fechar = 'Menos opções' }: { children: ReactNode; abrir?: string; fechar?: string }) {
   const [aberto, setAberto] = useState(false);
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: aberto }} onPress={() => setAberto((antes) => !antes)} style={styles.mais}>
-        <Text style={styles.maisTexto}>{aberto ? 'Menos opções' : 'Mais opções'}</Text>
+        <Text style={styles.maisTexto}>{aberto ? fechar : abrir}</Text>
         <View style={{ transform: [{ rotate: aberto ? '90deg' : '270deg' }] }}>
           <Icone nome="voltar" cor={cores.textoMedio} tamanho={14} espessura={2.2} />
         </View>
@@ -294,6 +317,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: -8 },
     elevation: 16,
   },
+  ateAMetade: { maxHeight: '50%' },
+  rola: { flexGrow: 0, flexShrink: 1 },
   alca: { width: 40, height: 5, borderRadius: 3, backgroundColor: cores.alca, alignSelf: 'center' },
   bloco: { gap: 14 },
   titulo18: { fontFamily: fontes.titulo, fontSize: 18, lineHeight: 19, color: cores.texto },
@@ -314,6 +339,10 @@ const styles = StyleSheet.create({
   dado: { flex: 1, backgroundColor: cores.fundo, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },
   dadoRotulo: { fontFamily: fontes.regular, fontSize: 11, lineHeight: 14, color: cores.textoSuave },
   dadoValor: { fontFamily: fontes.semi, fontSize: 15, lineHeight: 19, color: cores.texto },
+  agua: { gap: 4 },
+  aguaLinha: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  aguaRotulo: { fontFamily: fontes.regular, fontSize: 13, lineHeight: 18, color: cores.textoSuave },
+  aguaValor: { flex: 1, textAlign: 'right', fontFamily: fontes.semi, fontSize: 14, lineHeight: 18, color: cores.texto },
   botao: { height: 48, borderRadius: 999, backgroundColor: cores.milho, alignItems: 'center', justifyContent: 'center' },
   feito: { gap: 6 },
   feitoLinha: { flexDirection: 'row', alignItems: 'center', gap: 8 },

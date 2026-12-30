@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { limitesDosTalhoes, useTalhoes } from '@/features/talhoes';
 import { BotoesDeZoom, CamadaContornos, CamadaLinhaAB, MapaBase, type LngLat, type MapaControle } from '@/mapa-motor';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
 import { siglaTalhao } from '@/shared/lib/format';
@@ -75,6 +76,7 @@ export function LinhaAbScreen() {
           <CamadaContornos geo={contorno} estilo="foco" />
           <CamadaLinhaAB geo={desenho.geo} a={pontoA} b={pontoB} salva={!!salva} />
         </MapaBase>
+        <BarraDeStatus sobre="mapa" />
         <BotoesDeZoom controle={controle} style={styles.zoom} />
 
         <View style={[styles.topo, { top: top + 5 }]}>

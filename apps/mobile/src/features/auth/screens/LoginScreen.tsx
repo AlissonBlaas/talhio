@@ -5,6 +5,7 @@ import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, Sc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LinksLegais } from '@/features/legal';
+import { useBarraDeStatusClara } from '@/shared/components/BarraDeStatus';
 import { Icone } from '@/shared/components/Icone';
 import { Marca } from '@/shared/components/Marca';
 import { IMAGEM_DEMO } from '@/shared/lib/fazendaDemo';
@@ -13,6 +14,7 @@ import { cores, fontes } from '@/shared/theme/tokens';
 import { useEntrar } from '../hooks/useEntrar';
 
 export function LoginScreen() {
+  useBarraDeStatusClara();
   const { bottom } = useSafeAreaInsets();
   const router = useRouter();
   const { entrar, entrando, erro, limparErro } = useEntrar();

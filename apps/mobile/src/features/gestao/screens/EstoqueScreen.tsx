@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { CabecalhoTela } from '@/shared/components/CabecalhoTela';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Opcoes } from '@/shared/components/Opcoes';
@@ -24,7 +25,7 @@ const FILTROS: { valor: Filtro; rotulo: string }[] = [
 /** Estoque de insumos: o saldo de cada um, com as baixas que os manejos deram sozinhos e o que os planos vão tirar. */
 export function EstoqueScreen() {
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const [filtro, setFiltro] = useState<Filtro>('todos');
   const { insumos, carregando, erro, atualizando, atualizar } = useEstoque();
   const admin = useSouAdmin();
@@ -32,7 +33,7 @@ export function EstoqueScreen() {
 
   return (
     <View style={styles.tela}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(bottom, 16) + 16 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl progressViewOffset={top} refreshing={atualizando} onRefresh={atualizar} tintColor={cores.milho} />}>
         <CabecalhoTela consultas={[gestaoKeys.estoque()]} voltar titulo="Estoque de insumos" subtitulo="Os planos e os lançamentos dão baixa sozinhos" />
         <View style={styles.corpo}>
           <Opcoes opcoes={FILTROS} valor={filtro} aoEscolher={setFiltro} />
@@ -62,6 +63,7 @@ export function EstoqueScreen() {
           )}
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }

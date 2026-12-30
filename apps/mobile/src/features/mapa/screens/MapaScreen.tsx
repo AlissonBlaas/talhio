@@ -7,6 +7,7 @@ import { maquinasKeys } from '@/features/maquinas';
 import { PainelDoRegistro, RegistrosNaFila, useRegistros } from '@/features/registros';
 import { limitesDosTalhoes, talhoesKeys } from '@/features/talhoes';
 import { BotaoDeRumo, BotaoOndeEstou, BotoesDeZoom, CamadaOndeEstou, CamadaRegistros, useOndeEstou, CamadaAreaFeita, CamadaMaquinas, CamadaPassadas, CamadaRastros, CamadaTalhoes, MapaBase, idDoPoligonoNoPonto, type LngLat, type MapaControle } from '@/mapa-motor';
+import { BarraDeStatus } from '@/shared/components/BarraDeStatus';
 import { AvisoDadosGuardados } from '@/shared/components/AvisoDadosGuardados';
 import { Carregando, ErroComTentarDeNovo } from '@/shared/components/estado-tela';
 import { Icone } from '@/shared/components/Icone';
@@ -159,6 +160,7 @@ export function MapaScreen() {
         {onde.mostrar ? <CamadaOndeEstou /> : null}
         <CamadaMaquinas geo={maquinasNoMapa} selecionadaId={mapa.maquinaSelecionadaId} aoTocar={irParaMaquina} aoTocarGrupo={setGrupo} />
       </MapaBase>
+      <BarraDeStatus sobre="mapa" />
 
       <View style={[styles.topo, { top: top + 5 }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Voltar" onPress={() => router.back()} style={styles.redondo}>

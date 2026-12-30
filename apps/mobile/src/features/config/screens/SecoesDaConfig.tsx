@@ -20,6 +20,7 @@ import {
 import { ExcluirConta } from "@/features/conta";
 import { LinksLegais } from "@/features/legal";
 import { PassoWhatsapp } from "@/features/whatsapp";
+import { BarraDeStatus } from "@/shared/components/BarraDeStatus";
 import { CabecalhoTela } from "@/shared/components/CabecalhoTela";
 import { useSessao } from "@/shared/lib/sessao";
 import { cores, fontes, MARGEM_TELA } from "@/shared/theme/tokens";
@@ -40,7 +41,7 @@ function TelaDeAjuste({
   children: ReactNode;
   depois?: ReactNode;
 }) {
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   return (
     <View style={styles.tela}>
       <ScrollView
@@ -54,6 +55,7 @@ function TelaDeAjuste({
         refreshControl={
           aoAtualizar ? (
             <RefreshControl
+              progressViewOffset={top}
               refreshing={false}
               onRefresh={aoAtualizar}
               tintColor={cores.milho}
@@ -67,6 +69,7 @@ function TelaDeAjuste({
           {depois}
         </View>
       </ScrollView>
+      <BarraDeStatus sobre="verde" />
     </View>
   );
 }
